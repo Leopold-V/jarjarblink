@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('buddyApp', {
   toss: (vx: number, vy: number) => ipcRenderer.send('toss', vx, vy),
   canShow: () => ipcRenderer.invoke('canShow'),
   show: (place: unknown) => ipcRenderer.send('show', place),
+  approach: (x: number, y: number) => ipcRenderer.send('approach', x, y),
   unshow: (stay: boolean) => ipcRenderer.send('unshow', stay),
   where: () => ipcRenderer.invoke('where'),
   onThere: (f: (x: number, y: number) => void) => { ipcRenderer.on('there', (_e, x: number, y: number) => f(x, y)); },

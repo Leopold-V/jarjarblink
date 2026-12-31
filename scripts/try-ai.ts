@@ -4,7 +4,7 @@ import { claude } from '../server/claude.ts';
 import { buildFind, parseFind } from '../server/find.ts';
 import { jobPrompt, parseStep } from '../server/job.ts';
 import { nebius } from '../server/nebius.ts';
-import { buildPrompt } from '../server/prompt.ts';
+import { buildPrompt, buildStep } from '../server/prompt.ts';
 import { ProviderError, type ChatRequest, type Prompt } from '../server/types.ts';
 import { parseReply, takeSentences } from '../src/reply.ts';
 import { near, onTarget, type Place } from './score.ts';
@@ -54,7 +54,7 @@ try {
   a = await ask(chat('Le total de mars est faux. Montre-moi où est l\'erreur.', { senses: { camera: false, screen: false }, canShow: true, images: [screen] }));
   const shows = parseReply(a.text).shows, wanted = places.filter((p) => p.name === 'total' || p.name === 'insurance');
   result(shows.length > 0 && shows.every((x) => wanted.some((p) => near(x, p))), 'Sees the mistake and shows it', `${s(a.first)} until he speaks | ${short(a.text)}`);
-  a = await ask(chat('(No words from me: my screen has changed. A new picture is attached.)', { canShow: true, images: [screen], guide: { goal: 'export this budget as a file', steps: ['Ouvre ton budget.'] } }));
+  a = await ask(buildStep({ language: 'fr', turns: [{ role: 'user', text: 'Aide-moi à exporter ce budget.' }], files: [], images: [screen], senses: { camera: false, screen: false }, noticed: [], computer: null, guide: { goal: 'export this budget as a file', steps: ['Ouvre ton budget.'] } }, name));
   const step = parseReply(a.text).shows;
   result(step.length === 1 && near(step[0]!, places.find((p) => p.name === 'export')!), 'Shows the next step of a guide', `${s(a.first)} until he speaks | ${short(a.text)}`);
   const looks: number[] = [];

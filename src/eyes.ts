@@ -203,7 +203,7 @@ export class SharedScreen {
     if (!v?.videoWidth) return null;
     const at = (c: number) => Math.max(0, Math.min(1 - part, c - part / 2)), left = at(x), top = at(y), w = part * v.videoWidth, h = part * v.videoHeight;
     // Small letters are easier to read when enlarged.
-    const scale = Math.min(2, 1400 / Math.max(w, h)), c = document.createElement('canvas');
+    const scale = Math.min(2, 1120 / Math.max(w, h)), c = document.createElement('canvas');
     c.width = Math.round(w * scale); c.height = Math.round(h * scale);
     const g = c.getContext('2d')!;
     g.imageSmoothingQuality = 'high';

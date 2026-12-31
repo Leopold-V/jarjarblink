@@ -2,12 +2,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
-import { buildPrompt, isChatRequest } from './prompt.ts';
+import { buildPrompt, buildStep, isChatRequest, stepSystem } from './prompt.ts';
 import { WebSocketServer, createWebSocketStream } from 'ws';
 import { Computer } from './computer.ts';
 import { buildGlance, isGlanceRequest, parseGlance } from './glance.ts';
-import { buildFind, isFind, parseFind } from './find.ts';
-import { claude } from './claude.ts';
+import { buildFind, FIND, isFind, parseFind } from './find.ts';
+import { claude, warmUp } from './claude.ts';
 import { Job } from './job.ts';
 import { hearingState, Listener } from './listen.ts';
 import { applyLearned, buildLearn, apply, isChange, Memory } from './memory.ts';
@@ -49,6 +49,10 @@ async function readRaw(req: IncomingMessage, limit: number) {
 }
 const readBody = async (req: IncomingMessage, limit = 16_000_000) => JSON.parse((await readRaw(req, limit)).toString());
 
+const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(1)} s`;
+/** Only Claude, used for testing, needs time to start. */
+const warm = (system: string) => { if (which === 'claude') void warmUp(system, env); };
+
 async function chat(req: IncomingMessage, res: ServerResponse) {
   const body: unknown = await readBody(req).catch(() => null);
   if (!isChatRequest(body)) return json(res, 400, { code: 'bad_request' });
@@ -57,7 +61,14 @@ async function chat(req: IncomingMessage, res: ServerResponse) {
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
   const send = (x: object) => !res.destroyed && res.write(JSON.stringify(x) + '\n');
   try {
-    for await (const text of provider(buildPrompt(body, name), abort.signal)) send({ text });
+    // Looking at the screen often leads to showing something on it, so that is made ready meanwhile.
+    if (body.canShow && body.images.some((i) => i.label === 'screen')) warm(FIND);
+    const step = !!body.step && !!body.guide, t0 = performance.now();
+    let said = '';
+    for await (const text of provider(step ? buildStep({ ...body, guide: body.guide! }, name) : buildPrompt(body, name), abort.signal)) { said += text; send({ text }); }
+    if (step) console.log(`Next step: thought about in ${seconds(t0)}`);
+    const goal = said.match(/\[guide:\s*([^\[\]]*)\]/i)?.[1]?.trim();
+    if (goal) warm(stepSystem(goal, body.language, name));
     send({ done: true });
   } catch (e) {
     if (!abort.signal.aborted) {
@@ -91,9 +102,11 @@ async function find(req: IncomingMessage, res: ServerResponse) {
   if (!isFind(body)) return json(res, 400, { code: 'bad_request' });
   const abort = new AbortController();
   res.on('close', () => abort.abort());
+  const t0 = performance.now();
   try {
     let text = '';
     for await (const piece of provider(buildFind(body.what, body.picture), AbortSignal.any([abort.signal, AbortSignal.timeout(24_000)]))) text += piece;
+    console.log(`Place: found in ${seconds(t0)}`);
     json(res, 200, { found: parseFind(text) });
   } catch (e) {
     if (abort.signal.aborted) return;
