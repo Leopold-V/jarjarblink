@@ -4,8 +4,8 @@ import { toJpeg } from './files.ts';
 const MODELS = 'https://storage.googleapis.com/mediapipe-models';
 /** Faces and hands are checked in turn, so each sight carries only one of them. */
 export type Sight =
-  | { kind: 'face'; face: { x: number; y: number; facing: boolean } | null }
-  | { kind: 'hand'; hand: { x: number } | null; sign: string };
+  | { kind: 'face'; face: { x: number; y: number; facing: boolean; turn: number; pitch: number; tilt: number; size: number } | null }
+  | { kind: 'hand'; hand: { x: number; y: number; size: number } | null; sign: string };
 export type Tracking = { face: boolean; hands: boolean };
 
 async function open(stream: MediaStream): Promise<HTMLVideoElement> {
@@ -40,15 +40,17 @@ export class Camera {
       handsNext = this.faces ? !handsNext && !!this.hands : true;
       const now = performance.now();
       if (handsNext) {
-        const r = this.hands!.recognizeForVideo(this.video, now), g = r.gestures[0]?.[0], palm = r.landmarks[0]?.[9];
-        onSight({ kind: 'hand', hand: palm ? { x: -(palm.x * 2 - 1) } : null, sign: g && g.score > 0.5 && g.categoryName !== 'None' ? g.categoryName : '' });
+        const r = this.hands!.recognizeForVideo(this.video, now), g = r.gestures[0]?.[0], points = r.landmarks[0], palm = points?.[9];
+        const xs = points?.map((p) => p.x) ?? [], ys = points?.map((p) => p.y) ?? [];
+        onSight({ kind: 'hand', hand: palm ? { x: -(palm.x * 2 - 1), y: palm.y * 2 - 1, size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) } : null, sign: g && g.score > 0.5 && g.categoryName !== 'None' ? g.categoryName : '' });
       } else {
         const p = this.faces!.detectForVideo(this.video, now).faceLandmarks[0];
         if (!p) return onSight({ kind: 'face', face: null });
-        const nose = p[1]!, left = p[234]!, right = p[454]!;
+        const nose = p[1]!, left = p[234]!, right = p[454]!, top = p[10]!, chin = p[152]!;
         // Nose near the middle of the cheeks means you are turned towards the screen.
         const turn = (nose.x - left.x) / (right.x - left.x || 1);
-        onSight({ kind: 'face', face: { x: -(nose.x * 2 - 1), y: nose.y * 2 - 1, facing: turn > 0.3 && turn < 0.7 } });
+        onSight({ kind: 'face', face: { x: -(nose.x * 2 - 1), y: nose.y * 2 - 1, facing: turn > 0.3 && turn < 0.7, turn,
+          pitch: (nose.y - top.y) / (chin.y - top.y || 1), tilt: -Math.atan2((right.y - left.y) * .75, right.x - left.x) * 57.3, size: Math.abs(right.x - left.x) } });
       }
     };
     this.moveTo(this.view);
@@ -79,7 +81,7 @@ export class Camera {
   moveTo(view: Window) {
     this.view.clearInterval(this.timer);
     this.view = view;
-    if (this.on && this.tick && (this.faces || this.hands)) this.timer = view.setInterval(this.tick, 90);
+    if (this.on && this.tick && (this.faces || this.hands)) this.timer = view.setInterval(this.tick, 60);
   }
 
   stop() {

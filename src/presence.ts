@@ -14,7 +14,7 @@ export class Presence {
       if (!this.here && now - this.seenSince >= 600) {
         this.here = true;
         if (this.leftAt === null) return 'arrived';
-        return now - this.leftAt > 60_000 ? 'returned' : null;
+        return now - this.leftAt > 300_000 ? 'returned' : null;
       }
     } else if (this.here && now - this.lastSeen > 8000) {
       this.here = false;
@@ -43,26 +43,50 @@ export class HeldSign {
   }
 }
 
-/** Notices a hand moving from side to side. Positions go from -1 to 1. */
-export class Wave {
-  private x: number | null = null;
+/** Notices something moving back and forth: a waving hand, a nodding or a shaking head. */
+export class Swing {
+  private at: number | null = null;
   private direction = 0;
   private turns: number[] = [];
   private quietUntil = 0;
+  private step: number;
+  private needed: number;
+  private within: number;
 
-  update(x: number | null, now: number): boolean {
-    if (x === null) return false;
-    if (this.x === null) { this.x = x; return false; }
-    const moved = x - this.x;
-    if (Math.abs(moved) < 0.07) return false;
+  /** step: smallest movement that counts, needed: changes of direction, within: time for all of them. */
+  constructor(step: number, needed: number, within: number) {
+    this.step = step;
+    this.needed = needed;
+    this.within = within;
+  }
+  update(value: number | null, now: number): boolean {
+    if (value === null) { this.at = null; this.direction = 0; this.turns = []; return false; }
+    if (this.at === null) { this.at = value; return false; }
+    const moved = value - this.at;
+    // Follow slow drift, so only quick movement counts.
+    if (Math.abs(moved) < this.step) { this.at += moved * 0.08; return false; }
     const direction = Math.sign(moved);
     if (this.direction && direction !== this.direction) this.turns.push(now);
     this.direction = direction;
-    this.x = x;
-    this.turns = this.turns.filter((t) => now - t < 1800);
-    if (this.turns.length < 2 || now < this.quietUntil) return false;
+    this.at = value;
+    this.turns = this.turns.filter((t) => now - t < this.within);
+    if (this.turns.length < this.needed || now < this.quietUntil) return false;
     this.turns = [];
-    this.quietUntil = now + 4000;
+    this.quietUntil = now + 2500;
+    return true;
+  }
+}
+
+/** Notices a hand that holds something close to the camera and keeps it still. */
+export class Showing {
+  private from: { x: number; y: number; since: number } | null = null;
+  private quietUntil = 0;
+
+  update(hand: { x: number; y: number; size: number } | null, sign: string, now: number): boolean {
+    if (!hand || sign || hand.size < 0.28) { this.from = null; return false; }
+    if (!this.from || Math.hypot(hand.x - this.from.x, hand.y - this.from.y) > 0.16) this.from = { x: hand.x, y: hand.y, since: now };
+    if (now - this.from.since < 1300 || now < this.quietUntil) return false;
+    this.quietUntil = now + 20_000;
     return true;
   }
 }

@@ -24,11 +24,13 @@ Open http://localhost:5173.
 
 ## What works today
 
-- **A face** with eight moods. His mouth moves with his words.
+- **A robot head** with two camera lenses. Shutters, lens opening and the angle of his head show eight moods, and a light bar follows his voice.
+- **His own voice**, calm and male, in English and French. It is made on your computer. The first use of each language downloads about 65 MB.
 - **Talking**: type, or turn on the microphone and just speak, in English or French. He starts answering before the full reply is ready.
 - **Interrupting**: press Escape, click his face, or raise a hand to the camera.
 - **Files**: drop or paste pictures, CSV, text and code.
-- **Reflexes**: with the camera on, he follows your face, greets you, answers a wave, and understands a raised hand or a thumb. A small view shows what he sees.
+- **Reflexes**: with the camera on, he follows your face and hands, tilts his head and leans in when you do, and reacts to nods, head shakes, waves, thumbs, a fist, a victory sign and pointing. A nod or a thumb answers his question.
+- **Curiosity** (off until you tick the box): hold something up and he takes a look by himself.
 - **Looking**: he asks for one picture from your camera or shared screen when he needs it. Every picture he takes appears in the list.
 - **Floating**: a small window keeps him above your other apps.
 
@@ -41,9 +43,10 @@ Every answer comes from **Nemotron 3.5 Super VL**, called directly on the **Nebi
 ## Privacy
 
 - Face and hand tracking runs in your browser. It doesn't score expressions or guess emotions.
-- A picture leaves your computer only when he looks, or when you drop one.
+- A picture leaves your computer only when he looks, or when you drop one. He looks when you ask, or when you hold something up if you ticked that box.
 - The conversation and files on the table go to the AI provider with each message. Nothing is saved on disk.
 - Speech recognition uses Chrome's built-in service, which sends audio to Google.
+- His voice is made on your computer. What he says is not sent anywhere for that.
 - The server only accepts connections from your own computer.
 
 ## Next
@@ -55,5 +58,9 @@ Every answer comes from **Nemotron 3.5 Super VL**, called directly on the **Nebi
 ## Development
 
 `npm run check` runs type checks, tests and a build.
+
+## Credits
+
+The voices come from the [Piper](https://github.com/rhasspy/piper) project (`en_GB-alan-medium`, `fr_FR-tom-medium`) and run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). They are downloaded, not included here, and have their own licenses: the French voice was trained on data under AGPLv3. Tracking uses [MediaPipe](https://ai.google.dev/edge/mediapipe).
 
 MIT license

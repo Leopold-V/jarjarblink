@@ -3,16 +3,16 @@ import { think, BrainError } from './brain.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
-import { HeldSign, Presence, Wave } from './presence.ts';
+import { HeldSign, Presence, Showing, Swing } from './presence.ts';
 import { parseReply, takeSentences, type Mood } from './reply.ts';
 import { Ears, loudness, Mouth, type Lang } from './voice.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees') };
+const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), curious: $<HTMLInputElement>('curious') };
 
 const LINES = {
-  en: { hello: "Hey. I'm at the desk next to yours.", there: 'There you are.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That one is too big for me.', hi: 'Hey, hello!', yes_: 'Yes? I’m listening.', yes: 'Yes (thumbs up)', no: 'No (thumbs down)' },
-  fr: { hello: 'Salut. Je suis au bureau d’à côté.', there: 'Ah, te voilà.', back: 'Content de te revoir.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Celui-là est trop gros pour moi.', hi: 'Hé, salut !', yes_: 'Oui ? Je t’écoute.', yes: 'Oui (pouce levé)', no: 'Non (pouce baissé)' },
+  en: { hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', yes: 'Yes', no: 'No', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', yes: 'Oui', no: 'Non', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -77,7 +77,7 @@ async function say(text: string, mood: Mood | null) {
   });
 }
 
-async function turn(text: string, shown = text) {
+async function turn(text: string, shown = text, look = false) {
   interrupt();
   lastActive = performance.now();
   const mine = (current = new AbortController());
@@ -89,6 +89,11 @@ async function turn(text: string, shown = text) {
   ears.pause();
   const extra: ChatRequest['images'] = [];
   const senses = { camera: camera.on, screen: screen.on };
+  if (look) {
+    const shot = camera.snapshot();
+    senses.camera = false;
+    if (shot) { extra.push({ label: 'camera', dataUrl: shot }); log('event', 'He looked through the camera', shot); }
+  }
   let reply = '';
   try {
     // He may ask to look once at the camera and once at the screen before answering.
@@ -180,11 +185,19 @@ ui.lang.addEventListener('change', () => {
   lang = ui.lang.value as Lang;
   try { localStorage.lang = lang; } catch { /* storage may be off */ }
   if (ears.on) { ears.stop(); ears.start(lang); }
+  loadVoice();
 });
+function loadVoice() {
+  let told = false;
+  void mouth.prepare(lang, (p) => {
+    if (p !== null) { told = true; note(`Getting his voice ready, once only: ${p}%`); }
+    else if (told) note('');
+  });
+}
 $('mute').addEventListener('click', () => {
   mouth.muted = !mouth.muted;
   press($('mute'), mouth.muted, mouth.muted ? 'Muted' : 'Mute him');
-  if (mouth.muted) self.speechSynthesis?.cancel();
+  if (mouth.muted) mouth.hush();
 });
 setInterval(() => {
   if (!current && !ears.on && performance.now() - lastActive > 120_000 && face.mood !== 'sleepy') face.set('sleepy');
@@ -254,47 +267,87 @@ ui.mic.addEventListener('click', async () => {
   if (!current) rest();
 });
 function earsOff() { stopLevel?.(); stopLevel = null; press(ui.mic, false, 'Microphone off'); note(''); if (!current) rest(); }
-ears.onPartial = (t) => { lastActive = performance.now(); ui.say.textContent = t; face.nodOnce(); if (!current && face.mood !== 'curious') face.set('curious'); };
+ears.onPartial = (t) => { lastActive = performance.now(); ui.say.textContent = t; if (!current && face.mood !== 'curious') face.set('curious'); };
 ears.onSentence = (t) => void turn(t);
 ears.onProblem = (code) => { earsOff(); note(code === 'denied' ? 'The microphone is blocked. Allow it from the icon in the address bar.' : code === 'offline' ? 'Speech recognition needs an internet connection, and works best in Chrome.' : 'Speech recognition stopped. Turn the microphone on again.'); };
 mouth.onWord = () => face.sayWord();
+face.voice = () => mouth.levels() ?? [];
 
 /* ---------- seeing ---------- */
-const presence = new Presence(), held = new HeldSign(), wave = new Wave();
-let facing = false, handAt = -Infinity;
+const presence = new Presence(), held = new HeldSign(), showing = new Showing();
+const wave = new Swing(0.09, 3, 2000), nodding = new Swing(0.035, 2, 1500), shaking = new Swing(0.09, 2, 1500);
+let handAt = -Infinity, usualSize = 0, greeted = false, moodUntil = 0;
 const sees = (t: string) => { if (ui.sees.textContent !== t) ui.sees.textContent = t; };
+
+/** He says hello once. After that he answers with movement. */
+function greet(text: string) {
+  if (greeted || current || turns.length) return false;
+  greeted = true;
+  void quip(text, 'happy');
+  return true;
+}
+/** A short change of expression without a word. */
+function show(mood: Mood, ms = 1800) {
+  if (current) return;
+  face.set(mood);
+  const until = (moodUntil = performance.now() + ms);
+  setTimeout(() => { if (moodUntil === until && !current && face.mood === mood) face.set('calm'); }, ms);
+}
+/** A nod, a shake or a thumb answers the question he has just asked. */
+function answer(yes: boolean, how: string) {
+  if (current || performance.now() - askedAt > 20_000) return false;
+  askedAt = -Infinity;
+  const word = yes ? LINES[lang].yes : LINES[lang].no;
+  void turn(word, `${word} (${how})`);
+  return true;
+}
+
 function onSight(s: Sight) {
   const now = performance.now();
   if (s.kind === 'face') {
-    if (now - handAt > 500) sees(s.face ? 'He sees you' : 'He is looking for you');
-    if (s.face) {
+    const f = s.face;
+    if (now - handAt > 600) sees(f ? (f.facing ? 'He sees you' : 'You are looking away') : 'He is looking for you');
+    const nod = nodding.update(f?.facing ? f.pitch : null, now), shake = shaking.update(f ? f.turn : null, now);
+    if (f) {
       lastActive = now;
-      face.lookAt(s.face.x * 1.5, s.face.y * 1.3, 700);
-      // You turned towards him: he nods.
-      if (s.face.facing && !facing && !current && face.mood === 'calm') face.nodOnce();
-      facing = s.face.facing;
+      if (now - handAt > 400) face.lookAt(f.x * 1.4, f.y * 1.2, 700);
+      // Your usual distance is learned slowly, so leaning in stands out.
+      usualSize = usualSize ? usualSize + (f.size - usualSize) * 0.004 : f.size;
+      const closer = Math.max(-1, Math.min(1, (f.size / usualSize - 1) * 2.2));
+      face.mirror(Math.max(-14, Math.min(14, f.tilt)), closer);
+      if (nod && !answer(true, 'you nodded') && !current) { face.play('nod'); sees('You nodded'); }
+      if (shake && !answer(false, 'you shook your head') && !current) { face.play('shake'); show('worried', 1200); sees('You shook your head'); }
     }
-    const event = presence.update(!!s.face, now);
-    if (event === 'arrived') void quip(LINES[lang].there, 'happy');
-    if (event === 'returned') void quip(LINES[lang].back, 'happy');
+    const event = presence.update(!!f, now);
+    if (event === 'arrived') { if (!greet(LINES[lang].there)) face.play('nod'); }
+    if (event === 'returned' && !current) void quip(LINES[lang].back, 'happy');
     if (event === 'left' && !current) face.set('sleepy');
+    if (f && !current && face.mood === 'sleepy') face.set('calm');
     return;
   }
-  const waved = wave.update(s.hand?.x ?? null, now);
-  const sign = held.update(s.sign, now, current ? 300 : 800);
-  if (s.hand) sees(s.sign === 'Open_Palm' ? 'He sees your open hand' : s.sign === 'Thumb_Up' || s.sign === 'Thumb_Down' ? 'He sees your thumb' : 'He sees your hand');
-  if (s.hand) lastActive = handAt = now;
-  if (waved && !current) return void quip(LINES[lang].hi, 'happy');
-  if (sign === 'Open_Palm') {
+  const waved = wave.update(s.hand && (s.sign === 'Open_Palm' || s.sign === '') ? s.hand.x : null, now);
+  const sign = held.update(s.sign, now, current ? 300 : 450);
+  if (!s.hand) { showing.update(null, '', now); return; }
+  handAt = lastActive = now;
+  sees(SIGNS[s.sign] ?? 'He is watching your hand');
+  face.lookAt(s.hand.x * 1.3, s.hand.y * 1.2, 600);
+  if (current) {
     // While he thinks, a raised hand changes nothing: cancelling then would look like he ignored you.
-    if (current && face.phase === 'speaking') { interrupt(); face.set('curious'); log('event', 'You raised a hand, so he stopped'); }
-    else if (!current) void quip(LINES[lang].yes_, 'curious');
+    if (sign === 'Open_Palm' && face.phase === 'speaking') { interrupt(); show('curious'); log('event', 'You raised a hand, so he stopped'); }
+    return;
   }
-  if ((sign === 'Thumb_Up' || sign === 'Thumb_Down') && !current && now - askedAt < 20_000) {
-    askedAt = -Infinity;
-    void turn(sign === 'Thumb_Up' ? LINES[lang].yes : LINES[lang].no);
-  }
+  if (waved) { if (!greet(LINES[lang].there)) { face.play('sway'); show('happy'); } return; }
+  if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.play('nod'); show('happy'); }
+  if (sign === 'Thumb_Down' && !answer(false, 'thumbs down')) { face.play('shake'); show('worried'); }
+  if (sign === 'Victory') { face.play('wink'); show('happy'); }
+  if (sign === 'ILoveYou') { face.play('sway'); show('happy', 2600); }
+  if (sign === 'Closed_Fist') { face.play('flinch'); show('focused', 1400); }
+  if (sign === 'Pointing_Up') { face.lookAt(0, -1, 1200); show('curious'); }
+  if (sign === 'Open_Palm') show('curious', 1200);
+  if (!s.sign) face.focus();
+  if (ui.curious.checked && showing.update(s.hand, s.sign, now)) void turn(LINES[lang].show, 'You showed him something', true);
 }
+const SIGNS: Record<string, string> = { Open_Palm: 'Open hand', Thumb_Up: 'Thumbs up', Thumb_Down: 'Thumbs down', Victory: 'Victory sign', ILoveYou: 'Rock on', Closed_Fist: 'Fist', Pointing_Up: 'Pointing up' };
 function cameraOff() {
   camera.stop();
   ui.view.hidden = true;
@@ -311,7 +364,7 @@ ui.cam.addEventListener('click', async () => {
     ui.view.hidden = false;
     press(ui.cam, true, 'Camera on');
     sees(tracking.face || tracking.hands ? 'He is looking for you' : 'Tracking is off');
-    note(tracking.face && tracking.hands ? 'Wave to say hello, raise a hand to stop him, or answer with a thumb. A picture leaves your computer only when he looks, and it shows in the conversation.'
+    note(tracking.face && tracking.hands ? 'Nod, shake your head, lean in or use your hands. A picture leaves your computer only when he looks, and it shows in the conversation.'
       : tracking.face ? 'He can follow your face, but hand signs could not load.'
       : tracking.hands ? 'He can see hand signs, but face tracking could not load.'
       : 'He can look when you ask, but tracking could not load. Check your connection.');
@@ -353,6 +406,7 @@ $('float').addEventListener('click', async () => {
 
 /* ---------- start ---------- */
 ui.say.textContent = LINES[lang].hello;
+loadVoice();
 void fetch('/api/info', { headers: { 'X-Buddy': '1' } }).then((r) => r.json()).then((i: { name: string; provider: string; ready: boolean }) => {
   document.title = $('name').textContent = i.name;
   $('provider').textContent = i.provider === 'claude' ? 'Testing with Claude' : 'Running on Nebius';

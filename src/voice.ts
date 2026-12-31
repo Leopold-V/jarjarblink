@@ -1,51 +1,121 @@
 export type Lang = 'en' | 'fr';
 const LOCALE = { en: 'en-US', fr: 'fr-FR' } as const;
 
-/** Speaks sentences one after another with the voices of this computer. */
+const HEADERS = { 'X-Buddy': '1', 'Content-Type': 'application/json' };
+
+/** Speaks sentences one after another, with a voice made on this computer. */
 export class Mouth {
   muted = false;
-  speaking = false;
   onWord: () => void = () => {};
+  /** 'own' is his voice, 'system' a voice of this computer when his could not load. */
+  private kind: Record<Lang, 'waiting' | 'own' | 'system'> = { en: 'waiting', fr: 'waiting' };
+  private ctx: AudioContext | null = null;
+  private input: AudioNode | null = null;
+  private meter: AnalyserNode | null = null;
+  private playing: AudioBufferSourceNode | null = null;
   private queue: Promise<void> = Promise.resolve();
   private run = 0;
+  private cancel = new AbortController();
+
+  /** Gets his voice ready. Reports the download, which happens only once per language. */
+  async prepare(lang: Lang, onProgress: (percent: number | null) => void) {
+    while (this.kind[lang] === 'waiting') {
+      const s = await fetch(`/api/voice/${lang}`, { headers: HEADERS }).then((r) => r.json()).catch(() => ({ state: 'failed' })) as { state: string; progress?: number };
+      if (s.state === 'ready') this.kind[lang] = 'own';
+      else if (s.state === 'failed') this.kind[lang] = 'system';
+      else { onProgress(s.progress ?? 0); await new Promise((r) => setTimeout(r, 700)); }
+    }
+    onProgress(null);
+  }
 
   say(text: string, lang: Lang, onStart: () => void): Promise<void> {
     const run = this.run;
-    return (this.queue = this.queue.then(() => {
+    // Each sentence is prepared while the one before is still playing.
+    const sound = this.muted || this.kind[lang] !== 'own' ? Promise.resolve(null) : this.make(text, lang).catch(() => null);
+    return (this.queue = this.queue.then(async () => {
+      const audio = await sound;
       if (run !== this.run) return;
       onStart();
-      this.speaking = true;
-      return this.one(text, lang).finally(() => {
-        if (run === this.run) this.speaking = false;
-      });
+      if (audio && !this.muted) return this.play(audio);
+      if (!this.muted && this.kind[lang] === 'system') return this.system(text, lang);
+      return this.silently(text);
     }));
   }
 
   stop() {
     this.run++;
-    this.speaking = false;
+    this.cancel.abort();
+    this.cancel = new AbortController();
     this.queue = Promise.resolve();
+    this.hush();
+  }
+  /** Cuts the sound of the current sentence. */
+  hush() {
+    try { this.playing?.stop(); } catch { /* already ended */ }
     self.speechSynthesis?.cancel();
   }
 
-  private one(text: string, lang: Lang): Promise<void> {
-    const run = this.run;
-    const silent = Math.min(9000, 500 + text.length * 55);
+  /** Loudness of his voice from low to high tones, or null when nothing is playing. */
+  levels(): number[] | null {
+    if (!this.meter || !this.playing) return null;
+    const bins = new Uint8Array(this.meter.frequencyBinCount);
+    this.meter.getByteFrequencyData(bins);
+    return Array.from({ length: 11 }, (_, i) => Math.max(0, (Math.max(...bins.subarray(1 + i * 4, 5 + i * 4)) / 255 - .32) / .6));
+  }
+
+  private open() {
+    if (this.ctx) return this.ctx;
+    const ctx = (this.ctx = new AudioContext());
+    // A little warmth and a small room, so he sounds like he is there and not like a recording.
+    const low = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 190, gain: 4 });
+    const high = new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 6500, gain: -3 });
+    const comp = new DynamicsCompressorNode(ctx, { threshold: -22, ratio: 3, attack: .004, release: .16 });
+    const room = new AudioBuffer({ length: Math.round(ctx.sampleRate * .22), numberOfChannels: 2, sampleRate: ctx.sampleRate });
+    for (let c = 0; c < 2; c++) { const d = room.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / d.length * 7); }
+    const wet = new GainNode(ctx, { gain: .07 }), echo = new ConvolverNode(ctx, { buffer: room });
+    this.meter = new AnalyserNode(ctx, { fftSize: 512, smoothingTimeConstant: .45 });
+    low.connect(high).connect(comp).connect(ctx.destination);
+    comp.connect(echo).connect(wet).connect(ctx.destination);
+    comp.connect(this.meter);
+    this.input = low;
+    return ctx;
+  }
+  private async make(text: string, lang: Lang) {
+    const r = await fetch('/api/speak', { method: 'POST', headers: HEADERS, body: JSON.stringify({ text, language: lang }), signal: this.cancel.signal });
+    if (!r.ok) throw new Error('no voice');
+    return this.open().decodeAudioData(await r.arrayBuffer());
+  }
+  private async play(audio: AudioBuffer) {
+    const ctx = this.open();
+    if (ctx.state === 'suspended') await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 400))]);
+    // Slightly slower playback makes the voice a touch deeper.
+    const s = new AudioBufferSourceNode(ctx, { buffer: audio, playbackRate: .95 });
+    s.connect(this.input!);
+    this.playing = s;
+    await new Promise<void>((done) => {
+      const guard = setTimeout(done, audio.duration * 1100 + 1500);
+      s.onended = () => { clearTimeout(guard); done(); };
+      s.start();
+    });
+    if (this.playing === s) this.playing = null;
+  }
+  private silently(text: string): Promise<void> {
+    const run = this.run, end = performance.now() + Math.min(9000, 500 + text.length * 55);
     return new Promise((done) => {
-      const voices = self.speechSynthesis?.getVoices().filter((v) => v.lang.replace('_', '-').startsWith(lang)) ?? [];
-      if (this.muted || !voices.length) {
-        const words = setInterval(() => (run === this.run ? this.onWord() : finish()), 260);
-        const finish = () => { clearInterval(words); clearTimeout(end); done(); };
-        const end = setTimeout(finish, silent);
-        return;
-      }
+      const t = setInterval(() => { if (run !== this.run || performance.now() > end) { clearInterval(t); done(); } else this.onWord(); }, 230);
+    });
+  }
+  private system(text: string, lang: Lang): Promise<void> {
+    const voices = self.speechSynthesis?.getVoices().filter((v) => v.lang.replace('_', '-').startsWith(lang)) ?? [];
+    if (!voices.length) return this.silently(text);
+    return new Promise((done) => {
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = LOCALE[lang];
-      u.voice = voices.find((v) => /natural|google/i.test(v.name)) ?? voices[0]!;
-      u.rate = 1.05;
+      u.voice = voices.find((v) => /\b(ryan|george|paul|henri|daniel|thomas)\b|uk english male/i.test(v.name)) ?? voices[0]!;
+      u.lang = u.voice.lang;
+      u.pitch = .85;
       u.onboundary = () => this.onWord();
       // Some voices never report the end, so don't wait forever.
-      const guard = setTimeout(() => done(), silent * 3 + 4000);
+      const guard = setTimeout(done, text.length * 165 + 5000);
       u.onend = u.onerror = () => { clearTimeout(guard); done(); };
       speechSynthesis.speak(u);
     });

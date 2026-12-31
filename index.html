@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Buddy</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23f4b942'/><ellipse cx='10' cy='16' rx='5' ry='7' fill='%23fff'/><ellipse cx='22' cy='16' rx='5' ry='7' fill='%23fff'/><circle cx='11' cy='17' r='3'/><circle cx='21' cy='17' r='3'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2325292e'/><g fill='none' stroke='%23dfe6e2' stroke-width='2.5'><circle cx='10' cy='16' r='5'/><circle cx='22' cy='16' r='5'/></g></svg>">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
@@ -17,13 +17,16 @@
 </header>
 <main>
   <div id="home">
-    <figure id="view" hidden><video id="preview" muted autoplay playsinline></video><figcaption id="sees"></figcaption></figure>
     <section id="stage">
       <button id="face" aria-label="His face. Click to get his attention, or to stop him talking"></button>
       <p id="say" aria-live="polite"></p>
     </section>
   </div>
   <aside>
+    <figure id="view" hidden>
+      <video id="preview" muted autoplay playsinline></video>
+      <figcaption><strong id="sees"></strong><label><input id="curious" type="checkbox"> Let him look when I hold something up</label></figcaption>
+    </figure>
     <section id="table">
       <div class="row"><h2>On the table</h2><button id="add">Add file</button><input id="picker" type="file" multiple hidden></div>
       <p class="hint" id="tableHint">Drop a picture, a CSV or a text file anywhere to show him.</p>

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { claudeContent, claudeOptions } from '../server/claude.ts';
 import { nebiusBody, readEvents } from '../server/nebius.ts';
 import { buildPrompt, isChatRequest } from '../server/prompt.ts';
+import { wav } from '../server/voice.ts';
 import type { ChatRequest } from '../server/types.ts';
 
 const ask = (x: Partial<ChatRequest> = {}): ChatRequest => ({ language: 'en', turns: [{ role: 'user', text: 'Hi' }], files: [], images: [], senses: { camera: false, screen: false }, ...x });
@@ -44,4 +45,9 @@ test('Claude can never use tools on this computer', () => {
   const o = claudeOptions('s', { ANTHROPIC_API_KEY: 'k', PATH: 'p' }, new AbortController());
   expect(o).toMatchObject({ tools: [], mcpServers: {}, strictMcpConfig: true, settingSources: [] });
   expect(o.env).not.toHaveProperty('ANTHROPIC_API_KEY');
+});
+test('writes sound that a browser can play', () => {
+  const b = wav({ samples: new Float32Array([0, 1, -2]), sampleRate: 22050 });
+  expect(b.toString('latin1', 0, 4) + b.toString('latin1', 8, 12)).toBe('RIFFWAVE');
+  expect([b.readUInt32LE(24), b.length, b.readInt16LE(46), b.readInt16LE(48)]).toEqual([22050, 50, 32767, -32767]);
 });
