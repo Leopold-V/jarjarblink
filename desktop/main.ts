@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 
 /** The desktop app: one window that is either just him, floating above everything, or the full view. */
 const ROOT = resolve(__dirname, '..'), PORT = 5180, HOME = `http://localhost:${PORT}`, SUMMON = 'CommandOrControl+Shift+Space';
-const SMALL = { width: 360, height: 400 };
+const SMALL = { width: 360, height: 496 };
 type Memory = { compact: boolean; small: { x: number; y: number } | null; full: { x: number; y: number; width: number; height: number } | null };
 const file = () => join(app.getPath('userData'), 'window.json');
 let memory: Memory = { compact: true, small: null, full: null };
@@ -27,7 +27,7 @@ function place(compact: boolean) {
   middle.y = area.y + Math.round((area.height - middle.height) / 2);
   const small = memory.small && { ...SMALL, ...memory.small };
   win.setResizable(!compact);
-  win.setMinimumSize(compact ? SMALL.width : 760, compact ? SMALL.height : 560);
+  win.setMinimumSize(compact ? SMALL.width : 920, compact ? SMALL.height : 640);
   win.setBounds(compact ? (small && visible(small) ? small : corner) : memory.full && visible(memory.full) ? memory.full : middle);
   win.setAlwaysOnTop(compact, 'floating');
   win.setSkipTaskbar(compact);

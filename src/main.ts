@@ -52,8 +52,10 @@ let live = false;
 let spokeAt = -Infinity;
 const noticed: { text: string; at: number }[] = [];
 
-const note = (t: string) => { ui.note.textContent = t; };
-const press = (b: HTMLElement, on: boolean, label: string) => { b.setAttribute('aria-pressed', String(on)); b.textContent = label; };
+/** In the simple view a note is shown for a while, once he has finished talking. */
+let noteLeft = 0;
+const note = (t: string) => { ui.note.textContent = t; noteLeft = t ? 6500 : 0; };
+const press = (b: HTMLElement, on: boolean, label: string) => { b.setAttribute('aria-pressed', String(on)); b.textContent = b.title = label; };
 const rest = () => { face.phase = ears.on && ui.mic.textContent === 'Listening' ? 'listening' : 'idle'; };
 
 function log(kind: 'you' | 'him' | 'event', text: string, picture?: string) {
@@ -605,7 +607,7 @@ function simple(on: boolean) {
   page.toggle('simple', on);
   page.remove('typing');
   $('simple').setAttribute('aria-pressed', 'false');
-  $('simple').textContent = on ? 'Show everything' : 'Simple view';
+  $('simple').textContent = $('simple').title = on ? 'Show everything' : 'Simple view';
   window.buddyApp?.compact(on);
   try { localStorage.simple = on ? '1' : ''; } catch { /* storage may be off */ }
   stir();
@@ -619,11 +621,18 @@ addEventListener('keydown', (e) => {
   if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement !== ui.text) { page.add('typing'); ui.text.focus(); }
   if (e.key === 'Escape') { page.remove('typing'); ui.text.value = ''; ui.text.blur(); }
 });
+$('type').addEventListener('click', () => { if (page.toggle('typing')) ui.text.focus(); });
 $('form').addEventListener('submit', () => { if (page.contains('simple')) { page.remove('typing'); ui.text.blur(); } });
 // A few seconds after his last words, the caption goes too.
 let wroteAt = performance.now();
 new MutationObserver(() => { wroteAt = performance.now(); page.remove('hushed'); }).observe(ui.say, { childList: true, characterData: true, subtree: true });
-setInterval(() => page.toggle('hushed', !current && performance.now() - wroteAt > 7000), 500);
+// His words and the notes share one place, so they take turns.
+setInterval(() => {
+  const hushed = !current && performance.now() - wroteAt > (noteLeft > 0 ? 2500 : 7000);
+  page.toggle('hushed', hushed);
+  page.toggle('noted', hushed && noteLeft > 0);
+  if (hushed && noteLeft > 0) noteLeft -= 250;
+}, 250);
 try { if (localStorage.simple && !window.buddyApp) simple(true); } catch { /* storage may be off */ }
 
 // Lets a gesture be simulated from the console while developing
