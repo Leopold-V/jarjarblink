@@ -12,7 +12,7 @@ import { covers, small, StepWatch } from './steps.ts';
 import { Reminders, when, type Reminder } from './reminders.ts';
 import { Notes } from './memory.ts';
 import { Grab, HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
-import { parseReply, takeSentences, type Drawing, type Show, type Mood } from './reply.ts';
+import { MAX_SHOWS, parseReply, takeSentences, type Drawing, type Show, type Mood } from './reply.ts';
 import { FEEL, settingsPanel, tuneOf, type Settings } from './settings.ts';
 import { sketch, Watcher } from './watch.ts';
 import { Ears, Mouth, type Lang } from './voice.ts';
@@ -96,6 +96,8 @@ if (guide) {
   guide.onLost = (what) => log('event', `He could not find the exact place: ${what}`);
   window.buddyApp!.onThere((x, y) => { guide.there(); face.lookAt(x, y, 6000); sounds.play('lock'); });
 }
+/** Waits for it, but not longer than this */
+const soon = (what: Promise<unknown>, ms: number) => Promise.race([what, new Promise((r) => setTimeout(r, ms))]);
 /** He can only fly in the small view, and the big one would cover what he wants to see. */
 async function stepAside() {
   if (!window.buddyApp || page.contains('simple')) return;
@@ -171,7 +173,7 @@ function interrupt(thread: 'back' | 'keep' = 'back') {
   rest();
 }
 
-async function say(text: string, mood: Mood | null, begins: () => void = () => {}) {
+async function say(text: string, mood: Mood | null, begins: () => void = () => {}, ready?: () => Promise<unknown>) {
   await mouth.say(text, lang, () => {
     ears.pause();
     if (mood) face.set(mood);
@@ -181,7 +183,7 @@ async function say(text: string, mood: Mood | null, begins: () => void = () => {
     ui.say.textContent = text;
     spoken.push(text);
     begins();
-  });
+  }, ready);
 }
 
 /** A job that waits for his computer to switch on */
@@ -246,6 +248,18 @@ async function turn(text: string, shown = text, { look = false, light = false, s
     // He may ask to look once at the camera and once at the screen before answering.
     for (let looks = 0; looks < 4; looks++) {
       const places: { show: Show; where: ReturnType<Guide['find']> }[] = [];
+      let whole: HTMLCanvasElement | null = null, tour: Promise<void> = Promise.resolve();
+      /** One place after the other. None is skipped because the next one is already due. */
+      const visit = (list: typeof places) => {
+        tour = tour.then(async () => {
+          for (const x of list) {
+            if (mine !== current) return;
+            await guide!.settled();
+            if (mine !== current) return;
+            await guide!.show(x.show, x.where, stepAside, whole);
+          }
+        });
+      };
       let shown = 0, drawn = false, next = 0, talks: Promise<void>[] = [], bubble: HTMLElement | null = null;
       let begun = false;
       const hear = (raw: string, final: boolean) => {
@@ -256,10 +270,11 @@ async function turn(text: string, shown = text, { look = false, light = false, s
         if (step && !begun) { begun = true; log('event', 'He saw that your screen changed', extra.find((x) => x.label === 'screen')?.dataUrl); guide?.pause(); }
         if (p.draw && !drawn) { drawn = true; face.sign(p.draw, 1900); }
         // He looks for each place at once, so he is there when he speaks about it.
-        if (guide && canShow) for (const x of p.shows.slice(places.length, 4)) {
+        if (guide && canShow) for (const x of p.shows.slice(places.length, MAX_SHOWS)) {
+          whole ??= screen.copy();
           // He sets off at once towards the first one, while the exact place is still being found.
           if (!places.length && page.contains('simple')) guide.approach(x);
-          places.push({ show: x, where: guide.find(x) });
+          places.push({ show: x, where: guide.find(x, whole) });
         }
         const got = takeSentences(p.body, next, final);
         let from = next;
@@ -270,9 +285,13 @@ async function turn(text: string, shown = text, { look = false, light = false, s
         for (const [i, s] of got.sentences.entries()) {
           from = Math.max(from, p.body.indexOf(s, from)) + s.length;
           const mark = final && i === got.sentences.length - 1 ? Infinity : from, mineToo = places.slice(shown).filter((x) => x.show.at < mark);
+          // He starts talking at once. After that, his words and his thread wait for each other, but never for long.
+          const first = !shown;
           shown += mineToo.length;
-          talks.push(say(s, p.mood, () => { for (const x of mineToo) void guide!.show(x.show.what, x.where, stepAside); }));
+          talks.push(mineToo.length ? say(s, p.mood, () => visit(mineToo), first ? undefined : () => soon(Promise.all([tour.then(() => guide!.settled()), mineToo[0]!.where]), 12_000)) : say(s, p.mood));
         }
+        // A place after his last words
+        if (final && shown < places.length) { const rest = places.slice(shown); shown = places.length; talks.push(Promise.all(talks).then(() => visit(rest))); }
       };
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
       const raw = await think({
@@ -322,6 +341,8 @@ async function turn(text: string, shown = text, { look = false, light = false, s
       if (p.stop) { queued = null; line.length = 0; void desk.stopJob(); }
       if (p.job || p.tell) void begin(p.job, p.tell);
       await Promise.all(talks);
+      // With several places, he is only done when he has shown the last one.
+      if (places.length > 1) await soon(tour, 12_000);
       if (mine === current) explaining = false;
       break;
     }
@@ -809,8 +830,8 @@ async function glance(source: 'camera' | 'screen') {
     if (g.move) face.play(g.move as Parameters<typeof face.play>[0]);
     if (g.draw) face.sign(g.draw as Drawing, talk ? 1500 : 2200);
     if (talk && g.place && body.canShow && guide) {
-      const { what } = g.place, where = guide.find({ ...g.place, at: 0 });
-      void remarkAloud(g.say!, (g.mood ?? 'calm') as Mood, () => void guide.show(what, where, async () => {}));
+      const place = { ...g.place, at: 0 }, where = guide.find(place);
+      void remarkAloud(g.say!, (g.mood ?? 'calm') as Mood, () => void guide.show(place, where, async () => {}));
     } else if (talk) void remarkAloud(g.say!, (g.mood ?? 'calm') as Mood);
     else if (g.mood && g.mood !== 'calm') show(g.mood as Mood, 2200);
   } catch (e) {

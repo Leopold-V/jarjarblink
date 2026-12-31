@@ -9,6 +9,9 @@ const MARK = '\uE000';
 /** A place on your screen, in thousandths of the picture he saw. at: where in his words it belongs */
 export type Show = { x: number; y: number; what: string; at: number };
 
+/** He is told to show at most eight places. A few more do no harm. */
+export const MAX_SHOWS = 12;
+
 export type Reply = { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; tell: string | null; remember: { section: 'you' | 'likes' | 'projects'; text: string }[]; forget: number[]; next: string | null; remind: { minutes: number | null; at: number | null; text: string }[]; unremind: number[]; shows: Show[]; stop: boolean; /** He starts to guide you to this goal, step by step */ guide: string | null; guided: boolean; wait: boolean; body: string; waiting: boolean };
 const NOTHING: Reply = { mood: null, look: null, draw: null, job: null, tell: null, remember: [], forget: [], next: null, remind: [], unremind: [], shows: [], stop: false, guide: null, guided: false, wait: false, body: '', waiting: false };
 
@@ -45,7 +48,11 @@ export function parseReply(raw: string): Reply {
   // Instructions in brackets are for the app: never read them aloud, not even half written.
   let body = words.replace(/\s*\[(job|tell|next):[\s\S]*$/i, '').replace(/\s*\[(draw:[^\]]*|stop|wait|guide end)\]/gi, '').replace(/\s*\[[^\]]*$/, '');
   // Each place belongs to the words that follow it.
-  for (const x of shows) { x.at = Math.max(0, body.indexOf(MARK)); body = body.replace(MARK, ''); }
+  for (const x of shows) {
+    const at = Math.max(0, body.indexOf(MARK)), glued = /\S/.test(body[at - 1] ?? ' ') && /\S/.test(body[at + 1] ?? ' ');
+    // Without a space, two sentences would become one.
+    x.at = at + (glued ? 1 : 0); body = body.replace(MARK, glued ? ' ' : '');
+  }
   return { mood, look: null, draw, job, tell, remember: remember.filter((r) => r.text), forget, next, remind, unremind, shows: shows.filter((x) => x.what), stop: /\[stop\]/i.test(words), guide, guided: /\[guide end\]/i.test(words), wait: false, body, waiting: false };
 }
 

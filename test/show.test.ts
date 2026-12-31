@@ -5,7 +5,8 @@ import { buildFind, isFind, parseFind } from '../server/find.ts';
 import { buildPrompt } from '../server/prompt.ts';
 import type { ChatRequest } from '../server/types.ts';
 import { buildGlance, parseGlance, type GlanceRequest } from '../server/glance.ts';
-import { parseReply, takeSentences } from '../src/reply.ts';
+import { uncovered } from '../src/steps.ts';
+import { MAX_SHOWS, parseReply, takeSentences } from '../src/reply.ts';
 
 const area = { x: 0, y: 0, width: 1920, height: 1040 }, cell = (x: number, y: number) => ({ x, y, width: 80, height: 20 });
 
@@ -14,6 +15,25 @@ test('places belong to the words after them, and are never read aloud', () => {
   expect(p.body).toBe('This total skips a row. This one.');
   expect(p.shows).toEqual([{ x: .512, y: .34, what: 'the cell D14 that shows 1,240', at: 0 }, { x: .1, y: .9, what: 'the row "Rent"', at: 24 }]);
   expect(takeSentences(p.body, 0, true).sentences).toEqual(['This total skips a row.', 'This one.']);
+});
+test('two sentences stay apart when a place stands between them without a space', () => {
+  const p = parseReply('[calm] [show: 1, 1: a] One.[show: 2, 2: b]Two. [show: 3, 3: c]');
+  expect(takeSentences(p.body, 0, true).sentences).toEqual(['One.', 'Two.']);
+  expect(p.shows.map((x) => x.at)).toEqual([0, 5, 10]);
+});
+test('he compares only what he does not cover himself', () => {
+  const place = { x: .1, y: .1, width: .2, height: .1 };
+  expect(uncovered(place, [])).toHaveLength(48 * 32);
+  expect(uncovered(place, [{ x: .2, y: 0, width: .5, height: .5 }])).toHaveLength(24 * 32);
+  expect(uncovered(place, [{ x: 0, y: 0, width: 1, height: 1 }])).toHaveLength(0);
+});
+test('he is told to show every part he talks about', () => {
+  const p = buildPrompt({ language: 'en', turns: [{ role: 'user', text: 'Explain this file' }], files: [], images: [], senses: { camera: false, screen: true }, noticed: [], computer: null, canShow: true }, 'B');
+  expect(p.system).toContain('never mention a part without showing it');
+  expect(p.system).toContain('At most eight places');
+  expect(MAX_SHOWS).toBeGreaterThanOrEqual(8);
+  // Eight places with their sentences have to fit in one answer.
+  expect(p.length).toBeGreaterThanOrEqual(1200);
 });
 test('a place that is still arriving says nothing yet', () => {
   for (const s of ['[calm] Look. [sho', '[calm] Look. [show: 512, 3', '[calm] Look. [show: 512, 340: the cell']) expect(parseReply(s)).toMatchObject({ body: 'Look.', shows: [] });
