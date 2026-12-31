@@ -130,6 +130,8 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 .app body.simple { display: block; cursor: default; }
 .app .simple :is(main, #home, #stage, footer) { display: contents; }
 .app .simple :is(#desk, aside, header) { display: none; }
+/* With his computer open, the other views let the mouse pass through him. Here he must stay in your hand. */
+.app .simple #home { pointer-events: auto; }
 /* His light needs some darkness behind it, or it would vanish over a white document */
 .app .simple #home::before { content: ''; position: fixed; inset: var(--side) 0; background: radial-gradient(closest-side, #0a0b0ff0 38%, #0a0b0fc4 60%, #0a0b0f5c 80%, #0a0b0f1c 92%, transparent); transition: opacity 1.2s .3s, scale 1.4s .3s cubic-bezier(.2, .8, .2, 1); }
 .app .simple.asleep #home::before { opacity: 0; scale: .2; }

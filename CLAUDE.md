@@ -12,7 +12,7 @@ AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11
 - In `src/main.ts`, a gesture gets a movement at once, then one short remark written by the AI. No canned phrases, and `Manners` keeps him from chattering. He greets once.
 - Live vision: `src/watch.ts` decides when to look (on this computer, free), `server/glance.ts` asks the AI how to react. It is always the user who turns it on.
 - His computer: `computer/` is the container, `server/computer.ts` starts it, `server/job.ts` is the loop (picture, one action, picture), `src/desk.ts` shows it. Actions go only to that container, never to the user's machine. Positions are thousandths of the screen.
-- `src/chime.ts` is the sound of his awakening, timed with `SPARK`, `LINE` and `WAKE` in `src/face.ts`.
+- `src/chime.ts` makes all his sounds with one instrument (no audio files). `wake` is timed with `SPARK`, `LINE` and `WAKE` in `src/face.ts`. Sounds answer something you did or tell news about a job: none for what he does by himself, such as a look or a gesture.
 - `src/face.ts` decides how he moves, `src/thread.ts` holds the figures of his thread, `src/glass.ts` draws on the graphics card.
 - He has no frame, screen or body: only his eyes and one single thread of light, floating. Only he looks like glass. Keep the interface around him flat and quiet.
 - His design is original: don't make him look like a known film robot, and don't imitate an actor's voice.
