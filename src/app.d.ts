@@ -8,6 +8,7 @@ interface BuddyApp {
   zones(list: { x: number; y: number; width: number; height: number; round: boolean }[]): void;
   onSide(f: (up: boolean) => void): void;
   onOver(f: (over: boolean) => void): void;
+  onEdge(f: (x: boolean, y: boolean) => void): void;
   moved(): void;
   hide(): void;
   /** Saves one of his files in your Downloads, then opens it, or shows it if it is not a plain document. */

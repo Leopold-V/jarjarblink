@@ -97,6 +97,45 @@ export class Showing {
   }
 }
 
+/** A closed fist takes hold of him, and he follows until the hand opens. */
+export class Grab {
+  holding = false;
+  /** Whether he was really carried, or the fist was only held out */
+  carried = false;
+  private since: number | null = null;
+  private lastFist = 0;
+  private lastHand = 0;
+  private at = { x: 0, y: 0 };
+  private from = { x: 0, y: 0 };
+
+  update(hand: { x: number; y: number } | null, sign: string, now: number): { event: 'grab' | 'move' | 'release' | null; dx: number; dy: number } {
+    const nothing = { event: null, dx: 0, dy: 0 } as const;
+    if (hand) this.lastHand = now;
+    if (sign === 'Closed_Fist') this.lastFist = now;
+    if (!this.holding) {
+      if (!hand || sign !== 'Closed_Fist') { if (now - this.lastFist > 200) this.since = null; return nothing; }
+      this.since ??= now;
+      if (now - this.since < 220) return nothing;
+      this.holding = true;
+      this.carried = false;
+      this.at = { x: hand.x, y: hand.y };
+      this.from = this.at;
+      return { event: 'grab', dx: 0, dy: 0 };
+    }
+    // A fast fist blurs and is lost for a moment: he must not fall for that. An open hand lets go at once.
+    if (sign === 'Open_Palm' || now - this.lastHand > 600 || (hand && now - this.lastFist > 450)) {
+      this.holding = false;
+      this.since = null;
+      return { event: 'release', dx: 0, dy: 0 };
+    }
+    if (!hand) return nothing;
+    const dx = hand.x - this.at.x, dy = hand.y - this.at.y;
+    this.at = { x: hand.x, y: hand.y };
+    if (Math.hypot(hand.x - this.from.x, hand.y - this.from.y) > .09) this.carried = true;
+    return this.carried ? { event: 'move', dx, dy } : nothing;
+  }
+}
+
 /** Decides when a gesture deserves words, so he talks to you without chattering. */
 export class Manners {
   private lastAny = -Infinity;

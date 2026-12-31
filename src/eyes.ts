@@ -50,12 +50,13 @@ export class Camera {
         const r = this.hands!.recognizeForVideo(this.video, now), g = r.gestures[0]?.[0], points = r.landmarks[0], palm = points?.[9];
         if (palm) this.found = true;
         const xs = points?.map((p) => p.x) ?? [], ys = points?.map((p) => p.y) ?? [];
-        onSight({ kind: 'hand', hand: palm ? { x: -(palm.x * 2 - 1), y: palm.y * 2 - 1, size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) } : null, sign: g && g.score > 0.5 && g.categoryName !== 'None' ? g.categoryName : '' });
+        onSight({ kind: 'hand', hand: palm ? { x: -(palm.x * 2 - 1), y: palm.y * 2 - 1, size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) } : null, sign: points && this.hush(points, now) ? 'Hush' : g && g.score > 0.5 && g.categoryName !== 'None' ? g.categoryName : '' });
       } else {
         const p = this.faces!.detectForVideo(this.video, now).faceLandmarks[0];
         if (!p) return onSight({ kind: 'face', face: null });
         this.found = true;
         const nose = p[1]!, left = p[234]!, right = p[454]!, top = p[10]!, chin = p[152]!;
+        this.mouth = { x: p[13]!.x, y: p[13]!.y, wide: Math.abs(right.x - left.x), at: now };
         // Nose near the middle of the cheeks means you are turned towards the screen.
         const turn = (nose.x - left.x) / (right.x - left.x || 1);
         onSight({ kind: 'face', face: { x: -(nose.x * 2 - 1), y: nose.y * 2 - 1, facing: turn > 0.3 && turn < 0.7, turn,
@@ -64,6 +65,15 @@ export class Camera {
     };
     this.moveTo(this.view);
     return { face: !!this.faces, hands: !!this.hands };
+  }
+
+  /** Where your mouth is, to notice a finger on your lips */
+  private mouth: { x: number; y: number; wide: number; at: number } | null = null;
+  private hush(p: { x: number; y: number }[], now: number) {
+    const m = this.mouth, up = (tip: number) => p[tip]!.y < p[tip - 2]!.y;
+    if (!m || now - m.at > 700 || !up(8) || up(12) || up(16) || up(20)) return false;
+    // The picture is wider than high, so both directions are measured in face widths.
+    return Math.hypot(p[8]!.x - m.x, (p[8]!.y - m.y) * .75) < m.wide * .38;
   }
 
   private card: 'GPU' | 'CPU' = 'GPU';

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { kindOf } from '../src/files.ts';
-import { HeldSign, Manners, Presence, Showing, Swing } from '../src/presence.ts';
+import { Grab, HeldSign, Manners, Presence, Showing, Swing } from '../src/presence.ts';
 
 function run(p: Presence, face: boolean, from: number, to: number) {
   const events = [];
@@ -69,4 +69,23 @@ test('talks about a gesture, but not again and again', () => {
   expect(m.mayTalk('up', 8000)).toBe(true);
   expect(m.mayTalk('wave', 16_000)).toBe(false);
   expect(m.mayTalk('wave', 26_000)).toBe(true);
+});
+
+test('a fist grabs him, blur does not drop him, an open hand lets go', () => {
+  const g = new Grab(), at = (x: number) => ({ x, y: 0 });
+  expect(g.update(at(0), 'Closed_Fist', 0).event).toBeNull();
+  expect(g.update(at(0), 'Closed_Fist', 250).event).toBe('grab');
+  expect(g.update(at(.05), 'Closed_Fist', 320).event).toBeNull();
+  expect(g.update(at(.2), 'Closed_Fist', 390)).toMatchObject({ event: 'move' });
+  expect(g.update(null, '', 500).event).toBeNull();
+  expect(g.update(at(.5), '', 600).event).toBe('move');
+  expect(g.update(at(.5), 'Open_Palm', 700).event).toBe('release');
+  expect(g.carried).toBe(true);
+});
+test('a fist held still is only a fist bump, and a lost hand lets go', () => {
+  const g = new Grab(), h = { x: 0, y: 0 };
+  g.update(h, 'Closed_Fist', 0); g.update(h, 'Closed_Fist', 300);
+  expect(g.update(null, '', 700).event).toBeNull();
+  expect(g.update(null, '', 1000).event).toBe('release');
+  expect(g.carried).toBe(false);
 });
