@@ -32,8 +32,10 @@ function putHim(x: number, y: number) {
   if (!win) return;
   const { workArea: w } = screen.getDisplayNearestPoint({ x: Math.round(x + HIM.width / 2), y: Math.round(y + HIM.height / 2) });
   const keep = (v: number, size: number, from: number, room: number) => Math.round(Math.max(from + 90 - size / 2, Math.min(from + room - 90 - size / 2, v)));
-  const spot = (memory.spot = { x: keep(x, HIM.width, w.x, w.width), y: keep(y, HIM.height, w.y, w.height) });
+  const asked = { x: Math.round(x), y: Math.round(y) }, spot = (memory.spot = { x: keep(x, HIM.width, w.x, w.width), y: keep(y, HIM.height, w.y, w.height) });
   win.setBounds({ x: spot.x, y: spot.y - SIDE, ...SMALL });
+  // He tells the page when he met the edge, so he can bounce.
+  if (spot.x !== asked.x || spot.y !== asked.y) win.webContents.send('edge', spot.x !== asked.x, spot.y !== asked.y);
   const now = spot.y + HIM.height + SIDE > w.y + w.height;
   if (now !== up) { up = now; win.webContents.send('side', up); }
 }

@@ -13,6 +13,8 @@ const SLIDERS = {
   sounds: { group: 'Sound', label: 'Volume of his small sounds', steps: ['Off', 'Soft', 'Normal', 'Louder', 'Loud'] },
 } satisfies Record<string, { group: string; label: string; steps: [string, string, string, string, string]; hint?: string }>;
 const SWITCHES = {
+  hands: { group: 'Play', label: 'Hand commands, when the camera is on', normal: true },
+  fly: { group: 'Play', label: 'He flies on when you throw him', normal: true },
   notify: { group: 'News from his work', label: 'Notification when he is muted or hidden', normal: true },
   ring: { group: 'News from his work', label: 'Small sound for his news, even when muted', normal: false },
 };

@@ -16,6 +16,8 @@ export const LOOKS: Record<Mood, Look> = {
 };
 /** How he wakes up, in ms: a spark, a line that stretches out, then he winds up and opens his eyes. */
 export const SPARK = 420, LINE = 1050, WAKE = 1750;
+/** The furthest his thread can be pulled */
+const TOW = .3;
 const VOICE = 8, SMALL = .56;
 export type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Move = { kind: 'nod' | 'shake' | 'sway' | 'wink' | 'flinch'; at: number };
@@ -69,6 +71,12 @@ export class Face {
   private target = { x: 0, y: 0, until: 0 };
   private wander = { x: 0, y: 0, next: 0 };
   private you = { tilt: 0, lean: 0, until: 0 };
+  /** How he is pulled along while you carry him: his thread trails behind */
+  private tow = { x: 0, y: 0, at: -Infinity };
+  private px = new Spring(0, 150, 8.5);
+  private py = new Spring(0, 150, 8.5);
+  private grip = new Spring(0, 160, 15);
+  held = false;
   private hand = { x: 0, y: 0, glow: 0, until: 0 };
   private ripples: { x: number; y: number; at: number }[] = [];
   private mist = 1;
@@ -119,6 +127,12 @@ export class Face {
   }
   /** Follows the tilt of your head and leans in when you do. */
   mirror(tilt: number, lean: number) { if (Number.isFinite(tilt + lean)) this.you = { tilt, lean, until: performance.now() + 700 }; }
+  /** Tells him how fast he is being carried, in pixels per millisecond. */
+  carry(vx: number, vy: number) {
+    if (!Number.isFinite(vx + vy) || this.still) return;
+    const speed = Math.hypot(vx, vy), k = speed ? TOW * Math.tanh(speed * .8) / speed : 0;
+    this.tow = { x: vx * k, y: -vy * k, at: performance.now() };
+  }
   /** Your hand leaves a glow next to him, from -1 to 1 in both directions. */
   touch(x: number, y: number) {
     if (!Number.isFinite(x + y)) return;
@@ -173,6 +187,9 @@ export class Face {
     }
     const gx = this.gx.to(aim.x, dt), gy = this.gy.to(aim.y, dt);
 
+    const towed = t - this.tow.at < 70 ? this.tow : { x: 0, y: 0 };
+    const tug = { x: this.px.to(towed.x, dt), y: this.py.to(towed.y, dt) }, strain = Math.min(1, Math.hypot(tug.x, tug.y) / TOW), grip = this.grip.to(this.held || strain > .3 ? 1 : 0, dt);
+
     let nod = 0, shake = 0, sway = 0, wink = 0, flinch = 0;
     this.moves = this.moves.filter((m) => {
       const p = (t - m.at) / LENGTH[m.kind];
@@ -216,7 +233,11 @@ export class Face {
       // One end follows the other, so it seems to pour from one figure into the next.
       const k = 1 - Math.exp(-dt / (waking && age < LINE ? 60 : shown === 'wave' ? 45 + u * 40 : 90 + u * 190));
       at[0] += (fx - at[0]) * k; at[1] += (fy - at[1]) * k; at[2] += (fz - at[2]) * k;
-      let x = at[0] + shift.x * (1 + at[2] * .6), y = at[1] + shift.y * (1 + at[2] * .6);
+      // Carried, he draws himself together, and the part behind him trails like the tail of a comet.
+      const snug = 1 - grip * .2, behind = strain > .02 ? Math.max(0, -(at[0] * tug.x + at[1] * tug.y) / (strain * TOW)) : 0, trail = -.35 + .9 * u * u + behind * 2.6;
+      let x = at[0] * snug + shift.x * (1 + at[2] * .6) - tug.x * trail, y = at[1] * snug + shift.y * (1 + at[2] * .6) - tug.y * trail;
+      // Stay inside the picture
+      if (strain > .02) { x = HALF.x * .96 * Math.tanh(x / HALF.x / .96 * 1.04); y = Math.abs(y) < .4 ? y : Math.sign(y) * (.4 + .13 * Math.tanh((Math.abs(y) - .4) / .13)); }
       // It reaches for your hand
       const hx = this.hand.x - x, hy = this.hand.y - y, pull = Math.exp(-(hx * hx + hy * hy) * 9) * this.hand.glow * .55;
       x += hx * pull; y += hy * pull;
@@ -245,10 +266,10 @@ export class Face {
       const go = this.spots[side < 0 ? 0 : 1]!, k = 1 - Math.exp(-dt / (thinking ? 110 : 130));
       go.x += (spot.x - go.x) * k; go.y += (spot.y - go.y) * k;
       const free = thinking || sign === 'ask' || sign === 'bang' ? 0 : 1, round = 1 - free;
-      const ew = round ? .024 : w * SMALL * big * (1 + shut * .22 + loud * .1), eh = round ? .024 : h * SMALL * big * squeeze * (1 - flinch * .6) * (1 + loud * .14 + beat * .05);
+      const ew = round ? .024 : w * SMALL * big * (1 + strain * .2) * (1 + shut * .22 + loud * .1), eh = round ? .024 : h * SMALL * big * squeeze * (1 - strain * .42) * (1 - flinch * .6) * (1 + loud * .14 + beat * .05);
       go.w += (ew - go.w) * (1 - Math.exp(-dt / 60)); go.h += (eh - go.h) * (1 - Math.exp(-dt / (shut > .02 ? 18 : 60)));
       return {
-        x: go.x + (gx * .1 + shake * .07) * free, y: go.y + (-gy * .07 - nod * .05) * free,
+        x: go.x + (gx * .1 + shake * .07) * free + tug.x * .22, y: go.y + (-gy * .07 - nod * .05) * free + tug.y * .22,
         w: go.w * hidden, h: go.h * hidden, arch: arch * SMALL * free, tilt: tilt * side * free, round: 1,
       } satisfies EyeShape;
     }) as [EyeShape, EyeShape];
@@ -259,6 +280,6 @@ export class Face {
     }, seconds, this.view.devicePixelRatio || 1);
 
     const breath = this.still ? 0 : Math.sin(t / 1700);
-    this.glass.canvas.style.transform = `translate3d(${gx * 5 + shake * 14}px, ${breath * 3 + nod * 8}px, 0) rotate(${(roll + sway * 9).toFixed(2)}deg) scale(${(1 + near * 1.3).toFixed(3)})`;
+    this.glass.canvas.style.transform = `translate3d(${gx * 5 + shake * 14}px, ${breath * 3 + nod * 8}px, 0) rotate(${(roll + sway * 9 - tug.x * 48).toFixed(2)}deg) scale(${(1 + near * 1.3).toFixed(3)})`;
   }
 }

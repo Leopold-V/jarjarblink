@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('buddyApp', {
   zones: (list: unknown[]) => ipcRenderer.send('zones', list),
   onSide: (f: (up: boolean) => void) => { ipcRenderer.on('side', (_e, up: boolean) => f(up)); },
   onOver: (f: (over: boolean) => void) => { ipcRenderer.on('over', (_e, over: boolean) => f(over)); },
+  onEdge: (f: (x: boolean, y: boolean) => void) => { ipcRenderer.on('edge', (_e, x: boolean, y: boolean) => f(x, y)); },
   moved: () => ipcRenderer.send('moved'),
   take: (name: string) => ipcRenderer.invoke('take', name),
   prepare: (name: string) => ipcRenderer.send('prepare', name),

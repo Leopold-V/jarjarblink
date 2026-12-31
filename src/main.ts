@@ -6,7 +6,7 @@ import { Desk } from './desk.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
-import { HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
+import { Grab, HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
 import { parseReply, takeSentences, type Drawing, type Mood } from './reply.ts';
 import { FEEL, settingsPanel, tuneOf, type Settings } from './settings.ts';
 import { sketch, Watcher } from './watch.ts';
@@ -375,6 +375,9 @@ face.voice = () => mouth.levels() ?? [];
 /* ---------- seeing ---------- */
 const presence = new Presence(), held = new HeldSign(), showing = new Showing();
 const wave = new Swing(0.08, 2, 1500), nodding = new Swing(0.035, 2, 1500), shaking = new Swing(0.09, 2, 1500);
+const grab = new Grab(), finger = new HeldSign();
+/** Set by the desktop app, the only place where he can really be carried */
+let body: { take(): void; pull(dx: number, dy: number): void; letGo(): void } | null = null;
 let handAt = -Infinity, faceAt = -Infinity, usualSize = 0, greeted = false, moodUntil = 0;
 const sees = (t: string) => { if (ui.sees.textContent !== t) ui.sees.textContent = t; };
 
@@ -443,6 +446,18 @@ function onSight(s: Sight) {
     if (f && !current && face.mood === 'sleepy') face.set('calm');
     return;
   }
+  if (body && settings.hands && page.contains('simple')) {
+    const g = grab.update(s.hand, s.sign, now);
+    if (g.event === 'grab') { sees('You have him'); body.take(); }
+    if (g.event === 'move') body.pull(g.dx, g.dy);
+    if (g.event === 'release') {
+      body.letGo();
+      // A fist that went nowhere was a greeting.
+      if (!grab.carried) { face.play('flinch'); show('focused', 1400); remark('fist', 'I held my fist out to you, like a fist bump', 'Fist bump'); }
+      else remark('carried', 'I grabbed you with my hand in the air and carried you to another place on my screen', 'You carried him by hand');
+    }
+    if (grab.holding || g.event) { handAt = lastActive = now; return; }
+  }
   const waved = wave.update(s.hand && !s.sign.startsWith('Thumb') ? s.hand.x : null, now);
   const sign = held.update(s.sign, now, current ? 300 : 350);
   if (!s.hand) { if (now - handAt > 400) showing.update(null, '', now); return; }
@@ -453,6 +468,12 @@ function onSight(s: Sight) {
   face.lookAt(s.hand.x * 1.3, s.hand.y * 1.2, 500);
   sees(waved ? 'You waved' : SIGNS[s.sign] ?? 'He is watching your hand');
   if (appeared && face.mood === 'calm') show('curious', 1200);
+  if (settings.hands && finger.update(s.sign === 'Pointing_Up' ? s.sign : '', now, 900) && !ears.on && !current) {
+    face.sign('ring', 1500);
+    ui.mic.click();
+    log('event', 'You raised a finger, so he listens');
+    return;
+  }
   if (waved) {
     face.ripple(s.hand.x, s.hand.y);
     if (!greet(LINES[lang].there)) { face.play('sway'); show('happy', 2400); remark('wave', 'I waved at you to get your attention', 'You waved'); }
@@ -468,14 +489,38 @@ function onSight(s: Sight) {
   face.ripple(s.hand.x, s.hand.y);
   // While he thinks, a raised hand changes nothing: cancelling then would look like he ignored you.
   if (sign === 'Open_Palm' && current && face.phase === 'speaking') { interrupt(); show('curious'); log('event', 'You raised a hand, so he stopped'); }
+  if (sign === 'Hush') {
+    if (settings.hands) { $('mute').click(); show(mouth.muted ? 'surprised' : 'happy', 1200); log('event', mouth.muted ? 'Finger on your lips: he is quiet' : 'Finger on your lips again: he has his voice back'); }
+    return;
+  }
+  if (sign.startsWith('Thumb') && desk.waiting) askedAt = now;
+  if (sign === 'Thumb_Up' && news && news.kind !== 'ask') { heardNews(); face.sign('check', 1300); show('happy'); sounds.play('on'); return; }
   if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.sign('check', 1300); show('happy'); remark('up', 'I gave you a thumbs up, I am pleased', 'Thumbs up'); }
   if (sign === 'Thumb_Down' && !answer(false, 'thumbs down')) { face.play('shake'); show('worried'); remark('down', 'I gave you a thumbs down, something is not right', 'Thumbs down'); }
   if (sign === 'Victory') { face.play('wink'); show('happy'); remark('victory', 'I made a victory sign, something went well', 'Victory sign'); }
+  if (sign === 'ILoveYou' && settings.hands) { void dance(); return; }
   if (sign === 'ILoveYou') { face.play('sway'); show('happy', 2600); remark('rock', 'I made a playful rock-and-roll sign', 'Rock on'); }
   if (sign === 'Closed_Fist') { face.play('flinch'); show('focused', 1400); remark('fist', 'I held my fist out to you, like a fist bump', 'Fist bump'); }
-  if (sign === 'Pointing_Up') { face.lookAt(0, -1, 1200); show('curious'); remark('point', 'I raised a finger, I may have an idea or a question', 'Finger up'); }
+  if (sign === 'Pointing_Up') { face.lookAt(0, -1, 1200); show('curious'); if (ears.on || !settings.hands) remark('point', 'I raised a finger, I may have an idea or a question', 'Finger up'); }
 }
-const SIGNS: Record<string, string> = { Open_Palm: 'Open hand', Thumb_Up: 'Thumbs up', Thumb_Down: 'Thumbs down', Victory: 'Victory sign', ILoveYou: 'Rock on', Closed_Fist: 'Fist', Pointing_Up: 'Pointing up' };
+/** The horns: he plays a few seconds of his own tune and dances to it. */
+let danced = -Infinity;
+async function dance() {
+  if (current || performance.now() - danced < 6000) return;
+  danced = performance.now();
+  sounds.play('dance');
+  show('happy', 4400);
+  const steps: Drawing[] = ['note', 'star', 'heart', 'spiral'];
+  for (let i = 0; i < 8; i++) {
+    if (current) return;
+    if (i % 2 === 0) face.sign(steps[i / 2]!, 480);
+    face.play(i % 2 ? 'nod' : 'sway');
+    face.ripple(i % 2 ? .3 : -.3, .1);
+    await new Promise((r) => setTimeout(r, 520));
+  }
+  remark('rock', 'I made the rock-and-roll horns, and you danced for a few seconds', 'Rock on');
+}
+const SIGNS: Record<string, string> = { Hush: 'Finger on your lips', Open_Palm: 'Open hand', Thumb_Up: 'Thumbs up', Thumb_Down: 'Thumbs down', Victory: 'Victory sign', ILoveYou: 'Rock on', Closed_Fist: 'Fist', Pointing_Up: 'Pointing up' };
 function cameraOff() {
   camera.stop();
   ui.view.hidden = true;
@@ -483,7 +528,7 @@ function cameraOff() {
   press(ui.cam, false, 'Camera off');
 }
 ui.cam.addEventListener('click', async () => {
-  if (camera.on) { cameraOff(); sounds.play('off'); note(''); if (!screen.on) setLive(false); return; }
+  if (camera.on) { cameraOff(); if (grab.holding) { grab.update(null, 'Open_Palm', performance.now()); body?.letGo(); } sounds.play('off'); note(''); if (!screen.on) setLive(false); return; }
   press(ui.cam, true, 'Starting');
   note('Waking up his eyes. The first time can take a few seconds.');
   await new Promise((r) => setTimeout(r, 60));
@@ -828,6 +873,86 @@ if (window.buddyApp) {
     setTimeout(() => { page.remove('waking'); wroteAt = performance.now(); }, ms + 500);
   });
   let from: { x: number; y: number } | null = null, moving = false;
+
+  /* Carrying him, by mouse or by hand in the air. He trails behind, wobbles when you let go, and flies on when thrown. */
+  const speed = { x: 0, y: 0, at: 0 }, owed = { x: 0, y: 0 }, rest = { x: 0, y: 0 };
+  let flying = false, frame = 0, flips: number[] = [], lastWay = 0, dizzyAt = -Infinity;
+  /** Moves him by whole pixels and keeps the remainder, so slow movements are not lost. */
+  const step = (dx: number, dy: number) => {
+    rest.x += dx; rest.y += dy;
+    const x = Math.round(rest.x), y = Math.round(rest.y);
+    rest.x -= x; rest.y -= y;
+    if (x || y) host.move(x, y);
+  };
+  function go(dx: number, dy: number) {
+    const now = performance.now(), dt = Math.max(4, Math.min(80, now - speed.at)), k = 1 - Math.exp(-dt / 45);
+    speed.x += (dx / dt - speed.x) * k;
+    speed.y += (dy / dt - speed.y) * k;
+    speed.at = now;
+    step(dx, dy);
+    face.carry(speed.x, speed.y);
+    // Shaken back and forth
+    const way = Math.abs(speed.x) > .6 ? Math.sign(speed.x) : 0;
+    if (way && way !== lastWay) { if (lastWay) flips.push(now); lastWay = way; }
+    flips = flips.filter((t) => now - t < 1500);
+    if (flips.length >= 5 && now - dizzyAt > 6000) {
+      dizzyAt = now;
+      flips = [];
+      sounds.play('dizzy');
+      face.sign('spiral', 2400);
+      show('surprised', 2400);
+      setTimeout(() => remark('shaken', 'I shook you around the screen until you were dizzy', 'You shook him'), 2300);
+    }
+  }
+  function lift() { flying = false; speed.x = speed.y = 0; speed.at = performance.now(); lastWay = 0; face.held = true; sounds.play('lift'); if (!current) show('surprised', 700); }
+  function letGo() {
+    face.held = false;
+    const fast = Math.hypot(speed.x, speed.y);
+    if (performance.now() - speed.at < 90 && fast > 1 && settings.fly && !matchMedia('(prefers-reduced-motion: reduce)').matches) return fly(Math.min(1, 3.2 / fast));
+    land();
+  }
+  function land() { flying = false; face.ripple(0, .4); sounds.play('land'); host.moved(); }
+  function fly(k: number) {
+    flying = true;
+    speed.x *= k; speed.y *= k;
+    let last = performance.now();
+    const on = () => {
+      if (!flying) return;
+      const now = performance.now(), dt = Math.min(50, now - last), slow = Math.exp(-dt / 380);
+      last = now;
+      speed.x *= slow; speed.y *= slow;
+      if (Math.hypot(speed.x, speed.y) < .05) return land();
+      step(speed.x * dt, speed.y * dt);
+      face.carry(speed.x, speed.y);
+      requestAnimationFrame(on);
+    };
+    requestAnimationFrame(on);
+  }
+  let bumped = -Infinity;
+  host.onEdge((x, y) => {
+    if (!flying) return;
+    if (x) speed.x *= -.6;
+    if (y) speed.y *= -.6;
+    if (performance.now() - bumped > 120) { bumped = performance.now(); sounds.play('bump'); face.ripple(x ? Math.sign(-speed.x) * .7 : 0, y ? Math.sign(-speed.y) * .7 : 0); face.play('flinch'); }
+  });
+  // A hand is seen about 15 times a second: he glides to where it is instead of jumping.
+  body = {
+    take() {
+      lift();
+      owed.x = owed.y = 0;
+      cancelAnimationFrame(frame);
+      const glide = () => {
+        if (!face.held) return;
+        const dx = owed.x * .22, dy = owed.y * .22;
+        owed.x -= dx; owed.y -= dy;
+        if (Math.hypot(dx, dy) > .05) go(dx, dy);
+        frame = requestAnimationFrame(glide);
+      };
+      glide();
+    },
+    pull(dx, dy) { owed.x += dx * window.screen.availWidth * .8; owed.y += dy * window.screen.availHeight * .85; },
+    letGo,
+  };
   // Tells the window which places are his. The rest of it is only air.
   let sent = '';
   const tellZones = () => {
@@ -847,16 +972,17 @@ if (window.buddyApp) {
   };
   setInterval(tellZones, 120);
   // Drag him anywhere on your desktop. A short press is still a click.
-  ui.face.addEventListener('pointerdown', (e) => { if (page.contains('simple') && e.button === 0) { from = { x: e.screenX, y: e.screenY }; moving = false; ui.face.setPointerCapture(e.pointerId); tellZones(); } });
+  ui.face.addEventListener('pointerdown', (e) => { if (page.contains('simple') && e.button === 0) { from = { x: e.screenX, y: e.screenY }; moving = false; flying = false; ui.face.setPointerCapture(e.pointerId); tellZones(); } });
   ui.face.addEventListener('pointermove', (e) => {
     if (!from) return;
     const dx = e.screenX - from.x, dy = e.screenY - from.y;
     if (!moving && Math.hypot(dx, dy) < 5) return;
     moving = true;
+    if (!face.held) lift();
     from = { x: e.screenX, y: e.screenY };
-    host.move(dx, dy);
+    go(dx, dy);
   });
-  const drop = () => { if (moving) host.moved(); from = null; };
+  const drop = () => { if (moving) letGo(); from = null; };
   ui.face.addEventListener('pointerup', drop);
   ui.face.addEventListener('pointercancel', drop);
   ui.face.addEventListener('click', (e) => { if (moving) { moving = false; e.stopImmediatePropagation(); } }, true);

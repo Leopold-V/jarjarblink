@@ -84,6 +84,21 @@ export const SOUNDS = {
   drop: ({ slide, glass }: Instrument, t: number) => { slide(88, 69, t, .05, .1, 0, 'sine', .15); slide(74, 86, t + .07, .06, .09, 0, 'sine', .3); glass(81, t + .16, .06, .2); },
   /** You touch him */
   touch: ({ slide }: Instrument, t: number) => { slide(79 + Math.random() * 5, 91, t, .045, .09, Math.random() * .6 - .3, 'sine', .25); },
+  /** You take hold of him, let go, or he meets the edge of the screen */
+  lift: ({ slide }: Instrument, t: number) => { slide(62, 76, t, .12, .07, -.1, 'sine', .25); },
+  land: ({ slide, warm }: Instrument, t: number) => { slide(74, 60, t, .1, .07, .1, 'sine', .3); warm(45, t + .06, .08, .02, .5); },
+  bump: ({ warm, glass }: Instrument, t: number) => { warm(43, t, .11, .01, .35); glass(83, t, .035, Math.random() - .5); },
+  /** Shaken too much */
+  dizzy: ({ slide }: Instrument, t: number) => { for (let i = 0; i < 6; i++) slide(76 - i * 2, 70 - i * 2, t + i * .13, .11, .05, Math.sin(i * 1.4) * .6, 'sine', .3); },
+  /** Four seconds of his own little tune, for the horns */
+  dance: ({ warm, glass, air }: Instrument, t: number) => {
+    const beat = .26, bass = [38, 0, 38, 45, 41, 0, 43, 45], tune = [74, 77, 0, 81, 79, 0, 77, 74, 72, 74, 0, 77, 81, 84, 0, 86];
+    for (let i = 0; i < 16; i++) {
+      if (bass[i % 8]) warm(bass[i % 8]!, t + i * beat, .12, .012, .4);
+      if (tune[i]) glass(tune[i]!, t + i * beat, .085, i % 2 ? .3 : -.3);
+      if (i % 2) air(t + i * beat, .05, 5200, 7000, .035);
+    }
+  },
   sent: ({ glass }: Instrument, t: number) => { glass(86, t, .06, .15); },
   /** A job on his computer: he starts, has a question, is done, or it did not work out */
   start: ({ warm, glass }: Instrument, t: number) => { warm(50, t, .08, .08, 1); warm(57, t + .1, .07, .08, 1); glass(74, t + .2, .07, .2); },
