@@ -56,7 +56,7 @@ form { flex: 1 1 340px; display: flex; gap: 8px; }
 .simple main { height: 100%; display: block; padding: 0; }
 .simple #home { height: 100%; }
 .simple #stage { padding: 4vh 4vw 92px; }
-.simple aside, .simple header > :not(#simple, #float, #computer) { display: none; }
+.simple aside, .simple header > :not(#simple, #float, #computer, #hide) { display: none; }
 .simple header { position: fixed; z-index: 2; top: 0; right: 0; }
 .simple footer { position: fixed; z-index: 2; inset: auto 0 0; flex-direction: column; align-items: center; }
 .simple form { display: none; width: min(620px, 100%); flex: none; }
@@ -108,3 +108,37 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
   .computer aside { grid-area: 3 / 1; }
   .computer #stage { grid-template-columns: 150px minmax(0, 1fr); }
 }
+
+/* Choosing what to share, in the desktop app */
+#pick { width: min(760px, 92vw); max-height: 84vh; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); padding: 16px; }
+#pick::backdrop { background: #000a; }
+#pickList { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+#pickList button { width: 100%; padding: 8px; display: grid; gap: 6px; font-weight: 500; }
+#pickList img { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; background: #000; border-radius: 6px; }
+#pickList span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The desktop app: the top bar moves the window. In the small view there is no window at all, only him. */
+.window { min-width: 44px; padding: 0; font-size: 20px; }
+.app header { -webkit-app-region: drag; }
+.app header :is(button, select) { -webkit-app-region: no-drag; }
+.app body:not(.simple) { border: 1px solid var(--line); }
+.app:has(body.simple), .app body.simple { background: transparent; }
+.app .simple #stage { padding: 6px 6px 104px; }
+.app .simple #home { position: relative; }
+/* His light needs some darkness behind it, or it would vanish over a white document */
+.app .simple #home::before { content: ''; position: absolute; inset: 0 0 96px; background: radial-gradient(closest-side, #0a0b0ff0 38%, #0a0b0fc4 60%, #0a0b0f5c 80%, #0a0b0f1c 92%, transparent); }
+.app .simple #stage { position: relative; }
+.app .simple #face { cursor: grab; touch-action: none; }
+.app .simple #face:active { cursor: grabbing; }
+.app .simple #say { position: absolute; inset: auto 10px 100px; min-height: 0; max-height: 7em; padding: 8px 12px; font-size: 15px; background: #0d0e12eb; border-radius: 10px; }
+.app .simple header { padding: 4px; gap: 4px; -webkit-app-region: no-drag; }
+.app .simple header button, .app .simple .senses button { min-height: 34px; padding: 0 10px; font-size: 13px; }
+.app .simple header .window { min-width: 34px; font-size: 17px; }
+.app .simple #computer, .app .simple #minimize { display: none; }
+.app .simple footer { padding: 4px; gap: 4px; }
+.app .simple .senses { justify-content: center; gap: 4px; }
+.app .simple #text { min-height: 40px; }
+.app .simple form button { min-height: 40px; }
+.app .simple #note { font-size: 12px; background: #0d0e12eb; border-radius: 8px; padding: 2px 8px; }
+.app .simple #note:empty { display: none; }
+.app .simple.quiet { cursor: default; }

@@ -85,6 +85,14 @@ export class Computer {
     return tag;
   }
 
+  /** Says honestly whether it still runs, and starts it again if it does not. */
+  async revive() {
+    if (this.status.state === 'ready' && (await this.request('GET', '/files').then((r) => r.ok, () => false))) return;
+    if (this.status.state === 'ready') { console.error('His computer had stopped. Starting it again.'); this.status = { state: 'off', detail: '' }; }
+    await this.start();
+    if (this.status.state !== 'ready') throw new Error('his computer does not start');
+  }
+
   async stop() {
     this.status = { state: 'off', detail: '' };
     if (!this.remote) await run('docker', ['rm', '-f', NAME]).catch(() => {});

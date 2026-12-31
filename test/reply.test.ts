@@ -10,6 +10,7 @@ test('waits while the tag is still arriving', () => {
 test('understands a request to look, with or without a mood first', () => {
   expect(parseReply('[look:camera]').look).toBe('camera');
   expect(parseReply('[curious] [look:screen]').look).toBe('screen');
+  expect(parseReply('[look:computer]').look).toBe('computer');
 });
 test('never speaks an unknown tag or the model’s thinking', () => {
   expect(parseReply('[grumpy] Hm.')).toMatchObject({ mood: null, body: 'Hm.' });

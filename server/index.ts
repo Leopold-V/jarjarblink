@@ -8,18 +8,21 @@ import { Computer } from './computer.ts';
 import { buildGlance, isGlanceRequest, parseGlance } from './glance.ts';
 import { claude } from './claude.ts';
 import { Job } from './job.ts';
+import { hearingState, Listener } from './listen.ts';
 import { nebius } from './nebius.ts';
 import { ProviderError } from './types.ts';
 import { speak, voiceState } from './voice.ts';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const env = process.env;
-const dev = process.argv.includes('--dev');
+const dev = process.argv.includes('--dev'), inApp = !!process.parentPort;
+// Set by the desktop app when it runs from the source code, never by an installed one.
+const testing = dev || (inApp && process.env.BUDDY_TESTING === '1');
 const port = Number(env.PORT || 5173);
 const name = env.BUDDY_NAME || 'Buddy';
 const which = env.AI_PROVIDER || 'nebius';
 if (which !== 'nebius' && which !== 'claude') throw new Error(`AI_PROVIDER must be "nebius" or "claude", not "${which}"`);
-if (which === 'claude' && !dev) throw new Error('The Claude provider is for local testing only. Use "npm run dev", or set AI_PROVIDER=nebius.');
+if (which === 'claude' && !testing) throw new Error('The Claude provider is for local testing only. Use "npm run app" or "npm run dev", or set AI_PROVIDER=nebius.');
 const provider = which === 'claude' ? claude(env) : nebius(env);
 
 const computer = new Computer(env);
@@ -82,17 +85,19 @@ async function glance(req: IncomingMessage, res: ServerResponse) {
 async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   const path = url.pathname, post = req.method === 'POST';
   if (path === '/api/computer') return json(res, 200, computer.status);
-  if (path === '/api/computer/start' && post) { void computer.start(); return json(res, 200, {}); }
+  if (path === '/api/computer/start' && post) { void computer.revive().catch(() => {}); return json(res, 200, {}); }
   if (path === '/api/computer/stop' && post) { job?.stop(); await computer.stop(); return json(res, 200, {}); }
   if (path === '/api/job/stop' && post) { job?.stop(); return json(res, 200, {}); }
   if (computer.status.state !== 'ready') return json(res, 409, { code: 'computer_off' });
 
   if (path === '/api/computer/files' || path.startsWith('/api/computer/files/')) {
     const data = req.method === 'PUT' ? await readRaw(req, 50_000_000) : undefined;
-    const r = await computer.request(req.method ?? 'GET', path.slice('/api/computer'.length), data);
+    const send = () => computer.request(req.method ?? 'GET', path.slice('/api/computer'.length), data);
+    const r = await send().catch(async () => { await computer.revive(); return send(); });
     res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') ?? 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'attachment' });
     return void res.end(Buffer.from(await r.arrayBuffer()));
   }
+  if (path === '/api/computer/picture') return json(res, 200, { picture: await computer.picture() });
   if (path === '/api/job/events') {
     const mine = job, from = Number(url.searchParams.get('from')) || 0;
     if (!mine) return json(res, 404, { code: 'no_job' });
@@ -158,17 +163,32 @@ server.on('request', (req, res) => {
     if (req.url.startsWith('/api/computer') || req.url.startsWith('/api/job'))
       return void desk(req, res, new URL(req.url, 'http://localhost')).catch((e) => { console.error('Computer:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 502, { code: 'failed' }); });
     if (req.url === '/api/speak' && req.method === 'POST') return void say(req, res);
+    if (req.url === '/api/hearing') return json(res, 200, hearingState());
     if (req.url === '/api/voice/en' || req.url === '/api/voice/fr') return json(res, 200, voiceState(req.url.slice(-2) as 'en' | 'fr'));
     return json(res, 404, { code: 'not_found' });
   }
   if (vite) return vite.middlewares(req, res);
   void serveBuilt(req, res);
 });
-// His live screen. Only this page may open it: other websites have another origin.
+// The live screen and the microphone. Only this page may open them: other websites have another origin.
 const screens = new WebSocketServer({ noServer: true, handleProtocols: (p) => (p.has('binary') ? 'binary' : false) });
+const microphones = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
+microphones.on('connection', (ws) => {
+  const listener = new Listener((e) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(e)); });
+  ws.on('message', (data, binary) => {
+    if (!binary) return listener.reset();
+    const bytes = data as Buffer;
+    listener.hear(new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + (bytes.length & ~3))));
+  });
+  ws.on('close', () => listener.close());
+  ws.on('error', () => ws.close());
+  listener.open().then(() => ws.send(JSON.stringify({ ready: true })), () => ws.close());
+});
 server.on('upgrade', (req, socket, head) => {
-  if (req.url !== '/api/computer/screen') return;
-  if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(req.headers.origin ?? '') || computer.status.state !== 'ready') return void socket.destroy();
+  if (!req.url?.startsWith('/api/')) return;
+  if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(req.headers.origin ?? '')) return void socket.destroy();
+  if (req.url === '/api/listen') return microphones.handleUpgrade(req, socket, head, (ws) => microphones.emit('connection', ws, req));
+  if (req.url !== '/api/computer/screen' || computer.status.state !== 'ready') return void socket.destroy();
   screens.handleUpgrade(req, socket, head, (ws) => {
     const page = createWebSocketStream(ws), screen = computer.screen();
     page.on('error', () => screen.destroy());
@@ -178,8 +198,12 @@ server.on('upgrade', (req, socket, head) => {
     page.pipe(screen).pipe(page);
   });
 });
-for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { job?.stop(); void computer.stop().finally(() => process.exit(0)); });
+for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, leave);
+function leave() { job?.stop(); void computer.stop().finally(() => process.exit(0)); }
+// The desktop app runs this file as a helper: it says when to stop, and is told when he is ready.
+process.parentPort?.on('message', (e) => { if (e.data === 'stop') leave(); });
 
 server.listen(port, '127.0.0.1', () => {
+  process.parentPort?.postMessage('ready');
   console.log(`\n${name} is at his desk: http://localhost:${port}\nThinking with: ${which}${which === 'nebius' && !env.NEBIUS_API_KEY ? ' (add NEBIUS_API_KEY to .env)' : ''}\n`);
 });

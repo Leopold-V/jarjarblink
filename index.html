@@ -16,6 +16,8 @@
   <button id="computer" aria-pressed="false">His computer</button>
   <button id="simple" aria-pressed="false">Simple view</button>
   <button id="float">Float on top</button>
+  <button id="minimize" class="window" hidden aria-label="Minimize">–</button>
+  <button id="hide" class="window" hidden aria-label="Hide him">×</button>
 </header>
 <main>
   <section id="desk" hidden>
@@ -59,6 +61,7 @@
   </div>
   <p class="hint" id="note" role="status"></p>
 </footer>
+<dialog id="pick" aria-labelledby="pickTitle"><div class="row"><h2 id="pickTitle">What may he see?</h2><button id="pickNone">Cancel</button></div><ul id="pickList"></ul></dialog>
 <div id="drop" hidden>Drop it here, I'll take a look</div>
 <script type="module" src="/src/main.ts"></script>
 </body>

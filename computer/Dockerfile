@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/* \
   && useradd --create-home --uid 1000 buddy
 COPY policies.json /etc/firefox/policies/policies.json
-COPY control.py start.sh /opt/buddy/
+COPY control.py start.sh openbox.xml /opt/buddy/
 RUN chmod 755 /opt/buddy/start.sh && mkdir -p /home/buddy/Shared && chown buddy:buddy /home/buddy/Shared
 USER buddy
 WORKDIR /home/buddy

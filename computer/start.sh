@@ -12,6 +12,6 @@ Xtigervnc :1 -geometry 1280x800 -depth 24 -rfbport 5900 -localhost=0 -SecurityTy
 for i in $(seq 50); do xdotool getdisplaygeometry >/dev/null 2>&1 && break; sleep .2; done
 xsetroot -solid '#16181e'
 eval "$(dbus-launch --sh-syntax)"
-openbox >/tmp/wm.log 2>&1 &
+openbox --config-file /opt/buddy/openbox.xml >/tmp/wm.log 2>&1 &
 tint2 >/tmp/panel.log 2>&1 &
 exec python3 /opt/buddy/control.py

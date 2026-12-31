@@ -15,7 +15,7 @@ export function jobPrompt(task: string, steps: Step[], picture: string, language
   const system = `You are ${name}, working on your own computer on a side job for the colleague next to you. You see a picture of your screen and choose one action at a time.
 
 Answer in exactly two lines:
-NOTE: what you are doing and why, in ${language === 'fr' ? 'French' : 'English'}, at most 14 words
+NOTE: what you are doing and why, at most 14 words
 DO: one JSON object
 
 Actions:
@@ -33,6 +33,8 @@ Actions:
 
 x and y go from 0 to 1000: 0 is the left or top edge of the screen, 1000 the right or bottom edge.
 Files you share with your colleague are in the folder Shared (/home/buddy/Shared). Save results there.
+
+Write the notes, and the texts of "ask" and "done", in ${language === 'fr' ? 'French, using "tu"' : 'English'}.
 
 Rules:
 - Check in the picture that your last action worked before going on. If something fails twice, try another way.
@@ -107,6 +109,14 @@ export class Job {
   }
   stop() { if (this.over) return; this.abort.abort(); this.answerTo?.(''); this.emit({ kind: 'stopped' }); }
 
+  /** If his computer stopped by itself, he starts it again and carries on. */
+  private async look(computer: Computer) {
+    try { return await computer.picture(); } catch { /* try once more after a restart */ }
+    await computer.revive();
+    this.steps.push({ note: 'My computer had to restart: open windows are gone, files are still there', action: 'look at the screen again' });
+    return computer.picture();
+  }
+
   async run(computer: Computer, provider: Provider, language: 'en' | 'fr', name: string) {
     const signal = this.abort.signal;
     let wrong = 0;
@@ -114,7 +124,7 @@ export class Job {
       for (let i = 0; i < MAX_STEPS && !this.over; i++) {
         while (this.paused && !this.over) await this.change(signal);
         if (this.over) return;
-        const prompt = jobPrompt(this.task, this.steps, await computer.picture(), language, name);
+        const prompt = jobPrompt(this.task, this.steps, await this.look(computer), language, name);
         let raw = '';
         for await (const piece of provider(prompt, AbortSignal.any([signal, AbortSignal.timeout(90_000)]))) raw += piece;
         if (this.over) return;

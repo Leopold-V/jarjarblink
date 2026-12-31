@@ -6,5 +6,5 @@
     "erasableSyntaxOnly": true, "allowImportingTsExtensions": true, "verbatimModuleSyntax": true,
     "noEmit": true, "skipLibCheck": true
   },
-  "include": ["server", "src", "test"]
+  "include": ["desktop", "server", "src", "test"]
 }
