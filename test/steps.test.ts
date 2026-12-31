@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { buildPrompt, isChatRequest } from '../server/prompt.ts';
+import { buildPrompt, buildStep, isChatRequest } from '../server/prompt.ts';
 import type { ChatRequest } from '../server/types.ts';
 import { parseReply } from '../src/reply.ts';
 import { covers, StepWatch } from '../src/steps.ts';
@@ -19,7 +19,7 @@ test('looks once you have done something and the screen is calm', () => {
   s.looked(page(), [], 0);
   expect(wait(s, page(), 350, 60_000)).toBeNull();
   const next = paint(page(), 10, 10, 20, 5);
-  expect(wait(s, next, 61_000, 9000)).toMatchObject({ r: 'look', after: 1400 });
+  expect(wait(s, next, 61_000, 9000)).toMatchObject({ r: 'look', after: 700 });
 });
 test('a click made while he was still talking is not lost', () => {
   const s = new StepWatch();
@@ -74,4 +74,21 @@ test('he is told how to guide only when he can show, and what he said so far', (
   expect(on).toContain('1. Click Insert.');
   expect(on).toContain('[wait]');
   expect(on).not.toContain('[guide: the goal');
+});
+
+test('a new page is answered sooner than a few typed letters', () => {
+  const time = (next: Uint8Array, place: boolean) => { const s = new StepWatch(); s.looked(page(), [], 0); for (let t = 5000; t < 9000; t += 150) if (s.update(next, [], place, t) === 'look') return t - 5000; return null; };
+  expect(time(page(0), false)).toBeLessThan(500);
+  expect(time(page(), true)).toBeGreaterThanOrEqual(1000);
+});
+test('between two steps he gets short instructions that stay the same, so they can be made ready', () => {
+  const r: ChatRequest & { guide: { goal: string; steps: string[] } } = { language: 'fr', step: true, turns: [{ role: 'user', text: 'Aide-moi, je vois mal les petits boutons' }, { role: 'assistant', text: 'Clique.' }, { role: 'user', text: '(No words from me.)' }], files: [], images: [{ label: 'photo.jpg', dataUrl: 'data:image/png;base64,BB' }, { label: 'screen', dataUrl: 'data:image/jpeg;base64,AA' }], senses: { camera: false, screen: false }, noticed: [], computer: null, canShow: true, guide: { goal: 'a card', steps: ['Clique.'] } };
+  const one = buildStep(r, 'B'), two = buildStep({ ...r, guide: { goal: 'a card', steps: ['Clique.', 'Tape ton nom.'] } }, 'B');
+  expect(one.system).toBe(two.system);
+  expect(one.system.length).toBeLessThan(buildPrompt(r, 'B').system.length / 2);
+  expect(two.message).toContain('2. Tape ton nom.');
+  expect(one.message).toContain('je vois mal');
+  expect(one.message).not.toContain('No words');
+  expect(one.images).toEqual([{ label: 'screen', mediaType: 'image/jpeg', base64: 'AA' }]);
+  for (const s of ['[wait]', '[guide end]', 'gift cards']) expect(one.system).toContain(s);
 });

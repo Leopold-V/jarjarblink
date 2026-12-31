@@ -12,6 +12,8 @@ interface BuddyApp {
   canShow(): Promise<boolean>;
   /** He flies next to this place (from 0 to 1 of the shared screen) and puts his thread around it. */
   show(place: { x: number; y: number; width: number; height: number }): void;
+  /** He sets off towards this place, without his thread yet. */
+  approach(x: number, y: number): void;
   /** Takes his thread back. stay: he waits there instead of flying home. */
   unshow(stay: boolean): void;
   /** Where he is on the shared screen, from 0 to 1. Null when he is not on it. */

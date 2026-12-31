@@ -44,6 +44,6 @@ function run(ms, step, end) {
   const tick = () => { if (mine !== token) return; const k = still ? 1 : Math.min(1, (performance.now() - t0) / ms); step(1 - (1 - k) ** 3); draw(); if (k < 1) requestAnimationFrame(tick); else end?.(); };
   tick();
 }
-window.show = (a, box) => { points = route(a, box); from = 0; run(850, (k) => { to = k; }); };
+window.show = (a, box) => { points = route(a, box); from = 0; run(520, (k) => { to = k; }); };
 window.hide = () => { const had = to; run(320, (k) => { to = had * (1 - k); }, () => { points = []; draw(); }); };
 </script>

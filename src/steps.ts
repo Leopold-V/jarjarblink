@@ -3,7 +3,9 @@ import type { Found } from '../server/find.ts';
 const W = 96, H = 54;
 /** So many small squares must be different before it counts as something you did. Fewer is a blinking cursor or a clock. */
 const FEW = 10, MANY = W * H * .04;
-const STILL = 1100, LONGEST = 5000;
+const LONGEST = 5000;
+/** How long the screen must be calm, in ms. A new page is clearly a step done. A few letters may be the start of a word. */
+const calm = (n: number) => (n >= MANY ? 350 : n >= FEW * 3 ? 600 : 1000);
 
 /**
  * Notices on this computer that you did something, while he guides you step by step.
@@ -18,6 +20,8 @@ export class StepWatch {
   private changedSince: number | null = null;
   private lookedAt = -Infinity;
   private gap = 0;
+  /** The last change was a new page or something as large. */
+  large = false;
 
   /** He has just looked. hidden: what he himself covered at that moment. */
   looked(picture: Uint8Array, hidden: Found[], now: number) {
@@ -27,7 +31,7 @@ export class StepWatch {
     this.changedSince = null;
   }
   /** Nothing to do several times in a row, such as a video that plays: look less often. */
-  result(step: boolean) { this.gap = step ? 0 : Math.min(15_000, Math.max(2500, this.gap * 1.6)); }
+  result(step: boolean) { this.gap = step ? 0 : Math.min(15_000, Math.max(900, this.gap * 1.8)); }
   /** "look": you did something and the screen is calm again. "gone": so much is different that his thread points at nothing. */
   update(picture: Uint8Array, hidden: Found[], placeChanged: boolean, now: number): 'look' | 'gone' | null {
     if (!this.base || !this.last) return null;
@@ -35,9 +39,10 @@ export class StepWatch {
     if (different(this.last, picture, all) >= FEW / 2) this.stillSince = now;
     this.last = picture;
     const n = different(this.base, picture, all);
+    this.large = n >= MANY;
     if (!placeChanged && n < FEW) { this.changedSince = null; return null; }
     this.changedSince ??= now;
-    if (now - this.lookedAt >= this.gap && (now - Math.max(this.stillSince, this.changedSince) >= STILL || now - this.changedSince > LONGEST)) return 'look';
+    if (now - this.lookedAt >= this.gap && (now - Math.max(this.stillSince, this.changedSince) >= calm(n) || now - this.changedSince > LONGEST)) return 'look';
     return n >= MANY ? 'gone' : null;
   }
 }

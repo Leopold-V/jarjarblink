@@ -37,19 +37,30 @@ export function claudeOptions(system: string, env: Env, abort: AbortController, 
 }
 
 type Warm = import('@anthropic-ai/claude-agent-sdk').WarmQuery;
-/** Starting Claude takes longer than a short answer. During a job, the next start is made in advance. */
-let ready: { system: string; warm: Promise<Warm | null>; abort: AbortController; timer: NodeJS.Timeout } | null = null;
-function discard() {
-  if (!ready) return;
-  clearTimeout(ready.timer);
-  void ready.warm.then((w) => w?.close());
-  ready = null;
+/** Starting Claude takes longer than a short answer. So the next start for the same instructions is made in advance. */
+type Ready = { warm: Promise<Warm | null>; abort: AbortController; timer: NodeJS.Timeout };
+const ready = new Map<string, Ready>();
+const MAX_READY = 3;
+function discard(system: string) {
+  const r = ready.get(system);
+  if (!r) return;
+  ready.delete(system);
+  clearTimeout(r.timer);
+  void r.warm.then((w) => w?.close());
 }
 function prepare(startup: typeof import('@anthropic-ai/claude-agent-sdk').startup, system: string, env: Env) {
-  discard();
+  discard(system);
+  while (ready.size >= MAX_READY) discard(ready.keys().next().value!);
   const abort = new AbortController(), warm = startup({ options: claudeOptions(system, env, abort) }).catch(() => null);
-  ready = { system, warm, abort, timer: setTimeout(discard, 90_000) };
-  ready.timer.unref();
+  const timer = setTimeout(() => discard(system), 180_000);
+  timer.unref();
+  ready.set(system, { warm, abort, timer });
+}
+/** For instructions that will be needed in a moment. */
+export async function warmUp(system: string, env: Env) {
+  if (ready.has(system)) return;
+  const sdk = await import('@anthropic-ai/claude-agent-sdk').catch(() => null);
+  if (sdk && !ready.has(system)) prepare(sdk.startup, system, env);
 }
 
 /** Local testing with your own Claude plan. The server refuses to use this outside development. */
@@ -58,8 +69,10 @@ export function claude(env: Env): Provider {
     const { query, startup } = await import('@anthropic-ai/claude-agent-sdk').catch(() => {
       throw new ProviderError('failed', 'The Claude Agent SDK is not installed. Run npm install.');
     });
-    const mine = prompt.series && ready?.system === prompt.system ? ready : null, warm = mine ? await mine.warm : null;
-    if (mine) { clearTimeout(mine.timer); ready = null; }
+    const mine = prompt.series ? ready.get(prompt.system) : undefined;
+    // Taken before waiting, so that two questions at once never share one.
+    if (mine) { clearTimeout(mine.timer); ready.delete(prompt.system); }
+    const warm = mine ? await mine.warm : null;
     const abort = warm ? mine!.abort : new AbortController();
     signal.throwIfAborted();
     signal.addEventListener('abort', () => abort.abort(), { once: true });

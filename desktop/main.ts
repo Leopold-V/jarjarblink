@@ -104,6 +104,17 @@ function goTo(x: number, y: number, then: () => void) {
   motion.go(m.x, m.y, x, y);
   run();
 }
+/** About where it is: he sets off at once, and showPlace corrects the last bit. */
+function approach(x: number, y: number) {
+  const d = sharedDisplay();
+  if (!win || !compact || !memory.spot || !d) return;
+  const b = d.bounds, m = middle(memory.spot), to = beside({ x: b.x + x * b.width - 40, y: b.y + y * b.height - 12, width: 80, height: 24 }, m, d.workArea);
+  showing++;
+  home ??= { ...m };
+  win.showInactive();
+  words = to.words;
+  goTo(to.x, to.y, () => {});
+}
 function showPlace(p: Box) {
   const display = sharedDisplay();
   if (!win || !compact || !memory.spot || !display) return;
@@ -278,6 +289,7 @@ function listen() {
   });
   ipcMain.handle('canShow', (e) => fromHim(e) && !!sharedDisplay());
   ipcMain.on('show', (e, p: Box) => { if (fromHim(e) && p && numbers(p.x, p.y, p.width, p.height) && [p.x, p.y, p.width, p.height].every((v) => v >= 0 && v <= 1)) showPlace(p); });
+  ipcMain.on('approach', (e, x: unknown, y: unknown) => { if (fromHim(e) && numbers(x, y) && [x, y].every((v) => (v as number) >= 0 && (v as number) <= 1)) approach(x as number, y as number); });
   ipcMain.on('unshow', (e, stay: unknown) => { if (fromHim(e)) { if (stay === true) pullBack(); else endShow(true); } });
   // Where he is on the shared screen, so that he can tell his own movements from yours
   ipcMain.handle('where', (e) => {

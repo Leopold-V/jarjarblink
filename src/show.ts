@@ -41,6 +41,8 @@ export class Guide {
     }
     return null;
   }
+  /** Sets off towards the rough place. His thread waits until the exact one is found. */
+  approach(at: { x: number; y: number }) { this.away = true; this.quietSince = performance.now(); this.host.approach(at.x, at.y); }
   /** Goes there, unless you or he moved on in the meantime. Showing the wrong place would be worse than showing none. */
   async show(what: string, where: Promise<Found | null>, before: () => Promise<void>) {
     const mine = ++this.turn, place = await where;

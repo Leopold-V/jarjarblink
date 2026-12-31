@@ -11,6 +11,8 @@ export type ChatRequest = {
   canShow?: boolean;
   /** What he is guiding them to, step by step, and what he said so far */
   guide?: { goal: string; steps: string[] };
+  /** He looks by himself between two steps of a guide */
+  step?: boolean;
   /** How he behaves. Without it, he is his normal self. */
   tune?: Tune;
   /** What he remembers from earlier days. Left out when remembering is switched off. */
