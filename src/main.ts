@@ -608,6 +608,8 @@ function simple(on: boolean) {
   page.remove('typing');
   $('simple').setAttribute('aria-pressed', 'false');
   $('simple').textContent = $('simple').title = on ? 'Show everything' : 'Simple view';
+  // His screen has no place in the app's small view. He keeps working, and it is there again in the full one.
+  if (on && window.buddyApp && desk.yours) void desk.control(false);
   window.buddyApp?.compact(on);
   try { localStorage.simple = on ? '1' : ''; } catch { /* storage may be off */ }
   stir();
