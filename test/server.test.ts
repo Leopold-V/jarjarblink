@@ -1,11 +1,11 @@
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { buildGlance, isGlanceRequest, parseGlance, type GlanceRequest } from '../server/glance.ts';
 import { claudeContent, claudeOptions } from '../server/claude.ts';
 import type { Computer } from '../server/computer.ts';
 import { Job, jobPrompt, parseStep } from '../server/job.ts';
-import type { Provider } from '../server/types.ts';
+import { ProviderError, type Provider } from '../server/types.ts';
 import { search } from '../server/search.ts';
-import { nebiusBody, readEvents } from '../server/nebius.ts';
+import { nebius, nebiusBody, readEvents } from '../server/nebius.ts';
 import { buildPrompt, isChatRequest } from '../server/prompt.ts';
 import { wav } from '../server/voice.ts';
 import type { ChatRequest } from '../server/types.ts';
@@ -75,12 +75,18 @@ test('speaks the chosen language, whatever the user writes', () => {
   expect(buildPrompt(ask({ turns: [{ role: 'user', text: 'Salut' }] }), 'B').system).toContain('Always in English');
   expect(buildPrompt(ask({ language: 'fr' }), 'B').system).toContain('Always in French');
 });
-test('starts jobs only when his computer is on', () => {
-  expect(buildPrompt(ask(), 'B').system).not.toContain('[job:');
+test('he can start a job at any time, and add to the one he is doing', () => {
+  const off = buildPrompt(ask(), 'B').system;
+  expect(off).toContain('[job:');
+  expect(off).toContain('switches on by itself');
+  expect(off).not.toContain('[look:computer]');
   const on = buildPrompt(ask({ computer: { job: null, doing: null, files: ['budget.csv'] } }), 'B').system;
-  expect(on).toContain('[job:');
   expect(on).toContain('budget.csv');
-  expect(buildPrompt(ask({ computer: { job: 'fix the totals', doing: 'opening the file', files: [] } }), 'B').system).toContain('[stop]');
+  expect(on).not.toContain('switches on by itself');
+  const busy = buildPrompt(ask({ computer: { job: 'fix the totals', doing: 'opening the file', files: [] } }), 'B').system;
+  expect(busy).toContain('[stop]');
+  expect(busy).toContain('[tell:');
+  expect(buildPrompt(ask({ computer: { job: 'x', doing: null, files: [], starting: true } }), 'B').system).not.toContain('[look:computer]');
 });
 test('reads one action, whatever surrounds it', () => {
   expect(parseStep('NOTE: Open the file\nDO: {"action":"open","app":"sheet","file":"a.csv"}')).toMatchObject({ note: 'Open the file', act: { action: 'open', app: 'sheet', file: 'a.csv' } });
@@ -150,4 +156,43 @@ test('in his browser he works from the text of the page, and needs no picture', 
   expect(seen.map((p) => p.images.length)).toEqual([1, 0, 0, 1]);
   expect(pictures).toBe(2);
   expect(job.events).toContainEqual({ kind: 'step', note: 'b', point: { x: 1, y: 2 } });
+});
+
+// No real waiting in tests
+vi.mock('node:timers/promises', () => ({ setTimeout: async () => {} }));
+afterEach(() => vi.unstubAllGlobals());
+const still = { picture: async () => '', files: async () => [], act: async () => ({ problem: null, text: null }) } as unknown as Computer;
+
+test('a long report fits in one step, also with real line breaks in it', () => {
+  expect(nebiusBody(jobPrompt('x', [], '', 'en', 'B'), 'm').max_tokens).toBeGreaterThan(5000);
+  expect(nebiusBody(buildPrompt(ask(), 'B'), 'm').max_tokens).toBeLessThan(1000);
+  expect(parseStep('NOTE: Write\nDO: {"action":"save","file":"a.html","text":"<h1>A \\"b\\"</h1>\n\t<p>c</p>"}')?.act.text).toBe('<h1>A "b"</h1>\n\t<p>c</p>');
+});
+test('what you add during a job reaches him, even while he is finishing', async () => {
+  const seen: string[] = [], job = new Job('a table');
+  const thinks = async function* (p: { message: string }) { seen.push(p.message); if (seen.length === 1) job.tell('add a total'); yield 'NOTE: x\nDO: {"action":"done","text":"Ready."}'; };
+  await job.run(still, thinks as unknown as Provider, 'en', 'B');
+  expect(seen).toHaveLength(2);
+  expect(seen[1]).toContain('- add a total');
+  expect(job.events.filter((e) => e.kind === 'done')).toHaveLength(1);
+});
+test('a failed thought is tried again, a refused key is not, and he says it in your language', async () => {
+  let n = 0;
+  const shaky = async function* () { if (++n < 3) throw new ProviderError('busy', 'later'); yield 'NOTE: x\nDO: {"action":"done","text":"Ready."}'; };
+  const good = new Job('x');
+  await good.run(still, shaky as unknown as Provider, 'en', 'B');
+  expect(good.events.at(-1)).toMatchObject({ kind: 'done' });
+  let m = 0;
+  const refused = async function* () { m++; throw new ProviderError('bad_key', 'no'); };
+  const bad = new Job('x');
+  await bad.run(still, refused as unknown as Provider, 'fr', 'B');
+  expect(m).toBe(1);
+  expect(bad.events.at(-1)).toMatchObject({ kind: 'failed', text: expect.stringContaining("compte de l'IA") });
+});
+test('Nebius is asked once more when it is busy', async () => {
+  const answers = [new Response('', { status: 429 }), new Response('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n')];
+  vi.stubGlobal('fetch', async () => answers.shift()!);
+  let out = '';
+  for await (const t of nebius({ NEBIUS_API_KEY: 'k' })(buildPrompt(ask(), 'B'), new AbortController().signal)) out += t;
+  expect(out).toBe('Hi');
 });

@@ -41,3 +41,7 @@ test('hands over a job without reading it aloud', () => {
   for (const s of ['[calm] On it. [jo', '[calm] On it. [job: Open the']) expect(parseReply(s)).toMatchObject({ body: 'On it.', job: null });
   expect(parseReply('[calm] Stopping. [stop]')).toMatchObject({ body: 'Stopping.', stop: true });
 });
+test('takes a note for the running job without reading it aloud', () => {
+  expect(parseReply('[calm] Noted. [tell: also add a total row]')).toMatchObject({ body: 'Noted.', tell: 'also add a total row', job: null });
+  expect(parseReply('[calm] Noted. [tel')).toMatchObject({ body: 'Noted.', tell: null });
+});

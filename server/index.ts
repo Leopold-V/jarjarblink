@@ -112,6 +112,11 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   const body = await readBody(req, 40_000);
   if (path === '/api/job/control') { job?.pause(body.yours === true); return json(res, 200, {}); }
   if (path === '/api/job/answer' && typeof body.text === 'string') { job?.answer(body.text.slice(0, 4000)); return json(res, 200, {}); }
+  if (path === '/api/job/tell' && typeof body.text === 'string' && body.text.trim()) {
+    if (!job || job.over) return json(res, 409, { code: 'no_job' });
+    job.tell(body.text.trim().slice(0, 2000));
+    return json(res, 200, {});
+  }
   if (path === '/api/job' && typeof body.task === 'string' && body.task.trim()) {
     if (job && !job.over) return json(res, 409, { code: 'busy' });
     job = new Job(body.task.trim().slice(0, 6000));

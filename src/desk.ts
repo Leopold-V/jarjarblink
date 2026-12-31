@@ -93,6 +93,8 @@ export class Desk {
       }
     }
   }
+  /** Adds something to the job he is doing. False if it was already over. */
+  async tell(text: string) { return call('/api/job/tell', { text }).then((r) => r.ok, () => false); }
   async answer(text: string) { this.waiting = false; this.onChange(); await call('/api/job/answer', { text }); }
   async stopJob() { await call('/api/job/stop', {}); }
 
