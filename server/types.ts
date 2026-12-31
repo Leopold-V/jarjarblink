@@ -9,6 +9,8 @@ export type ChatRequest = {
   senses: { camera: boolean; screen: boolean };
   /** How he behaves. Without it, he is his normal self. */
   tune?: Tune;
+  /** What he remembers from earlier days. Left out when remembering is switched off. */
+  notes?: string[];
   /** What he noticed by himself lately */
   noticed: string[];
   /** His own computer, when it is on */
@@ -22,6 +24,8 @@ export type Prompt = {
   images: { label: string; mediaType: string; base64: string }[];
   /** A short look, where speed matters more than depth */
   quick?: boolean;
+  /** How long the answer may be, in tokens, when it is not spoken */
+  length?: number;
   /** One of many steps with the same instructions: worth getting ready for the next one */
   series?: boolean;
 };

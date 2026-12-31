@@ -9,6 +9,7 @@ import { buildGlance, isGlanceRequest, parseGlance } from './glance.ts';
 import { claude } from './claude.ts';
 import { Job } from './job.ts';
 import { hearingState, Listener } from './listen.ts';
+import { applyLearned, buildLearn, apply, isChange, Memory } from './memory.ts';
 import { nebius } from './nebius.ts';
 import { isTune, NORMAL } from './tune.ts';
 import { ProviderError } from './types.ts';
@@ -28,6 +29,7 @@ const provider = which === 'claude' ? claude(env) : nebius(env);
 
 const computer = new Computer(env);
 let job: Job | null = null;
+const memory = new Memory(env.BUDDY_MEMORY || undefined);
 
 const json = (res: ServerResponse, code: number, body: unknown) => {
   res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -80,6 +82,26 @@ async function glance(req: IncomingMessage, res: ServerResponse) {
     console.error('Look failed:', e instanceof Error ? e.message : e);
     json(res, 502, { code: e instanceof ProviderError ? e.code : 'failed' });
   }
+}
+
+/** What he remembers: read it, change it, or let him go through a conversation. */
+async function remember(req: IncomingMessage, res: ServerResponse) {
+  if (req.url === '/api/memory' && req.method === 'GET') return json(res, 200, { notes: (await memory.read()).notes });
+  const body = req.method === 'POST' ? await readBody(req, 400_000).catch(() => null) : null;
+  if (!body) return json(res, 400, { code: 'bad_request' });
+  if (req.url === '/api/memory/hello') return json(res, 200, { hello: await memory.hello() });
+  if (req.url === '/api/memory' && isChange(body)) return json(res, 200, { notes: (await memory.update((k) => apply(k, body, 'byHimself' in body))).notes });
+  if (req.url !== '/api/memory/learn' || !Array.isArray(body.turns) || body.turns.length > 60 || !Array.isArray(body.gone) || !body.gone.every((g: unknown) => typeof g === 'string') || !body.turns.every((t: any) => (t?.role === 'user' || t?.role === 'assistant') && typeof t.text === 'string')) return json(res, 400, { code: 'bad_request' });
+  const seen = (await memory.read()).notes, now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  let text = '', learned: string[] = [];
+  try {
+    for await (const piece of provider(buildLearn(body.turns, seen, body.language === 'fr' ? 'fr' : 'en', name, today, body.gone.slice(-40)), AbortSignal.timeout(60_000))) text += piece;
+  } catch (e) {
+    console.error('His notes:', e instanceof Error ? e.message : e);
+    return json(res, 502, { code: e instanceof ProviderError ? e.code : 'failed' });
+  }
+  const { notes } = await memory.update((k) => { const r = applyLearned(text, k, seen, today); learned = r.learned; return r.kept; });
+  json(res, 200, { notes, learned });
 }
 
 /** Everything about his computer and his side jobs. */
@@ -155,7 +177,7 @@ async function serveBuilt(req: IncomingMessage, res: ServerResponse) {
 }
 
 const server = createServer();
-const vite = dev ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server }, watch: { ignored: ['**/voices/**'] } } }) : null;
+const vite = dev ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server }, watch: { ignored: ['**/voices/**', '**/memory/**'] }, fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/memory/**/*.md*'] } } }) : null;
 
 server.on('request', (req, res) => {
   const host = (req.headers.host ?? '').split(':')[0];
@@ -168,6 +190,7 @@ server.on('request', (req, res) => {
     if (req.url === '/api/glance' && req.method === 'POST') return void glance(req, res);
     if (req.url.startsWith('/api/computer') || req.url.startsWith('/api/job'))
       return void desk(req, res, new URL(req.url, 'http://localhost')).catch((e) => { console.error('Computer:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 502, { code: 'failed' }); });
+    if (req.url.startsWith('/api/memory')) return void remember(req, res).catch((e) => { console.error('His notes:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 500, { code: 'failed' }); });
     if (req.url === '/api/speak' && req.method === 'POST') return void say(req, res);
     if (req.url === '/api/hearing') return json(res, 200, hearingState());
     if (req.url === '/api/voice/en' || req.url === '/api/voice/fr') return json(res, 200, voiceState(req.url.slice(-2) as 'en' | 'fr'));

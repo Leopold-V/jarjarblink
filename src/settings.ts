@@ -15,6 +15,7 @@ const SLIDERS = {
 } satisfies Record<string, { group: string; label: string; steps: [string, string, string, string, string]; hint?: string }>;
 const SWITCHES = {
   hands: { group: 'Play', label: 'Hand commands, when the camera is on', normal: true },
+  memory: { group: 'Memory', label: 'He remembers what matters for next time', normal: true },
   cut: { group: 'Sound', label: 'You can cut him off by talking', normal: true },
   notify: { group: 'News from his work', label: 'Notification when he is muted or hidden', normal: true },
   ring: { group: 'News from his work', label: 'Small sound for his news, even when muted', normal: false },
@@ -84,7 +85,7 @@ export function settingsPanel(box: HTMLElement, onChange: (s: Settings, changed:
   }
   const back = document.createElement('button');
   back.textContent = 'Back to normal';
-  back.onclick = () => { Object.assign(s, normal()); for (const f of show) f(); keep(null); };
+  back.onclick = () => { Object.assign(s, normal(), { memory: s.memory }); for (const f of show) f(); keep(null); };
   box.append(back);
   for (const f of show) f();
   onChange(s, null);

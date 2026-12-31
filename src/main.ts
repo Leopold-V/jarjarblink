@@ -7,6 +7,7 @@ import { Desk } from './desk.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
+import { Notes } from './memory.ts';
 import { Grab, HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
 import { parseReply, takeSentences, type Drawing, type Mood } from './reply.ts';
 import { FEEL, settingsPanel, tuneOf, type Settings } from './settings.ts';
@@ -17,8 +18,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
-  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', yes: 'Yes', no: 'No', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', yes: 'Oui', no: 'Non', sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -42,7 +43,7 @@ function languages(choice: string) {
   languages(kept === 'en' || kept === 'fr' || kept === 'fr-en' ? kept : navigator.language.startsWith('fr') ? 'fr-en' : 'en');
 }
 
-const desk = new Desk($('monitor'));
+const desk = new Desk($('monitor')), notes = new Notes($('notes'));
 const face = new Face(ui.face), mouth = new Mouth(), ears = new Ears(), camera = new Camera(), screen = new SharedScreen();
 const turns: Turn[] = [];
 const table: TableItem[] = [];
@@ -80,7 +81,7 @@ function remember(role: Turn['role'], text: string) {
 
 /** What he said lately, to recognise his own voice when the microphone picks it up. */
 let lastSaid = '', echoes = 0, duckTimer = 0;
-let endedAt = -Infinity;
+let endedAt = -Infinity, answeredAt = -Infinity;
 /** He has stopped talking. */
 function silent() { if (spoken.length) endedAt = performance.now(); spoken = []; goOn(); }
 /** His voice is back to normal, after you talked over him. */
@@ -157,6 +158,10 @@ async function turn(text: string, shown = text, { look = false, light = false } 
   if (live && camera.on && !look) { const shot = camera.glimpse(); if (shot) { senses.camera = false; extra.push({ label: 'camera', dataUrl: shot }); } }
   let reply = '';
   try {
+    // You may have changed the file yourself.
+    if (notes.on) await notes.refresh();
+    if (mine !== current) return;
+    const known = notes.list;
     // He may ask to look once at the camera and once at the screen before answering.
     for (let looks = 0; looks < 4; looks++) {
       let drawn = false, next = 0, talks: Promise<void>[] = [], bubble: HTMLElement | null = null;
@@ -174,7 +179,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       };
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
       const raw = await think({
-        language: lang, tune: tuneOf(settings), turns, senses, noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
+        language: lang, tune: tuneOf(settings), turns, senses, ...(notes.on ? { notes: known.map((n) => n.text) } : {}), noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
         computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name) } : null,
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
         images: [...pictures, ...extra],
@@ -190,6 +195,9 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       }
       hear(raw, true);
       reply = p.body.trim();
+      if (notes.on) for (const { section, text } of p.remember) void notes.change({ op: 'add', section, text, byHimself: true }).then((kept) => { if (kept) { log('event', `He will remember: ${text}`); face.sign('check', 1300); } });
+      if (notes.on) for (const n of p.forget) { const old = known[n - 1]; if (old) void notes.change({ op: 'forget', text: old.text }).then((gone) => { if (gone) log('event', `He forgot: ${old.text}`); }); }
+      if (!reply && (p.remember.length || p.forget.length)) hear((reply = LINES[lang].noted), true);
       if (p.stop) { queued = null; void desk.stopJob(); }
       if (p.job || p.tell) void begin(p.job, p.tell);
       await Promise.all(talks);
@@ -210,7 +218,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
   }
   silent();
   current = null;
-  lastActive = performance.now();
+  lastActive = answeredAt = performance.now();
   ears.resume();
   rest();
 }
@@ -404,6 +412,7 @@ let settings: Settings = settingsPanel($('sliders'), (s, changed) => {
   watchers.screen.tune(...FEEL.screen[s.screen]!);
   mouth.pace = FEEL.pace[s.pace]!;
   if (!s.cut) { mouth.duck(false); mouth.hold(false); }
+  notes.on = s.memory;
   ears.cut = s.cut;
   if (changed === 'cut' && s.cut) ears.resume();
   mouth.volume = FEEL.voice[s.voice]!;
@@ -1055,8 +1064,23 @@ $('float').addEventListener('click', async () => {
   });
 });
 
+/* ---------- his memory ---------- */
+$('noteForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const box = $<HTMLInputElement>('noteText'), text = box.value.trim();
+  if (text) void notes.change({ op: 'add', section: 'you', text }, true).then((ok) => { if (ok) box.value = ''; });
+});
+// Once you have been silent for a while, he brings his notes up to date.
+setInterval(() => {
+  if (current || desk.job || performance.now() - Math.max(answeredAt, heardAt, typedAt) < 45_000) return;
+  void notes.learn(turns, lang).then((learned) => { for (const l of learned) log('event', `He will remember: ${l}`); });
+}, 5000);
+
 /* ---------- start ---------- */
 ui.say.textContent = LINES[lang].hello;
+void notes.refresh();
+// If something was left unfinished, he picks it up himself. It is part of the conversation, so "yes" is an answer.
+if (notes.on) void notes.hello(lang).then((hello) => { if (!hello || turns.length || current) return; ui.say.textContent = hello; log('him', hello); remember('assistant', hello); });
 loadVoice();
 void fetch('/api/info', { headers: { 'X-Buddy': '1' } }).then((r) => r.json()).then((i: { name: string; provider: string; ready: boolean }) => {
   document.title = $('name').textContent = i.name;

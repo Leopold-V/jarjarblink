@@ -6,3 +6,4 @@ public/mediapipe
 .env.local
 *.log
 voices
+memory

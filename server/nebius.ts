@@ -17,7 +17,7 @@ export function nebiusBody(p: Prompt, model: string) {
     model,
     stream: true,
     // A step of a job may hold a whole report. A spoken answer stays short.
-    max_tokens: p.quick ? 220 : p.series ? 8000 : 700,
+    max_tokens: p.length ?? (p.quick ? 220 : p.series ? 8000 : 700),
     messages: [
       { role: 'system', content: p.system },
       ...p.history.map((t) => ({ role: t.role, content: t.text })),
