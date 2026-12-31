@@ -37,7 +37,7 @@ export function fit(p: Picture, f: Found, cut: Cut): Fitted {
   const grow = (at: number, step: -1 | 1, end: number, look: (v: number) => 0 | 1 | 2, gap: number, reach: number) => {
     let clear = 0;
     // Between two letters it may well be right already. On top of a letter it certainly is not.
-    if (!block && look(at) === 0) reach = Math.min(reach, 40);
+    if (!block && [0, 1, 2, 3].some((n) => look(at + step * n) === 0)) reach = Math.min(reach, 40);
     for (let v = at, n = 0; n <= reach; v += step, n++) {
       if (v <= 0 || v >= end - 1) return v - step;
       const k = look(v);
