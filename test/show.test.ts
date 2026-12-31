@@ -4,6 +4,7 @@ import { beside, reach } from '../desktop/point.ts';
 import { buildFind, isFind, parseFind } from '../server/find.ts';
 import { buildPrompt } from '../server/prompt.ts';
 import type { ChatRequest } from '../server/types.ts';
+import { buildGlance, parseGlance, type GlanceRequest } from '../server/glance.ts';
 import { parseReply, takeSentences } from '../src/reply.ts';
 
 const area = { x: 0, y: 0, width: 1920, height: 1040 }, cell = (x: number, y: number) => ({ x, y, width: 80, height: 20 });
@@ -52,4 +53,21 @@ test('his thread leaves towards the place, and he arrives without passing it', (
   expect([landed, m.x, m.y]).toEqual([true, 900, 300]);
   expect(most).toBeLessThan(902);
   expect(t).toBeLessThan(1500);
+});
+test('he shows by himself, and says how to let him when he can not see the screen', () => {
+  const r: ChatRequest = { language: 'en', turns: [{ role: 'user', text: 'How do I export this?' }], files: [], images: [], senses: { camera: false, screen: true }, noticed: [], computer: null, couldShow: true };
+  const can = buildPrompt({ ...r, canShow: true }, 'B').system, app = buildPrompt({ ...r, senses: { camera: false, screen: false }, canShow: false }, 'B').system;
+  expect(can).toContain('without being asked');
+  expect(can).not.toContain('press the screen button');
+  expect(app).toContain('press the screen button');
+  expect(buildPrompt({ ...r, couldShow: false }, 'B').system).not.toContain('press the screen button');
+});
+test('what he notices by himself can have a place, but only on a screen he can fly over', () => {
+  const g: GlanceRequest = { language: 'en', source: 'screen', now: 'data:image/jpeg;base64,AA', before: null, noticed: [], turns: [], sinceSpoke: 99 };
+  expect(buildGlance(g, 'B').system).not.toContain('PLACE');
+  expect(buildGlance({ ...g, canShow: true }, 'B').system).toContain('PLACE');
+  expect(buildGlance({ ...g, canShow: true, source: 'camera' }, 'B').system).not.toContain('PLACE');
+  const say = 'SEE: a wrong total\nMOOD: curious\nMOVE: none\nDRAW: none\nSAY: This one skips a row.\nPLACE: ';
+  expect(parseGlance(`${say}330, 152: the cell with 2015`)).toMatchObject({ say: 'This one skips a row.', place: { x: .33, y: .152, what: 'the cell with 2015' } });
+  for (const p of ['nothing', '', '1400, 20: x', '5, 5: none']) expect(parseGlance(say + p).place).toBeNull();
 });

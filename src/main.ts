@@ -280,7 +280,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
         computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line } : null,
         reminders: promised.map((x) => ({ when: when(x.at, 'en'), text: x.text })),
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
-        images: [...pictures, ...extra], canShow, ...(step && walk ? { step: true } : {}), ...(walk ? { guide: { goal: walk.goal, steps: walk.steps } } : {}),
+        images: [...pictures, ...extra], canShow, couldShow: !!window.buddyApp, ...(step && walk ? { step: true } : {}), ...(walk ? { guide: { goal: walk.goal, steps: walk.steps } } : {}),
       }, mine.signal, (soFar) => hear(soFar, false));
       if (mine !== current) return;
       const p = parseReply(raw);
@@ -792,6 +792,8 @@ async function glance(source: 'camera' | 'screen') {
     noticed: noticed.map((n) => ({ text: n.text, ago: (now - n.at) / 1000 })), sinceSpoke: Math.min(1e6, (now - spokeAt) / 1000),
   };
   before[source] = shot;
+  // Only in the small view: he never changes the view by himself.
+  if (source === 'screen' && guide && page.contains('simple')) body.canShow = await window.buddyApp!.canShow().catch(() => false);
   try {
     const res = await fetch('/api/glance', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Buddy': '1' }, body: JSON.stringify(body) });
     if (!res.ok) throw new BrainError((await res.json().catch(() => ({ code: 'failed' }))).code);
@@ -806,7 +808,10 @@ async function glance(source: 'camera' | 'screen') {
     watcher.result(!!(talk || g.move || g.draw));
     if (g.move) face.play(g.move as Parameters<typeof face.play>[0]);
     if (g.draw) face.sign(g.draw as Drawing, talk ? 1500 : 2200);
-    if (talk) void remarkAloud(g.say!, (g.mood ?? 'calm') as Mood);
+    if (talk && g.place && body.canShow && guide) {
+      const { what } = g.place, where = guide.find({ ...g.place, at: 0 });
+      void remarkAloud(g.say!, (g.mood ?? 'calm') as Mood, () => void guide.show(what, where, async () => {}));
+    } else if (talk) void remarkAloud(g.say!, (g.mood ?? 'calm') as Mood);
     else if (g.mood && g.mood !== 'calm') show(g.mood as Mood, 2200);
   } catch (e) {
     const code = e instanceof BrainError ? e.code : 'failed';
@@ -814,10 +819,10 @@ async function glance(source: 'camera' | 'screen') {
   } finally { looking = false; }
 }
 /** Something he says by himself. It becomes part of the conversation, so you can answer it. */
-async function remarkAloud(text: string, mood: Mood) {
+async function remarkAloud(text: string, mood: Mood, begins?: () => void) {
   const mine = (current = new AbortController());
   log('him', text);
-  for (const s of takeSentences(text, 0, true).sentences) await say(s, mood);
+  for (const s of takeSentences(text, 0, true).sentences) { await say(s, mood, begins); begins = undefined; }
   if (mine !== current) return;
   remember('assistant', text);
   if (/\?["»”)]*$/.test(text)) askedAt = performance.now();

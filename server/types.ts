@@ -9,6 +9,8 @@ export type ChatRequest = {
   senses: { camera: boolean; screen: boolean };
   /** He can go to a place on their screen and put his thread around it */
   canShow?: boolean;
+  /** He could, if they shared their whole screen: true in the desktop app */
+  couldShow?: boolean;
   /** What he is guiding them to, step by step, and what he said so far */
   guide?: { goal: string; steps: string[] };
   /** He looks by himself between two steps of a guide */

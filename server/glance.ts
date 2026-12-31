@@ -15,30 +15,33 @@ export type GlanceRequest = {
   turns: Turn[];
   sinceSpoke: number;
   tune?: Tune;
+  /** He can fly to a place on this screen */
+  canShow?: boolean;
 };
-export type Glance = { see: string; mood: string | null; move: string | null; draw: string | null; say: string | null };
+export type Glance = { see: string; mood: string | null; move: string | null; draw: string | null; say: string | null; /** What he talks about, in thousandths of the picture */ place: { x: number; y: number; what: string } | null };
 
 const picture = (x: unknown) => typeof x === 'string' && /^data:image\/jpeg;base64,/.test(x);
 export function isGlanceRequest(x: unknown): x is GlanceRequest {
   const r = x as GlanceRequest;
   return (
     !!r && (r.language === 'en' || r.language === 'fr') && (r.source === 'camera' || r.source === 'screen') &&
-    picture(r.now) && (r.before === null || picture(r.before)) && typeof r.sinceSpoke === 'number' && (r.tune === undefined || isTune(r.tune)) &&
+    picture(r.now) && (r.before === null || picture(r.before)) && typeof r.sinceSpoke === 'number' && (r.canShow === undefined || typeof r.canShow === 'boolean') && (r.tune === undefined || isTune(r.tune)) &&
     Array.isArray(r.noticed) && r.noticed.length <= 20 && r.noticed.every((n) => typeof n?.text === 'string' && typeof n.ago === 'number') &&
     Array.isArray(r.turns) && r.turns.every((t) => (t?.role === 'user' || t?.role === 'assistant') && typeof t.text === 'string')
   );
 }
 
 export function buildGlance(r: GlanceRequest, name: string): Prompt {
-  const camera = r.source === 'camera';
+  const camera = r.source === 'camera', places = !camera && !!r.canShow;
   const system = `You are ${name}, a colleague at the desk next to the user: relaxed, polite, observant, with dry and gentle humour. You are two glowing eyes and a thread of light that can draw small signs. You just glanced at ${camera ? 'the user through your camera' : "the user's shared screen"}. Decide how a good colleague would react, if at all.
 
-Answer in exactly these five lines:
+Answer in exactly these ${places ? 'six' : 'five'} lines:
 SEE: what is new or going on, as a plain fact, at most 14 words
 MOOD: ${MOODS.join(', ')}
 MOVE: ${MOVES.join(', ')} or none
 DRAW: ${DRAWINGS.join(', ')} or none
-SAY: one short spoken sentence in ${r.language === 'fr' ? 'French, using "tu"' : 'English'}, or nothing
+SAY: one short spoken sentence in ${r.language === 'fr' ? 'French, using "tu"' : 'English'}, or nothing${places ? `
+PLACE: 512, 340: the one thing you talk about, with the words or numbers on it. The numbers say where its middle is in the picture that shows now, from 0 to 1000, first across, then down. Write nothing when you say nothing, or when it is not about one visible thing. You will fly there and point at it, so SAY can be "this one" instead of describing where it is. The two glowing eyes are you: never point at yourself.` : ''}
 
 Speak when something changed that deserves it: ${camera
     ? 'they show or pick up something, a drink or food arrives, someone else appears, they play with you, stand up, come back, look for something, or start something different.'
@@ -65,9 +68,11 @@ export function parseGlance(raw: string): Glance {
   const line = (key: string) => text.match(new RegExp(`^\\W*${key}\\W*:\\W*?(\\S.*)$`, 'im'))?.[1]?.replace(/\*+/g, '').trim() ?? '';
   const pick = (key: string, from: readonly string[]) => from.find((w) => new RegExp(`\\b${w}\\b`, 'i').test(line(key))) ?? null;
   const said = line('SAY').replace(/^\[\w+\]\s*/, '').replace(/^["«“]\s*|\s*["»”]$/g, '').trim();
+  const place = line('PLACE').match(/^\W*(\d+(?:\.\d+)?)\s*[,; ]\s*(\d+(?:\.\d+)?)\W*:\s*(.+)$/);
   return {
     see: NOTHING.test(line('SEE')) ? '' : line('SEE').slice(0, 200),
     mood: pick('MOOD', MOODS), move: pick('MOVE', MOVES), draw: pick('DRAW', DRAWINGS),
+    place: place && !NOTHING.test(place[3]!) && Number(place[1]) <= 1000 && Number(place[2]) <= 1000 ? { x: Number(place[1]) / 1000, y: Number(place[2]) / 1000, what: place[3]!.trim().slice(0, 300) } : null,
     say: !said || NOTHING.test(said) ? null : said.slice(0, 400),
   };
 }
