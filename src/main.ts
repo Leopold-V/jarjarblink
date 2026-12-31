@@ -447,6 +447,7 @@ function onSight(s: Sight) {
     return;
   }
   if (body && settings.hands && page.contains('simple')) {
+    grab.sure = FEEL.sure[settings.throwing]!;
     const g = grab.update(s.hand, s.sign, now, s.fingers);
     camera.follow = grab.holding;
     // His thread closes into a ring when he is sure, so you know when to move and when to throw.
@@ -911,13 +912,13 @@ if (window.buddyApp) {
   function lift(byHand = false) { flying = false; host.still(); speed.x = speed.y = 0; speed.at = performance.now(); lastWay = 0; face.held = true; if (!byHand) sounds.play('lift'); if (!current) show('surprised', 700); }
   function letGo() {
     const late = performance.now() - speed.at > 90;
-    toss(late ? 0 : speed.x, late ? 0 : speed.y, 1);
+    toss(late ? 0 : speed.x, late ? 0 : speed.y, FEEL.byMouse[settings.throwing]!);
   }
   /** Lets go of him. Fast enough, and he flies off, tumbling. from: the speed that counts as a throw, in pixels per ms. */
   function toss(vx: number, vy: number, from: number) {
     face.held = false;
     const fast = Math.hypot(vx, vy);
-    if (fast < from || !settings.fly || matchMedia('(prefers-reduced-motion: reduce)').matches) { host.still(); return land(); }
+    if (fast < from || matchMedia('(prefers-reduced-motion: reduce)').matches) { host.still(); return land(); }
     const k = Math.min(1, 5.5 / fast);
     flying = true;
     sounds.play('throw');
@@ -940,7 +941,7 @@ if (window.buddyApp) {
     take() { lift(true); host.hold(); },
     pull(dx, dy) { host.pull(dx * wide(), dy * high()); },
     // Your hand's own speed, not his: he is always a little behind it. A bit of help makes the throw feel right.
-    letGo(vx, vy) { toss(vx * wide() * 1.3, vy * high() * 1.3, .75); },
+    letGo(vx, vy) { toss(vx * wide() * 1.3, vy * high() * 1.3, FEEL.byHand[settings.throwing]!); },
   };
   // Tells the window which places are his. The rest of it is only air.
   let sent = '';

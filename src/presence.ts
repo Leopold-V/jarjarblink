@@ -117,7 +117,12 @@ export class Grab {
   private lastFist = 0;
   private lastHand = 0;
   private lastTime = 0;
-  private openSince: number | null = null;
+  /**
+   * How much must speak for an open hand, in ms, before he lets go. It costs the throw nothing: its force is taken from
+   * just before. Chosen by simulating thousands of fast moves and throws with a camera that is often wrong.
+   */
+  sure = 110;
+  private open = 0;
   private at = { x: 0, y: 0 };
   private from = { x: 0, y: 0 };
   private path: { x: number; y: number; t: number }[] = [];
@@ -127,7 +132,7 @@ export class Grab {
     let best = { vx: 0, vy: 0 };
     for (let i = 2; i < this.path.length; i++) {
       const a = this.path[i - 2]!, b = this.path[i]!, dt = b.t - a.t;
-      if (now - b.t > 450 || dt < 20) continue;
+      if (now - b.t > 520 || dt < 20) continue;
       const v = { vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt };
       if (Math.hypot(v.vx, v.vy) > Math.hypot(best.vx, best.vy)) best = v;
     }
@@ -140,7 +145,8 @@ export class Grab {
   }
   private drop(now: number): Hold {
     this.holding = false;
-    this.since = this.openSince = null;
+    this.since = null;
+    this.open = 0;
     return { event: 'release', dx: 0, dy: 0, ...(this.carried ? this.throwing(now) : { vx: 0, vy: 0 }) };
   }
   /** fingers: how many are stretched out, not counting the thumb */
@@ -155,7 +161,7 @@ export class Grab {
       if (now - this.since < 180) return NOTHING;
       this.holding = true;
       this.carried = false;
-      this.openSince = null;
+      this.open = 0;
       this.lastTime = now;
       this.at = this.from = { x: hand!.x, y: hand!.y };
       this.path = [{ ...this.at, t: now }];
@@ -164,9 +170,9 @@ export class Grab {
     if (!hand) {
       const v = this.throwing(this.lastHand), gone = now - this.lastHand, fast = this.carried && Math.hypot(v.vx, v.vy) > FAST;
       if (gone > 1100) { this.path = []; return this.drop(now); }
-      // Swung out of the picture: that is a throw. Lost in the middle, it is only a blur, and he gives it more time.
-      const leaving = (Math.abs(this.at.x) > .55 && this.at.x * v.vx > 0) || (Math.abs(this.at.y) > .55 && this.at.y * v.vy > 0);
-      if (fast && gone > (leaving ? 180 : 520)) return this.drop(this.lastHand);
+      // Swung out of the picture, or lost while it was opening: that is a throw. Otherwise it is only a blur, and he waits.
+      const leaving = (Math.abs(this.at.x) > .8 && this.at.x * v.vx > 0) || (Math.abs(this.at.y) > .8 && this.at.y * v.vy > 0);
+      if (fast && gone > 420 && (leaving || this.open > this.sure * .5)) return this.drop(this.lastHand);
       // Meanwhile he goes on the way your hand was going, slower and slower, instead of stopping dead.
       const t = Math.min(now - this.lastTime, 60), on = Math.exp(-gone / 130);
       this.lastTime = now;
@@ -175,13 +181,10 @@ export class Grab {
       this.at = { x: this.at.x + dx, y: this.at.y + dy };
       return { ...NOTHING, event: 'move', dx, dy };
     }
-    const v = this.throwing(now), swinging = this.carried && Math.hypot(v.vx, v.vy) > FAST;
-    // In full swing the opening hand is a blur, so two fingers are enough. But never in a single picture: a blurred fist
-    // can look like that for a moment, and he would fly out of your hand.
-    if (sign === 'Open_Palm' || fingers >= (swinging ? 2 : 3)) {
-      this.openSince ??= now;
-      if (now - this.openSince >= 25) return this.drop(now);
-    } else this.openSince = null;
+    // A blurred fist often looks half open for a few pictures. So every picture counts a little, for or against.
+    const time = Math.min(now - this.lastTime, 70);
+    this.open = sign === 'Closed_Fist' ? 0 : Math.max(0, this.open + time * (sign === 'Open_Palm' ? 1.4 : fingers >= 4 ? 1.1 : fingers === 3 ? .2 : fingers === 2 ? 0 : -2));
+    if (this.open >= this.sure) return this.drop(now);
     this.lastTime = now;
     const dx = hand.x - this.at.x, dy = hand.y - this.at.y;
     this.at = { x: hand.x, y: hand.y };

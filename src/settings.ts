@@ -8,13 +8,13 @@ const SLIDERS = {
   humour: { group: 'Character', label: 'Humour', steps: ['Serious', 'A hint', 'Normal', 'Playful', 'Mischievous'] },
   length: { group: 'Character', label: 'Length of his answers', steps: ['A few words', 'Short', 'Normal', 'With reasons', 'Detailed'] },
   freedom: { group: 'Work on his computer', label: 'Decides by himself', steps: ['Asks at every choice', 'Asks often', 'Normal', 'Settles small things', 'Decides alone'], hint: 'He always asks before sending, buying, signing up or deleting.' },
+  throwing: { group: 'Play', label: 'Throwing him', steps: ['Never, he just stays there', 'Only a clear throw', 'Normal', 'Easy', 'At a flick'], hint: 'Move it left if he flies off when you only move fast.' },
   pace: { group: 'Sound', label: 'Speed of his voice', steps: ['Very slow', 'Slow', 'Normal', 'Quick', 'Very quick'] },
   voice: { group: 'Sound', label: 'Volume of his voice', steps: ['Very soft', 'Soft', 'Normal', 'Louder', 'Loud'] },
   sounds: { group: 'Sound', label: 'Volume of his small sounds', steps: ['Off', 'Soft', 'Normal', 'Louder', 'Loud'] },
 } satisfies Record<string, { group: string; label: string; steps: [string, string, string, string, string]; hint?: string }>;
 const SWITCHES = {
   hands: { group: 'Play', label: 'Hand commands, when the camera is on', normal: true },
-  fly: { group: 'Play', label: 'He flies on when you throw him', normal: true },
   notify: { group: 'News from his work', label: 'Notification when he is muted or hidden', normal: true },
   ring: { group: 'News from his work', label: 'Small sound for his news, even when muted', normal: false },
 };
@@ -33,13 +33,17 @@ export function clean(x: unknown): Settings {
 export const tuneOf = (s: Settings): Tune => ({ ...NORMAL, initiative: s.initiative, humour: s.humour, length: s.length, freedom: s.freedom });
 /** What the sliders mean in numbers. The middle values are the ones he was made with. */
 type Pair = readonly [number, number];
-export const FEEL: Record<'silence' | 'pace' | 'voice' | 'sounds', readonly number[]> & Record<'gestures' | 'camera' | 'screen', readonly Pair[]> = {
+export const FEEL: Record<'silence' | 'pace' | 'voice' | 'sounds' | 'sure' | 'byHand' | 'byMouse', readonly number[]> & Record<'gestures' | 'camera' | 'screen', readonly Pair[]> = {
   /** Shortest silence between two things he says by himself, in ms */
   silence: [Infinity, 45_000, 9000, 5000, 2500],
   gestures: [[Infinity, Infinity], [30_000, 90_000], [7000, 25_000], [4500, 15_000], [2500, 8000]],
   /** Shortest time between looks, and how much of the picture must change */
   camera: [[Infinity, 255], [15_000, 12], [5000, 7], [3500, 5], [2500, 3.5]],
   screen: [[Infinity, 255], [24_000, 4], [8000, 2.2], [5000, 1.5], [3000, 1]],
+  /** How long the hand must look open, in ms, and the speed that counts as a throw, in pixels per ms */
+  sure: [110, 190, 110, 75, 50],
+  byHand: [Infinity, 1.2, .75, .6, .45],
+  byMouse: [Infinity, 1.5, 1, .8, .6],
   pace: [.8, .9, 1, 1.12, 1.25],
   voice: [.3, .6, 1, 1.2, 1.4],
   sounds: [0, .5, 1, 1.5, 2],
