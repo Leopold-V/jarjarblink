@@ -37,10 +37,10 @@ test('sorts dropped files', () => {
   expect(kindOf({ name: 'a.txt', type: 'text/plain', size: 9e6 })).toBe('too_big');
 });
 test('recognises a wave, but not a hand held still or moved once', () => {
-  const swing = (amp: number) => { const w = new Swing(0.09, 3, 2000); let n = 0; for (let t = 0; t < 2400; t += 120) if (w.update(Math.sin(t / 130) * amp, t)) n++; return n; };
+  const swing = (amp: number) => { const w = new Swing(0.08, 2, 1500); let n = 0; for (let t = 0; t < 2400; t += 120) if (w.update(Math.sin(t / 130) * amp, t)) n++; return n; };
   expect(swing(0.3)).toBe(1);
   expect(swing(0.03)).toBe(0);
-  const once = new Swing(0.09, 3, 2000);
+  const once = new Swing(0.08, 2, 1500);
   expect([-0.6, -0.3, 0, 0.3, 0.6].some((x, i) => once.update(x, i * 120))).toBe(false);
 });
 test('slowly moving your head is not a nod', () => {
@@ -55,4 +55,10 @@ test('looks at an object held still, not at a hand sign or a passing hand', () =
   expect(hold('Open_Palm', 0.4, 0)).toBe(0);
   expect(hold('', 0.1, 0)).toBe(0);
   expect(hold('', 0.4, 0.001)).toBe(0);
+});
+test('still recognises a wave when the hand is lost in some pictures', () => {
+  const w = new Swing(0.08, 2, 1500);
+  let n = 0;
+  for (let t = 0, i = 0; t < 2400; t += 66, i++) if (w.update(i % 3 ? null : Math.sin(t / 150) * 0.35, t)) n++;
+  expect(n).toBeGreaterThan(0);
 });

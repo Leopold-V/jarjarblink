@@ -168,7 +168,13 @@ $('form').addEventListener('submit', (e) => {
   ui.text.value = '';
   void turn(t);
 });
-ui.face.addEventListener('click', () => {
+/** Where a pointer is on his glass, from -1 to 1. */
+function onGlass(e: { clientX: number; clientY: number }) {
+  const r = ui.face.getBoundingClientRect();
+  return [((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1] as const;
+}
+ui.face.addEventListener('click', (e) => {
+  face.ripple(...(e.detail ? onGlass(e) : ([0, 0] as const)));
   if (current) return interrupt();
   lastActive = performance.now();
   face.set('surprised');
@@ -240,12 +246,15 @@ addEventListener('dragover', (e) => {
   if (ui.drop.hidden) { beforeDrop = face.mood; ui.drop.hidden = false; if (!current) face.set('surprised'); }
   const r = ui.home.getBoundingClientRect();
   face.lookAt((e.clientX - r.left - r.width / 2) / (r.width / 2), (e.clientY - r.top - r.height / 2) / (r.height / 2));
+  face.touch(...onGlass(e));
 });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) { ui.drop.hidden = true; if (!current) face.set(beforeDrop); } });
 function dropped(e: DragEvent) {
   if (!hasFiles(e)) return;
   e.preventDefault();
   ui.drop.hidden = true;
+  face.ripple(...onGlass(e));
+  setTimeout(() => face.ripple(0, 0), 180);
   void take([...e.dataTransfer!.files]);
 }
 addEventListener('drop', dropped);
@@ -275,8 +284,8 @@ face.voice = () => mouth.levels() ?? [];
 
 /* ---------- seeing ---------- */
 const presence = new Presence(), held = new HeldSign(), showing = new Showing();
-const wave = new Swing(0.09, 3, 2000), nodding = new Swing(0.035, 2, 1500), shaking = new Swing(0.09, 2, 1500);
-let handAt = -Infinity, usualSize = 0, greeted = false, moodUntil = 0;
+const wave = new Swing(0.08, 2, 1500), nodding = new Swing(0.035, 2, 1500), shaking = new Swing(0.09, 2, 1500);
+let handAt = -Infinity, faceAt = -Infinity, usualSize = 0, greeted = false, moodUntil = 0;
 const sees = (t: string) => { if (ui.sees.textContent !== t) ui.sees.textContent = t; };
 
 /** He says hello once. After that he answers with movement. */
@@ -304,19 +313,23 @@ function answer(yes: boolean, how: string) {
 
 function onSight(s: Sight) {
   const now = performance.now();
+  if (s.kind === 'motion') {
+    if (now - handAt > 500 && !(presence.here && now - faceAt < 500)) { lastActive = now; face.lookAt(s.x, s.y, 700); sees('Something moved'); }
+    return;
+  }
   if (s.kind === 'face') {
     const f = s.face;
     if (now - handAt > 600) sees(f ? (f.facing ? 'He sees you' : 'You are looking away') : 'He is looking for you');
     const nod = nodding.update(f?.facing ? f.pitch : null, now), shake = shaking.update(f ? f.turn : null, now);
     if (f) {
-      lastActive = now;
+      lastActive = faceAt = now;
       if (now - handAt > 400) face.lookAt(f.x * 1.4, f.y * 1.2, 700);
       // Your usual distance is learned slowly, so leaning in stands out.
       usualSize = usualSize ? usualSize + (f.size - usualSize) * 0.004 : f.size;
       const closer = Math.max(-1, Math.min(1, (f.size / usualSize - 1) * 2.2));
       face.mirror(Math.max(-14, Math.min(14, f.tilt)), closer);
-      if (nod && !answer(true, 'you nodded') && !current) { face.play('nod'); sees('You nodded'); }
-      if (shake && !answer(false, 'you shook your head') && !current) { face.play('shake'); show('worried', 1200); sees('You shook your head'); }
+      if (nod && !answer(true, 'you nodded')) { face.play('nod'); sees('You nodded'); }
+      if (shake && !answer(false, 'you shook your head')) { face.play('shake'); show('worried', 1200); sees('You shook your head'); }
     }
     const event = presence.update(!!f, now);
     if (event === 'arrived') { if (!greet(LINES[lang].there)) face.play('nod'); }
@@ -325,27 +338,34 @@ function onSight(s: Sight) {
     if (f && !current && face.mood === 'sleepy') face.set('calm');
     return;
   }
-  const waved = wave.update(s.hand && (s.sign === 'Open_Palm' || s.sign === '') ? s.hand.x : null, now);
-  const sign = held.update(s.sign, now, current ? 300 : 450);
-  if (!s.hand) { showing.update(null, '', now); return; }
+  const waved = wave.update(s.hand && !s.sign.startsWith('Thumb') ? s.hand.x : null, now);
+  const sign = held.update(s.sign, now, current ? 300 : 350);
+  if (!s.hand) { if (now - handAt > 400) showing.update(null, '', now); return; }
+  // Your hand shows on his glass at once, whatever it is doing and whatever he is doing.
+  const appeared = now - handAt > 1500;
   handAt = lastActive = now;
-  sees(SIGNS[s.sign] ?? 'He is watching your hand');
-  face.lookAt(s.hand.x * 1.3, s.hand.y * 1.2, 600);
-  if (current) {
-    // While he thinks, a raised hand changes nothing: cancelling then would look like he ignored you.
-    if (sign === 'Open_Palm' && face.phase === 'speaking') { interrupt(); show('curious'); log('event', 'You raised a hand, so he stopped'); }
+  face.touch(s.hand.x, s.hand.y);
+  face.lookAt(s.hand.x * 1.3, s.hand.y * 1.2, 500);
+  sees(waved ? 'You waved' : SIGNS[s.sign] ?? 'He is watching your hand');
+  if (appeared && face.mood === 'calm') show('curious', 1200);
+  if (waved) {
+    face.ripple(s.hand.x, s.hand.y);
+    if (!greet(LINES[lang].there)) { face.play('sway'); show('happy', 2400); }
     return;
   }
-  if (waved) { if (!greet(LINES[lang].there)) { face.play('sway'); show('happy'); } return; }
+  if (!sign) {
+    if (!current && ui.curious.checked && showing.update(s.hand, s.sign, now)) void turn(LINES[lang].show, 'You showed him something', true);
+    return;
+  }
+  face.ripple(s.hand.x, s.hand.y);
+  // While he thinks, a raised hand changes nothing: cancelling then would look like he ignored you.
+  if (sign === 'Open_Palm' && current && face.phase === 'speaking') { interrupt(); show('curious'); log('event', 'You raised a hand, so he stopped'); }
   if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.play('nod'); show('happy'); }
   if (sign === 'Thumb_Down' && !answer(false, 'thumbs down')) { face.play('shake'); show('worried'); }
   if (sign === 'Victory') { face.play('wink'); show('happy'); }
   if (sign === 'ILoveYou') { face.play('sway'); show('happy', 2600); }
   if (sign === 'Closed_Fist') { face.play('flinch'); show('focused', 1400); }
   if (sign === 'Pointing_Up') { face.lookAt(0, -1, 1200); show('curious'); }
-  if (sign === 'Open_Palm') show('curious', 1200);
-  if (!s.sign) face.focus();
-  if (ui.curious.checked && showing.update(s.hand, s.sign, now)) void turn(LINES[lang].show, 'You showed him something', true);
 }
 const SIGNS: Record<string, string> = { Open_Palm: 'Open hand', Thumb_Up: 'Thumbs up', Thumb_Down: 'Thumbs down', Victory: 'Victory sign', ILoveYou: 'Rock on', Closed_Fist: 'Fist', Pointing_Up: 'Pointing up' };
 function cameraOff() {

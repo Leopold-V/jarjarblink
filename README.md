@@ -24,7 +24,7 @@ Open http://localhost:5173.
 
 ## What works today
 
-- **A robot head** with two camera lenses. Shutters, lens opening and the angle of his head show eight moods, and a light bar follows his voice.
+- **A slab of glass with light inside.** Two shapes of light are his eyes, and they flow into eight moods. The glass mists over when he sleeps, clears when you arrive, ripples when you touch it or drop a file, and shows your hand as a glow. A thread of light follows his voice.
 - **His own voice**, calm and male, in English and French. It is made on your computer. The first use of each language downloads about 65 MB.
 - **Talking**: type, or turn on the microphone and just speak, in English or French. He starts answering before the full reply is ready.
 - **Interrupting**: press Escape, click his face, or raise a hand to the camera.

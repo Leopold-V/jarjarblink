@@ -5,7 +5,8 @@ const MODELS = 'https://storage.googleapis.com/mediapipe-models';
 /** Faces and hands are checked in turn, so each sight carries only one of them. */
 export type Sight =
   | { kind: 'face'; face: { x: number; y: number; facing: boolean; turn: number; pitch: number; tilt: number; size: number } | null }
-  | { kind: 'hand'; hand: { x: number; y: number; size: number } | null; sign: string };
+  | { kind: 'hand'; hand: { x: number; y: number; size: number } | null; sign: string }
+  | { kind: 'motion'; x: number; y: number };
 export type Tracking = { face: boolean; hands: boolean };
 
 async function open(stream: MediaStream): Promise<HTMLVideoElement> {
@@ -29,23 +30,31 @@ export class Camera {
 
   /** Resolves with what he can follow. Pictures still work when tracking could not load. */
   async start(onSight: (s: Sight) => void): Promise<Tracking> {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, frameRate: { ideal: 30 }, facingMode: 'user' } });
     this.video = await open(stream);
     this.on = true;
     await this.load();
     if (!this.on) return { face: false, hands: false };
-    let handsNext = false;
+    let handsNext = false, frame = -1, count = 0;
+    this.found = false;
+    this.since = performance.now();
     this.tick = () => {
-      if (!this.video?.videoWidth) return;
+      if (!this.video?.videoWidth || this.video.currentTime === frame) return;
+      frame = this.video.currentTime;
+      if (++count % 3 === 0) { const m = this.motion(this.video); if (m) onSight(m); }
+      this.checkCard();
       handsNext = this.faces ? !handsNext && !!this.hands : true;
+      if (!this.faces && !this.hands) return;
       const now = performance.now();
       if (handsNext) {
         const r = this.hands!.recognizeForVideo(this.video, now), g = r.gestures[0]?.[0], points = r.landmarks[0], palm = points?.[9];
+        if (palm) this.found = true;
         const xs = points?.map((p) => p.x) ?? [], ys = points?.map((p) => p.y) ?? [];
         onSight({ kind: 'hand', hand: palm ? { x: -(palm.x * 2 - 1), y: palm.y * 2 - 1, size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) } : null, sign: g && g.score > 0.5 && g.categoryName !== 'None' ? g.categoryName : '' });
       } else {
         const p = this.faces!.detectForVideo(this.video, now).faceLandmarks[0];
         if (!p) return onSight({ kind: 'face', face: null });
+        this.found = true;
         const nose = p[1]!, left = p[234]!, right = p[454]!, top = p[10]!, chin = p[152]!;
         // Nose near the middle of the cheeks means you are turned towards the screen.
         const turn = (nose.x - left.x) / (right.x - left.x || 1);
@@ -57,31 +66,68 @@ export class Camera {
     return { face: !!this.faces, hands: !!this.hands };
   }
 
+  private card: 'GPU' | 'CPU' = 'GPU';
+  private found = false;
+  private since = 0;
+  private busy = false;
+
+  /** Some graphics drivers run the tracking but find nothing. After a while, try the slower, safer way. */
+  private checkCard() {
+    if (this.card === 'CPU' || this.found || this.busy || performance.now() - this.since < 9000) return;
+    console.warn('Nothing found with the graphics card: switching tracking to the processor');
+    this.card = 'CPU';
+    this.faces?.close(); this.hands?.close();
+    this.faces = this.hands = null;
+    void this.load();
+  }
+
   private async load() {
-    if (this.faces && this.hands) return;
+    if ((this.faces && this.hands) || this.busy) return;
+    this.busy = true;
     try {
       const { FilesetResolver, FaceLandmarker, GestureRecognizer } = await import('@mediapipe/tasks-vision');
       const files = await FilesetResolver.forVisionTasks('/mediapipe');
-      const failed = (what: string) => (e: unknown) => { console.warn(`${what} tracking could not load`, e); return null; };
+      const attempt = async <T>(what: string, make: (delegate: 'GPU' | 'CPU') => Promise<T>): Promise<T | null> => {
+        if (this.card === 'GPU') try { return await make('GPU'); } catch { /* try the processor */ }
+        try { return await make('CPU'); } catch (e) { console.warn(`${what} tracking could not load`, e); return null; }
+      };
       // Expression scores stay off on purpose: he follows your face, he doesn't judge it.
-      this.faces ??= await FaceLandmarker.createFromOptions(files, {
-        baseOptions: { modelAssetPath: `${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task` },
+      this.faces ??= await attempt('Face', (delegate) => FaceLandmarker.createFromOptions(files, {
+        baseOptions: { modelAssetPath: `${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, delegate },
         runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: false,
-      }).catch(failed('Face'));
-      this.hands ??= await GestureRecognizer.createFromOptions(files, {
-        baseOptions: { modelAssetPath: `${MODELS}/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task` },
-        runningMode: 'VIDEO', numHands: 1,
-      }).catch(failed('Hand'));
+      }));
+      this.hands ??= await attempt('Hand', (delegate) => GestureRecognizer.createFromOptions(files, {
+        baseOptions: { modelAssetPath: `${MODELS}/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task`, delegate },
+        runningMode: 'VIDEO', numHands: 1, minHandDetectionConfidence: .4, minTrackingConfidence: .4,
+      }));
     } catch (e) {
       console.warn('Tracking could not load', e);
     }
+    this.busy = false;
+  }
+
+  private small = Object.assign(document.createElement('canvas'), { width: 32, height: 24 });
+  private before: Uint8Array | null = null;
+  /** Finds where something moves, even if it is neither a face nor a hand. */
+  private motion(v: HTMLVideoElement): Sight | null {
+    const g = this.small.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(v, 0, 0, 32, 24);
+    const d = g.getImageData(0, 0, 32, 24).data, now = new Uint8Array(768);
+    let x = 0, y = 0, n = 0;
+    for (let i = 0; i < 768; i++) {
+      now[i] = (d[i * 4]! + d[i * 4 + 1]! * 2 + d[i * 4 + 2]!) >> 2;
+      if (this.before && Math.abs(now[i]! - this.before[i]!) > 26) { x += i % 32; y += Math.floor(i / 32); n++; }
+    }
+    this.before = now;
+    // Everything changing at once is the light or the camera itself, not a movement.
+    return n > 22 && n < 420 ? { kind: 'motion', x: -(x / n / 16 - 1), y: y / n / 12 - 1 } : null;
   }
 
   /** Runs the tracking from the window you can see, because hidden tabs are slowed down. */
   moveTo(view: Window) {
     this.view.clearInterval(this.timer);
     this.view = view;
-    if (this.on && this.tick && (this.faces || this.hands)) this.timer = view.setInterval(this.tick, 60);
+    if (this.on && this.tick) this.timer = view.setInterval(this.tick, 33);
   }
 
   stop() {

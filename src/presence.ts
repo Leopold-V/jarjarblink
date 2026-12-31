@@ -49,6 +49,7 @@ export class Swing {
   private direction = 0;
   private turns: number[] = [];
   private quietUntil = 0;
+  private lastSeen = 0;
   private step: number;
   private needed: number;
   private within: number;
@@ -60,7 +61,12 @@ export class Swing {
     this.within = within;
   }
   update(value: number | null, now: number): boolean {
-    if (value === null) { this.at = null; this.direction = 0; this.turns = []; return false; }
+    // Fast movement blurs the picture and hides the hand for a moment: that must not restart the count.
+    if (value === null) {
+      if (now - this.lastSeen > 700) { this.at = null; this.direction = 0; this.turns = []; }
+      return false;
+    }
+    this.lastSeen = now;
     if (this.at === null) { this.at = value; return false; }
     const moved = value - this.at;
     // Follow slow drift, so only quick movement counts.
