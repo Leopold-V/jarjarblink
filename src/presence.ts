@@ -116,6 +116,7 @@ export class Grab {
   private since: number | null = null;
   private lastFist = 0;
   private lastHand = 0;
+  private lastTime = 0;
   private openSince: number | null = null;
   private at = { x: 0, y: 0 };
   private from = { x: 0, y: 0 };
@@ -131,6 +132,11 @@ export class Grab {
       if (Math.hypot(v.vx, v.vy) > Math.hypot(best.vx, best.vy)) best = v;
     }
     return best;
+  }
+  /** Where your hand was going when he last saw it */
+  private recent() {
+    const b = this.path.at(-1), a = this.path.at(-4) ?? this.path[0];
+    return a && b && b.t > a.t ? { vx: (b.x - a.x) / (b.t - a.t), vy: (b.y - a.y) / (b.t - a.t) } : { vx: 0, vy: 0 };
   }
   private drop(now: number): Hold {
     this.holding = false;
@@ -150,24 +156,33 @@ export class Grab {
       this.holding = true;
       this.carried = false;
       this.openSince = null;
+      this.lastTime = now;
       this.at = this.from = { x: hand!.x, y: hand!.y };
       this.path = [{ ...this.at, t: now }];
       return { ...NOTHING, event: 'grab' };
     }
     if (!hand) {
-      // Swung out of the picture: that is a throw. Lost for another reason: he waits a little for the hand to come back.
-      const v = this.throwing(this.lastHand), gone = now - this.lastHand;
+      const v = this.throwing(this.lastHand), gone = now - this.lastHand, fast = this.carried && Math.hypot(v.vx, v.vy) > FAST;
       if (gone > 1100) { this.path = []; return this.drop(now); }
-      if (gone > 180 && this.carried && Math.hypot(v.vx, v.vy) > FAST) return this.drop(this.lastHand);
-      return NOTHING;
+      // Swung out of the picture: that is a throw. Lost in the middle, it is only a blur, and he gives it more time.
+      const leaving = (Math.abs(this.at.x) > .55 && this.at.x * v.vx > 0) || (Math.abs(this.at.y) > .55 && this.at.y * v.vy > 0);
+      if (fast && gone > (leaving ? 180 : 520)) return this.drop(this.lastHand);
+      // Meanwhile he goes on the way your hand was going, slower and slower, instead of stopping dead.
+      const t = Math.min(now - this.lastTime, 60), on = Math.exp(-gone / 130);
+      this.lastTime = now;
+      if (!this.carried || gone > 320) return NOTHING;
+      const go = this.recent(), dx = go.vx * t * on, dy = go.vy * t * on;
+      this.at = { x: this.at.x + dx, y: this.at.y + dy };
+      return { ...NOTHING, event: 'move', dx, dy };
     }
     const v = this.throwing(now), swinging = this.carried && Math.hypot(v.vx, v.vy) > FAST;
-    // In full swing the opening hand is a blur: two fingers in one picture are enough. At rest, he wants to be sure.
-    if (swinging && (sign === 'Open_Palm' || fingers >= 2)) return this.drop(now);
-    if (sign === 'Open_Palm' || fingers >= 3) {
+    // In full swing the opening hand is a blur, so two fingers are enough. But never in a single picture: a blurred fist
+    // can look like that for a moment, and he would fly out of your hand.
+    if (sign === 'Open_Palm' || fingers >= (swinging ? 2 : 3)) {
       this.openSince ??= now;
       if (now - this.openSince >= 25) return this.drop(now);
     } else this.openSince = null;
+    this.lastTime = now;
     const dx = hand.x - this.at.x, dy = hand.y - this.at.y;
     this.at = { x: hand.x, y: hand.y };
     this.path.push({ ...this.at, t: now });

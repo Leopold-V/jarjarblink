@@ -38,16 +38,19 @@ export class Camera {
 
   /** Resolves with what he can follow. Pictures still work when tracking could not load. */
   async start(onSight: (s: Sight) => void): Promise<Tracking> {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, frameRate: { ideal: 30 }, facingMode: 'user' } });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, frameRate: { ideal: 60 }, facingMode: 'user' } });
     this.video = await open(stream);
     this.on = true;
     await this.load();
     if (!this.on) return { face: false, hands: false };
-    let handsNext = false, frame = -1, count = 0;
+    let handsNext = false, ran = 0, frame = -1, count = 0;
     this.found = false;
     this.since = performance.now();
     this.tick = () => {
-      if (!this.video?.videoWidth || this.video.currentTime === frame) return;
+      // Every new picture counts while he is carried. Otherwise 30 a second are plenty, and leave the computer in peace.
+      const wait = this.follow ? 0 : 30;
+      if (!this.video?.videoWidth || this.video.currentTime === frame || performance.now() - ran < wait) return;
+      ran = performance.now();
       frame = this.video.currentTime;
       if (!this.follow && ++count % 3 === 0) { const m = this.motion(this.video); if (m) onSight(m); }
       this.checkCard();
@@ -118,7 +121,7 @@ export class Camera {
       }));
       this.hands ??= await attempt('Hand', (delegate) => GestureRecognizer.createFromOptions(files, {
         baseOptions: { modelAssetPath: `${MODELS}/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task`, delegate },
-        runningMode: 'VIDEO', numHands: 1, minHandDetectionConfidence: .4, minTrackingConfidence: .4,
+        runningMode: 'VIDEO', numHands: 1, minHandDetectionConfidence: .35, minHandPresenceConfidence: .35, minTrackingConfidence: .3,
       }));
       // The first picture takes seconds while the graphics card prepares. Better now than once he looks awake.
       const blank = Object.assign(document.createElement('canvas'), { width: 64, height: 48 });
@@ -153,7 +156,7 @@ export class Camera {
   moveTo(view: Window) {
     this.view.clearInterval(this.timer);
     this.view = view;
-    if (this.on && this.tick) this.timer = view.setInterval(this.tick, 33);
+    if (this.on && this.tick) this.timer = view.setInterval(this.tick, 8);
   }
 
   stop() {
