@@ -26,9 +26,9 @@ test('damaged settings fall back to normal', () => {
 });
 test('he hands over the files he names, or what is new', () => {
   const all = [{ name: 'new.pdf', at: 100 }, { name: 'old.csv', at: 5 }, { name: 'draft.html', at: 99 }];
-  expect(handover(all, ['new.pdf', 'missing.txt'], 50)).toEqual(['new.pdf']);
-  expect(handover(all, undefined, 50)).toEqual(['new.pdf', 'draft.html']);
-  expect(handover(all, ['../etc/passwd'], 200)).toEqual([]);
+  expect(handover(all, ['new.pdf', 'missing.txt'], [])).toEqual(['new.pdf']);
+  expect(handover(all, undefined, [{ name: 'old.csv', at: 5 }, { name: 'new.pdf', at: 50 }])).toEqual(['new.pdf', 'draft.html']);
+  expect(handover(all, ['../etc/passwd'], all)).toEqual([]);
 });
 test('file names from his computer are safe on yours', async () => {
   const { safeName } = await import('../desktop/files.ts');

@@ -232,7 +232,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') interrupt(); });
 addEventListener('pointermove', (e) => {
   lastActive = performance.now();
   if (camera.on) return;
-  const r = ui.home.getBoundingClientRect();
+  const r = ui.face.getBoundingClientRect();
   face.lookAt((e.clientX - r.left - r.width / 2) / (innerWidth * .45), (e.clientY - r.top - r.height / 2) / (innerHeight * .45));
 });
 ui.lang.addEventListener('change', () => {
@@ -274,20 +274,31 @@ function drawTable() {
     return li;
   }));
 }
+/** Files he opens on his own computer */
+const OFFICE = /\.(docx?|odt|rtf|xlsx?|xlsm|ods|pptx?|odp)$/i;
 async function take(files: File[]) {
   if (files.length) sounds.play('drop');
-  const names: string[] = [];
+  const names: string[] = [], there: string[] = [];
   let refused: string | null = null;
   for (const f of files.slice(0, 10)) {
     const item = await readItem(f).catch(() => 'unsupported' as const);
+    // A file he cannot read here, he opens on his own computer and looks for himself. It starts by itself for that.
+    if (typeof item === 'string' && OFFICE.test(f.name) && !desk.ready) {
+      note('He is starting his computer to open it.');
+      startDesk();
+      await desk.open();
+      note('');
+    }
     const shared = desk.ready && (await desk.give(f));
-    if (typeof item === 'string' && shared) names.push(`${f.name} (only in our shared folder: you can open it on your computer)`);
+    if (typeof item === 'string' && shared) { names.push(f.name); there.push(f.name); }
     else if (typeof item === 'string') refused = item === 'too_big' ? LINES[lang].big : LINES[lang].cant;
     else { table.push(item); names.push(item.name); }
   }
   drawTable();
   void desk.refresh();
-  if (names.length) void turn(`(I just put this on the table: ${names.join(', ')}. Tell me in a sentence or two what you notice that matters most.)`, `You showed him ${names.join(', ')}`);
+  const shown = `You showed him ${names.join(', ')}`;
+  if (there.length) void turn(`(I just gave you ${names.join(', ')}. You can't see ${there.join(', ')} from here: ${there.length > 1 ? 'they are' : 'it is'} in our shared folder, on your computer. ${desk.job ? 'You are busy with a job, so tell me you will look at it after that.' : 'Start a job now to open it there, look through it, and tell me what matters most. Do not change it.'})`, shown);
+  else if (names.length) void turn(`(I just put this on the table: ${names.join(', ')}. Tell me in a sentence or two what you notice that matters most.)`, shown);
   else if (refused) void quip(refused, 'worried');
 }
 const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files');
@@ -296,8 +307,8 @@ addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
   if (ui.drop.hidden) { beforeDrop = face.mood; ui.drop.hidden = false; if (!current) face.set('surprised'); }
-  const r = ui.home.getBoundingClientRect();
-  face.lookAt((e.clientX - r.left - r.width / 2) / (r.width / 2), (e.clientY - r.top - r.height / 2) / (r.height / 2));
+  const r = ui.face.getBoundingClientRect();
+  face.lookAt((e.clientX - r.left - r.width / 2) / (r.width / 2 || 1), (e.clientY - r.top - r.height / 2) / (r.height / 2 || 1));
   face.touch(...onGlass(e));
 });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) { ui.drop.hidden = true; if (!current) face.set(beforeDrop); } });
@@ -692,11 +703,14 @@ desk.onEvent = (e) => {
 $('computer').addEventListener('click', () => {
   if (document.body.classList.contains('computer')) { deskView(false); sounds.play('off'); void desk.close(); return; }
   if (window.buddyApp && page.contains('simple')) simple(false);
-  deskView(true);
-  $('control').hidden = true;
-  $('doing').textContent = 'Starting his computer';
+  startDesk();
   void desk.open();
 });
+function startDesk() {
+  deskView(true);
+  $('control').hidden = !desk.ready;
+  $('doing').textContent = 'Starting his computer';
+}
 $('control').addEventListener('click', () => void desk.control(!desk.yours));
 $('stopJob').addEventListener('click', () => void desk.stopJob());
 $('refresh').addEventListener('click', () => void desk.refresh());

@@ -1,9 +1,12 @@
 """Runs inside Buddy's computer. Takes pictures of the screen, moves the mouse, types, and holds the shared folder.
 Every request needs the token that was made when this computer started."""
-import hmac, json, os, re, subprocess, time
+import csv, hmac, io, json, os, re, shutil, subprocess, tempfile, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+
+import openpyxl
+import openpyxl.styles
 
 TOKEN = os.environ.pop("BUDDY_TOKEN")
 SHARED = Path.home() / "Shared"
@@ -13,7 +16,9 @@ APPS = {
     "browser": [os.environ.get("BUDDY_BROWSER", "firefox-esr")],
     "files": ["pcmanfm", str(SHARED)],
     "editor": ["mousepad"],
-    "sheet": ["gnumeric"],
+    "sheet": ["soffice", "--norestore", "--nologo", "--calc"],
+    "document": ["soffice", "--norestore", "--nologo", "--writer"],
+    "slides": ["soffice", "--norestore", "--nologo", "--impress"],
     "terminal": ["xterm", "-fa", "DejaVu Sans Mono", "-fs", "11", "-geometry", "120x36"],
 }
 KEYS = re.compile(r"^[A-Za-z0-9_]+(\+[A-Za-z0-9_]+){0,3}$")
@@ -33,6 +38,108 @@ def shared(name):
     if not clean or clean.startswith("."):
         raise ValueError("bad name")
     return SHARED / clean
+
+
+def existing(name):
+    file = shared(name)
+    if file.is_symlink() or not file.is_file():
+        raise ValueError("no such file in the Shared folder")
+    return file
+
+
+def office(file, kind, folder, *more):
+    """LibreOffice without a window. It has its own profile, so it also works while he has a document open."""
+    done = subprocess.run(["soffice", "-env:UserInstallation=file:///tmp/office", "--headless", *more, "--convert-to", kind, "--outdir", str(folder), str(file)], capture_output=True, timeout=100)
+    made = Path(folder) / f"{file.stem}.{kind.split(':')[0]}"
+    if not made.is_file():
+        raise ValueError("this file could not be converted: " + done.stderr.decode("utf-8", "replace")[-200:])
+    return made
+
+
+MADE = set()
+
+
+def make(file, kind):
+    """Turns a page into a PDF or Word file, a table into an Excel file, and an office file into a PDF."""
+    source, target = file.suffix.lower(), file.with_suffix("." + kind)
+    if target.exists() and target.name not in MADE:
+        raise ValueError(f"{target.name} is already there: rename your source, so nothing gets replaced")
+    with tempfile.TemporaryDirectory() as folder:
+        if kind == "pdf" and source in (".html", ".htm"):
+            out = Path(folder) / target.name
+            done = subprocess.run(["weasyprint", "--quiet", str(file), str(out)], capture_output=True, timeout=90)
+            if done.returncode:
+                raise ValueError("the PDF could not be made: " + done.stderr.decode("utf-8", "replace")[-200:])
+        elif kind == "pdf" and source in OFFICE:
+            out = office(file, "pdf", folder)
+        elif kind == "docx" and source in (".html", ".htm"):
+            # Through its own format first: straight from HTML, Word files lose their page setup.
+            out = office(office(file, "odt:writer8", folder, "--infilter=HTML (StarWriter)"), "docx", folder)
+        elif kind == "xlsx" and source == ".csv":
+            out = office(table(file, Path(folder) / "in" / target.name), "xlsx", folder)
+        else:
+            raise ValueError("possible: html to pdf or docx, csv to xlsx, and any office file to pdf")
+        shutil.copyfile(out, target)
+    MADE.add(target.name)
+
+
+def table(file, out):
+    """An Excel file with real numbers and working formulas"""
+    text = file.read_text("utf-8-sig")
+    first = text.split("\n", 1)[0]
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = re.sub(r"[\\\[\]:*?/]", " ", file.stem)[:31] or "Sheet1"
+    for row in csv.reader(io.StringIO(text), delimiter=";" if first.count(";") > first.count(",") else ","):
+        sheet.append([number(v) for v in row])
+    for cell in sheet[1]:
+        cell.font = openpyxl.styles.Font(bold=True)
+    sheet.freeze_panes = "A2"
+    for column in sheet.columns:
+        sheet.column_dimensions[column[0].column_letter].width = min(50, max(9, 2 + max(len(str(c.value or "")) if not str(c.value).startswith("=") else 0 for c in column)))
+    out.parent.mkdir()
+    book.save(out)
+    return out
+
+
+def number(v):
+    # 007 or a phone number must stay as they are.
+    return float(v) if re.fullmatch(r"-?(0|[1-9]\d{0,14})\.\d+", v) else int(v) if re.fullmatch(r"-?(0|[1-9]\d{0,14})", v) else v
+
+
+OFFICE = {".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xls", ".xlsm", ".ods", ".pptx", ".ppt", ".odp"}
+
+
+def read(file):
+    kind = file.suffix.lower()
+    with tempfile.TemporaryDirectory() as folder:
+        if kind in (".xlsx", ".xls", ".xlsm", ".ods"):
+            text = cells(file) if kind in (".xlsx", ".xlsm") else None
+            # Some programs save formulas without their results: then they are calculated here.
+            if text is None or "None (=" in text:
+                text = cells(office(file, "xlsx", folder))
+            return text[:12000]
+        if kind in OFFICE or kind == ".pdf":
+            pdf = file if kind == ".pdf" else office(file, "pdf", folder)
+            text = subprocess.run(["pdftotext", "-layout", "-l", "30", str(pdf), "-"], check=True, capture_output=True, timeout=30).stdout
+            return text.decode("utf-8", "replace")[:12000] if text.strip() else "(no text in it: open it to see it)"
+    data = file.read_bytes()[:20_000]
+    if b"\0" in data:
+        raise ValueError("not a text file: open it in a program instead")
+    return data.decode("utf-8", "replace")[:6000]
+
+
+def cells(file):
+    """Every sheet as text. Formulas are shown next to their result."""
+    formulas, values = openpyxl.load_workbook(file), openpyxl.load_workbook(file, data_only=True)
+    out = []
+    for sheet in formulas.worksheets:
+        out.append(f"[sheet {sheet.title}: {sheet.max_row} rows, {sheet.max_column} columns]")
+        for row in sheet.iter_rows(max_row=min(sheet.max_row, 200), max_col=min(sheet.max_column, 30)):
+            line = [f"{values[sheet.title][c.coordinate].value} ({c.value})" if isinstance(c.value, str) and c.value.startswith("=") else "" if c.value is None else str(c.value) for c in row]
+            if any(line):
+                out.append(f"{row[0].row}: " + " | ".join(line))
+    return "\n".join(out)
 
 
 def act(a):
@@ -60,9 +167,7 @@ def act(a):
     elif kind == "open":
         command = list(APPS[a["app"]])
         if a.get("file"):
-            file = shared(a["file"])
-            if file.is_symlink() or not file.is_file():
-                raise ValueError("no such file in the Shared folder")
+            file = existing(a["file"])
             command.append(file.as_uri() if a["app"] == "browser" else str(file))
         elif a["app"] == "browser" and a.get("url"):
             url = urlparse(str(a["url"]))
@@ -75,24 +180,10 @@ def act(a):
         file = shared(a["file"])
         # The mark at the start makes every program read accents and signs correctly in a web page.
         file.write_text(str(a["text"])[:200_000], encoding="utf-8-sig" if file.suffix.lower() in (".html", ".htm") else "utf-8")
-    elif kind == "pdf":
-        file = shared(a["file"])
-        if file.suffix.lower() not in (".html", ".htm") or file.is_symlink() or not file.is_file():
-            raise ValueError("give an HTML file from the Shared folder")
-        made = subprocess.run(["weasyprint", "--quiet", str(file), str(file.with_suffix(".pdf"))], capture_output=True, timeout=90)
-        if made.returncode:
-            raise ValueError("the PDF could not be made: " + made.stderr.decode("utf-8", "replace")[-200:])
+    elif kind == "make":
+        make(existing(a["file"]), str(a["as"]).lower())
     elif kind == "read":
-        file = shared(a["file"])
-        if file.is_symlink() or not file.is_file():
-            raise ValueError("no such file")
-        if file.suffix.lower() == ".pdf":
-            text = subprocess.run(["pdftotext", "-layout", "-l", "30", str(file), "-"], check=True, capture_output=True, timeout=30).stdout
-            return text.decode("utf-8", "replace")[:12000] or "(no text in this PDF: open it in the browser to see it)"
-        data = file.read_bytes()[:20_000]
-        if b"\0" in data:
-            raise ValueError("not a text file: open it in a program instead")
-        return data.decode("utf-8", "replace")[:6000]
+        return read(existing(a["file"]))
     else:
         raise ValueError("unknown action")
     return None

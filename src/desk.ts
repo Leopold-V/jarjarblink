@@ -25,9 +25,13 @@ export class Desk {
 
   constructor(target: HTMLElement) { this.target = target; }
 
-  async open() {
-    if (this.on) return;
-    this.on = true;
+  private opening: Promise<void> = Promise.resolve();
+  /** Starts his computer. Ends when it is ready, or has failed. */
+  open(): Promise<void> {
+    if (!this.on) { this.on = true; this.opening = this.begin(); }
+    return this.opening;
+  }
+  private async begin() {
     await call('/api/computer/start', {});
     while (this.on) {
       const s = (await call('/api/computer').then((r) => r.json()).catch(() => ({ state: 'failed', detail: 'His computer does not answer.' }))) as ComputerState;

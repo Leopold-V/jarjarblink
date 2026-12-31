@@ -5,13 +5,15 @@ ARG BROWSER=firefox-esr
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       tigervnc-standalone-server tigervnc-tools openbox tint2 xterm xdotool maim x11-xserver-utils xsel dbus-x11 \
-      pcmanfm mousepad gnumeric python3 ca-certificates fonts-dejavu-core fonts-liberation adwaita-icon-theme procps ${BROWSER} \
+      pcmanfm mousepad python3 ca-certificates fonts-dejavu-core fonts-liberation adwaita-icon-theme procps ${BROWSER} \
   && rm -rf /var/lib/apt/lists/* \
   && useradd --create-home --uid 1000 buddy
-# Reads and makes PDF files. Kept apart, so adding it does not install everything again.
-RUN apt-get update && apt-get install -y --no-install-recommends weasyprint poppler-utils && rm -rf /var/lib/apt/lists/*
+# Office files and PDF. Kept apart, so a change here does not install everything again.
+RUN apt-get update && apt-get install -y --no-install-recommends weasyprint poppler-utils \
+      libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 python3-openpyxl fonts-crosextra-carlito fonts-crosextra-caladea \
+  && rm -rf /var/lib/apt/lists/*
 COPY policies.json /etc/firefox/policies/policies.json
-COPY control.py start.sh openbox.xml /opt/buddy/
+COPY control.py start.sh openbox.xml office.xcu /opt/buddy/
 RUN chmod 755 /opt/buddy/start.sh && mkdir -p /home/buddy/Shared && chown buddy:buddy /home/buddy/Shared
 USER buddy
 WORKDIR /home/buddy

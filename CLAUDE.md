@@ -15,6 +15,7 @@ AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11
 - `src/chime.ts` makes all his sounds with one instrument (no audio files). `wake` is timed with `SPARK`, `LINE` and `WAKE` in `src/face.ts`. Sounds answer something you did or tell news about a job: none for what he does by himself, such as a look or a gesture.
 - `src/face.ts` decides how he moves, `src/thread.ts` holds the figures of his thread, `src/glass.ts` draws on the graphics card.
 - Settings: `src/settings.ts` holds the sliders and what they mean in numbers, `server/tune.ts` what he is told. The middle (2) must stay exactly his normal self: a test checks it. No setting may remove the rule that he asks before sending, buying, signing up or deleting.
+- Word, Excel and PowerPoint files are not read in the page: he opens them on his own computer (`OFFICE` in `src/main.ts`), which starts by itself for that. `make` in `computer/control.py` never replaces a file he did not make.
 - News from a job (`tell` in `src/main.ts`) stays on its card until the user has seen it, because he may be muted or hidden.
 - `desktop/files.ts` brings files from his computer to the user's. Treat them as downloads: only plain documents open by themselves, nothing is ever replaced.
 - He has no frame, screen or body: only his eyes and one single thread of light, floating. Only he looks like glass. Keep the interface around him flat and quiet.
