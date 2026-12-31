@@ -33,3 +33,10 @@ test('draws only what it knows, and never reads a drawing aloud', () => {
   expect(parseReply('[happy] Well done. [draw:star]').body).toBe('Well done.');
   expect(parseReply('[happy] [draw:he').waiting).toBe(true);
 });
+test('hands over a job without reading it aloud', () => {
+  const p = parseReply('[focused] On it. [job: Open budget.csv, check the totals [all of them], save fixed.csv]');
+  expect(p).toMatchObject({ body: 'On it.', stop: false });
+  expect(p.job).toContain('save fixed.csv');
+  for (const s of ['[calm] On it. [jo', '[calm] On it. [job: Open the']) expect(parseReply(s)).toMatchObject({ body: 'On it.', job: null });
+  expect(parseReply('[calm] Stopping. [stop]')).toMatchObject({ body: 'Stopping.', stop: true });
+});

@@ -16,6 +16,7 @@ h2 { font-size: 16px; }
 .hint { font-size: 14px; }
 
 header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; }
+#lang { width: 190px; text-overflow: ellipsis; }
 #provider { margin-right: auto; font-size: 14px; }
 main { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 320px; gap: 16px; padding: 0 16px; }
 #home { display: grid; }
@@ -55,7 +56,7 @@ form { flex: 1 1 340px; display: flex; gap: 8px; }
 .simple main { height: 100%; display: block; padding: 0; }
 .simple #home { height: 100%; }
 .simple #stage { padding: 4vh 4vw 92px; }
-.simple aside, .simple header > :not(#simple, #float) { display: none; }
+.simple aside, .simple header > :not(#simple, #float, #computer) { display: none; }
 .simple header { position: fixed; z-index: 2; top: 0; right: 0; }
 .simple footer { position: fixed; z-index: 2; inset: auto 0 0; flex-direction: column; align-items: center; }
 .simple form { display: none; width: min(620px, 100%); flex: none; }
@@ -80,3 +81,30 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
   #table { max-height: 130px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* His computer: the screen takes the room, and he sits below it */
+#desk { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+#desk .row { gap: 8px; }
+#doing { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#monitor { background: #08090c; border-radius: 10px; overflow: hidden; outline: 2px solid transparent; outline-offset: -2px; }
+.yours #monitor { outline-color: var(--light); }
+#shared { flex: none; max-height: 220px; border-bottom: 1px solid var(--line); }
+#sharedItems li { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+#sharedItems span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.computer main { grid-template: minmax(0, 1fr) 190px / minmax(0, 1fr) 320px; }
+.computer #desk { grid-area: 1 / 1; }
+.computer #home { grid-area: 2 / 1; min-height: 0; }
+.computer aside { grid-area: 1 / 2 / 3 / 3; }
+.computer #stage { grid-template: minmax(0, 1fr) / 260px minmax(0, 1fr); align-items: center; }
+.computer #face { height: 100%; }
+.computer #say { font-size: 19px; text-align: left; min-height: 0; max-height: 100%; }
+.simple.computer #desk { position: fixed; inset: 60px 24px 92px; }
+.simple.computer #desk[hidden] { display: none; }
+.simple.computer #home { position: fixed; z-index: 1; right: 36px; bottom: 104px; width: 250px; height: 210px; padding: 6px; pointer-events: none; background: var(--ground); border-radius: 14px; }
+.simple.computer #stage { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); padding: 0; }
+.simple.computer #say { text-align: center; font-size: 15px; }
+@media (max-width: 820px) {
+  .computer main { grid-template: minmax(0, 1fr) 120px minmax(0, .6fr) / minmax(0, 1fr); }
+  .computer aside { grid-area: 3 / 1; }
+  .computer #stage { grid-template-columns: 150px minmax(0, 1fr); }
+}

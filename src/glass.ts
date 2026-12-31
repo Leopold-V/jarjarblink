@@ -59,8 +59,8 @@ void main(){
   vec3 col = mix(hue * glow, inside, shape * (1. - misty * .55)) * power;
   col *= mix(1., .45 + noise(p * 7. + T * .1) * .9, misty);
   col += hue * (max(crest, 0.) * .1 + near * .32);
-  vec2 border = min(gl_FragCoord.xy, R - gl_FragCoord.xy) * px;
-  col *= smoothstep(0., .12, border.x) * smoothstep(0., .1, border.y);
+  // Fade in an oval, so no edge ever shows, even in a small window
+  col *= smoothstep(1., .62, length((gl_FragCoord.xy / R - .5) * 2.));
   gl_FragColor = vec4(col, max(col.r, max(col.g, col.b)));
 }`;
 
@@ -77,12 +77,11 @@ void main(){
 // Its glow is a row of soft round lights, which stay smooth in the tightest curves
 const GLOW_VERTEX = `attribute vec2 at, corner; attribute vec4 light; uniform vec2 scale; varying vec2 vCorner; varying vec4 vLight;
 void main(){ vCorner = corner; vLight = light; gl_Position = vec4(at * scale, 0., 1.); }`;
-const GLOW_FRAGMENT = `precision highp float; varying vec2 vCorner; varying vec4 vLight; uniform vec2 R; uniform float px;
+const GLOW_FRAGMENT = `precision highp float; varying vec2 vCorner; varying vec4 vLight; uniform vec2 R;
 void main(){
   float r = dot(vCorner, vCorner); if (r > 1.) discard;
   vec3 c = vLight.rgb * vLight.a * (exp(-r * 18.) * .3 + exp(-r * 3.5) * .075) * (1. - r);
-  vec2 border = min(gl_FragCoord.xy, R - gl_FragCoord.xy) * px;
-  c *= smoothstep(0., .1, border.x) * smoothstep(0., .08, border.y);
+  c *= smoothstep(1.12, .8, length((gl_FragCoord.xy / R - .5) * 2.));
   gl_FragColor = vec4(c, max(c.r, max(c.g, c.b)));
 }`;
 type Part = { program: WebGLProgram; buffer: WebGLBuffer; at: Record<string, WebGLUniformLocation | null>; in: number[] };
@@ -126,7 +125,7 @@ export class Glass {
       return { program: made, buffer: gl.createBuffer()!, at: find(made, uniforms), in: inputs.map((n) => gl.getAttribLocation(made, n)) };
     };
     this.line = part(LINE_VERTEX, LINE_FRAGMENT, ['scale'], ['at', 'side', 'bright', 'color']);
-    this.glow = part(GLOW_VERTEX, GLOW_FRAGMENT, ['scale', 'R', 'px'], ['at', 'corner', 'light']);
+    this.glow = part(GLOW_VERTEX, GLOW_FRAGMENT, ['scale', 'R'], ['at', 'corner', 'light']);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
   }
@@ -181,7 +180,6 @@ export class Glass {
     gl.useProgram(g.program);
     gl.uniform2f(g.at.scale!, 2 * size / w, 2 * size / h);
     gl.uniform2f(g.at.R!, w, h);
-    gl.uniform1f(g.at.px!, 1 / size);
     this.paint(g, this.lights(s.thread), [2, 2, 4], gl.TRIANGLES);
     gl.useProgram(l.program);
     gl.uniform2f(l.at.scale!, 2 * size / w, 2 * size / h);
