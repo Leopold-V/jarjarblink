@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>His thread</title>
+<style>html, body { margin: 0; overflow: hidden; background: transparent; } canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; }</style>
+<canvas></canvas>
+<script>
+// His thread, reaching out over the screen: it runs to one place and closes around it. Mouse and keyboard go through it.
+const canvas = document.querySelector('canvas'), g = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let points = [], from = 0, to = 0, token = 0;
+function route(a, box) {
+  const pad = Math.max(2.5, Math.min(12, box.height * .2 - 1.5)), rx = box.width / 2 + pad + 2, ry = box.height / 2 + pad, cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  // Between an ellipse and a rectangle: it hugs a cell without cutting its corners
+  const at = (t, grow) => { const c = Math.cos(t), s = Math.sin(t), p = box.height < 40 ? .3 : .45; return [cx + Math.sign(c) * Math.abs(c) ** p * (rx + grow), cy + Math.sign(s) * Math.abs(s) ** p * (ry + grow)]; };
+  const start = Math.atan2((a.y - cy) / ry, (a.x - cx) / rx), first = at(start, 0), next = at(start + .12, 0), out = [];
+  const far = Math.hypot(first[0] - a.x, first[1] - a.y), tx = next[0] - first[0], ty = next[1] - first[1], l = Math.hypot(tx, ty) || 1;
+  // It arrives already turning, so there is no corner.
+  const c1 = [a.x + (first[0] - a.x) * .45 - ty / l * far * .12, a.y + (first[1] - a.y) * .45 + tx / l * far * .12], c2 = [first[0] - tx / l * Math.min(60, far * .4), first[1] - ty / l * Math.min(60, far * .4)];
+  for (let i = 0; i < 60; i++) { const t = i / 60, u = 1 - t; out.push([0, 1].map((k) => u ** 3 * [a.x, a.y][k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t ** 3 * first[k])); }
+  for (let i = 0; i <= 200; i++) { const t = i / 200; out.push(at(start + t * Math.PI * 2 * 1.12, t * 1.2)); }
+  let length = 0;
+  return out.map((p, i) => { if (i) length += Math.hypot(p[0] - out[i - 1][0], p[1] - out[i - 1][1]); return [p[0], p[1], length]; });
+}
+function draw() {
+  const scale = devicePixelRatio || 1, w = Math.round(innerWidth * scale), h = Math.round(innerHeight * scale);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.clearRect(0, 0, innerWidth, innerHeight);
+  const all = points.at(-1)?.[2] ?? 0, a = from * all, b = to * all, seen = points.filter((p) => p[2] >= a && p[2] <= b);
+  if (seen.length < 2) return;
+  g.lineCap = g.lineJoin = 'round';
+  const line = (width, style) => { g.lineWidth = width; g.strokeStyle = style; g.beginPath(); seen.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); };
+  // A soft shadow first, so that light stays visible on a white page.
+  line(8, 'rgba(10,12,24,.10)'); line(5.4, 'rgba(10,12,24,.5)');
+  g.lineWidth = 3.4;
+  for (let i = 1; i < seen.length; i++) {
+    const hue = seen[i][2] / 520, c = [0, .33, .67].map((k) => Math.round(255 * (.62 + .38 * Math.cos(Math.PI * 2 * (hue + k)))));
+    g.strokeStyle = `rgb(${c})`;
+    g.beginPath(); g.moveTo(seen[i - 1][0], seen[i - 1][1]); g.lineTo(seen[i][0], seen[i][1]); g.stroke();
+  }
+  line(1.1, 'rgba(255,255,255,.9)');
+}
+function run(ms, step, end) {
+  const mine = ++token, t0 = performance.now();
+  const tick = () => { if (mine !== token) return; const k = still ? 1 : Math.min(1, (performance.now() - t0) / ms); step(1 - (1 - k) ** 3); draw(); if (k < 1) requestAnimationFrame(tick); else end?.(); };
+  tick();
+}
+window.show = (a, box) => { points = route(a, box); from = 0; run(850, (k) => { to = k; }); };
+window.hide = () => { const had = to; run(320, (k) => { to = had * (1 - k); }, () => { points = []; draw(); }); };
+</script>

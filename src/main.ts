@@ -7,10 +7,11 @@ import { Desk } from './desk.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
+import { Guide } from './show.ts';
 import { Reminders, when, type Reminder } from './reminders.ts';
 import { Notes } from './memory.ts';
 import { Grab, HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
-import { parseReply, takeSentences, type Drawing, type Mood } from './reply.ts';
+import { parseReply, takeSentences, type Drawing, type Show, type Mood } from './reply.ts';
 import { FEEL, settingsPanel, tuneOf, type Settings } from './settings.ts';
 import { sketch, Watcher } from './watch.ts';
 import { Ears, Mouth, type Lang } from './voice.ts';
@@ -85,6 +86,20 @@ function remember(role: Turn['role'], text: string) {
 
 /** What he said lately, to recognise his own voice when the microphone picks it up. */
 let lastSaid = '', echoes = 0, duckTimer = 0;
+/** Only in the desktop app, where he can go anywhere on your screen */
+const guide = window.buddyApp ? new Guide(window.buddyApp, screen) : null;
+if (guide) {
+  guide.busy = () => !!current;
+  guide.onChange = (out) => { face.lent = out; page.toggle('pointing', out); if (out) face.set('focused'); };
+  guide.onLost = (what) => log('event', `He could not find the exact place: ${what}`);
+  window.buddyApp!.onThere((x, y) => { guide.there(); face.lookAt(x, y, 6000); sounds.play('lock'); });
+}
+/** He can only fly in the small view, and the big one would cover what he wants to see. */
+async function stepAside() {
+  if (!window.buddyApp || page.contains('simple')) return;
+  simple(true);
+  await new Promise((r) => setTimeout(r, 700));
+}
 let endedAt = -Infinity, answeredAt = -Infinity;
 /** He has stopped talking. */
 function silent() { if (spoken.length) endedAt = performance.now(); spoken = []; goOn(); }
@@ -93,6 +108,7 @@ function goOn() { clearTimeout(duckTimer); mouth.duck(false); mouth.hold(false);
 
 /** Stops him mid-sentence. He remembers only what he had time to say. */
 function interrupt() {
+  guide?.end();
   if (!current) return;
   current.abort();
   current = null;
@@ -103,7 +119,7 @@ function interrupt() {
   rest();
 }
 
-async function say(text: string, mood: Mood | null) {
+async function say(text: string, mood: Mood | null, begins: () => void = () => {}) {
   await mouth.say(text, lang, () => {
     ears.pause();
     if (mood) face.set(mood);
@@ -112,6 +128,7 @@ async function say(text: string, mood: Mood | null) {
     lastSaid = `${lastSaid} ${text}`.slice(-300);
     ui.say.textContent = text;
     spoken.push(text);
+    begins();
   });
 }
 
@@ -167,21 +184,32 @@ async function turn(text: string, shown = text, { look = false, light = false } 
     // You may have changed the file yourself.
     if (notes.on) await notes.refresh();
     if (mine !== current) return;
+    const canShow = screen.on && !!(await window.buddyApp?.canShow().catch(() => false));
+    if (mine !== current) return;
     const known = notes.list, promised = [...reminders.list];
     // He may ask to look once at the camera and once at the screen before answering.
     for (let looks = 0; looks < 4; looks++) {
-      let drawn = false, next = 0, talks: Promise<void>[] = [], bubble: HTMLElement | null = null;
+      const places: { show: Show; where: ReturnType<Guide['find']> }[] = [];
+      let shown = 0, drawn = false, next = 0, talks: Promise<void>[] = [], bubble: HTMLElement | null = null;
       const hear = (raw: string, final: boolean) => {
         if (mine !== current) return;
         const p = parseReply(raw);
         if (p.waiting || p.look) return;
         if (p.draw && !drawn) { drawn = true; face.sign(p.draw, 1900); }
+        // He looks for each place at once, so he is there when he speaks about it.
+        if (guide && canShow) for (const x of p.shows.slice(places.length, 4)) places.push({ show: x, where: guide.find(x) });
         const got = takeSentences(p.body, next, final);
+        let from = next;
         next = got.next;
         bubble ??= log('him', '');
         bubble.textContent = p.body;
         bubble.scrollIntoView({ block: 'end' });
-        for (const s of got.sentences) talks.push(say(s, p.mood));
+        for (const [i, s] of got.sentences.entries()) {
+          from = Math.max(from, p.body.indexOf(s, from)) + s.length;
+          const mark = final && i === got.sentences.length - 1 ? Infinity : from, mineToo = places.slice(shown).filter((x) => x.show.at < mark);
+          shown += mineToo.length;
+          talks.push(say(s, p.mood, () => { for (const x of mineToo) void guide!.show(x.show.what, x.where, stepAside); }));
+        }
       };
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
       const raw = await think({
@@ -189,11 +217,13 @@ async function turn(text: string, shown = text, { look = false, light = false } 
         computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line } : null,
         reminders: promised.map((x) => ({ when: when(x.at, 'en'), text: x.text })),
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
-        images: [...pictures, ...extra],
+        images: [...pictures, ...extra], canShow,
       }, mine.signal, (soFar) => hear(soFar, false));
       if (mine !== current) return;
       const p = parseReply(raw);
       if (p.look) {
+        if (p.look === 'screen' && canShow) await stepAside();
+        if (mine !== current) return;
         const shot = p.look === 'camera' ? camera.snapshot() : p.look === 'screen' ? screen.snapshot() : await desk.picture();
         if (mine !== current) return;
         if (p.look !== 'computer') senses[p.look] = false;
@@ -635,7 +665,7 @@ ui.screen.addEventListener('click', async () => {
   const off = () => press(ui.screen, false, 'Share screen');
   if (screen.on) { screen.stop(); off(); sounds.play('off'); if (!camera.on) setLive(false); return; }
   if (window.buddyApp && !(await pickScreen(window.buddyApp))) return;
-  try { await screen.start(() => { off(); if (!camera.on) setLive(false); }); watchers.screen.now(); press(ui.screen, true, 'Sharing screen'); sounds.play('on'); note('Ask him about what is on your screen. He gets a picture only when he looks.'); } catch { off(); }
+  try { await screen.start(() => { off(); if (!camera.on) setLive(false); }); watchers.screen.now(); press(ui.screen, true, 'Sharing screen'); sounds.play('on'); note(await window.buddyApp?.canShow() ? 'Ask him to show you something: "where do I click?" He gets a picture only when he looks.' : 'Ask him about what is on your screen. He gets a picture only when he looks.'); } catch { off(); }
 });
 
 /* ---------- live vision: the AI itself looks when something changes ---------- */
@@ -1000,7 +1030,7 @@ if (window.buddyApp) {
     host.move(dx, dy);
     feel(speed.x, speed.y);
   }
-  function lift(byHand = false) { flying = false; host.still(); speed.x = speed.y = 0; speed.at = performance.now(); lastWay = 0; face.held = true; if (!byHand) sounds.play('lift'); if (!current) show('surprised', 700); }
+  function lift(byHand = false) { guide?.end(); flying = false; host.still(); speed.x = speed.y = 0; speed.at = performance.now(); lastWay = 0; face.held = true; if (!byHand) sounds.play('lift'); if (!current) show('surprised', 700); }
   function letGo() {
     const late = performance.now() - speed.at > 90;
     toss(late ? 0 : speed.x, late ? 0 : speed.y, FEEL.byMouse[settings.throwing]!);
@@ -1018,7 +1048,7 @@ if (window.buddyApp) {
   }
   function land() { flying = false; face.ripple(0, .4); sounds.play('land'); host.moved(); }
   host.onMotion((m) => {
-    feel(m.vx, m.vy);
+    if (guide?.showing || !(flying || face.held)) face.carry(m.vx, m.vy); else feel(m.vx, m.vy);
     if (m.landed) return land();
     if ((m.hitX || m.hitY) && performance.now() - bumped > 120) {
       bumped = performance.now();

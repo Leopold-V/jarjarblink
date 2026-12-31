@@ -77,6 +77,9 @@ export class Face {
   private py = new Spring(0, 150, 8.5);
   private grip = new Spring(0, 160, 15);
   held = false;
+  /** His thread is out, showing something on your screen */
+  lent = false;
+  private out = 0;
   /** Your hand in the air: he sees a fist, holds on to it, or is losing it */
   private lock: 'none' | 'aim' | 'held' | 'lost' = 'none';
   private flash = 0;
@@ -243,6 +246,7 @@ export class Face {
     // What the thread is showing now
     const lock = this.lock === 'none' ? null : this.lock === 'aim' ? 'aim' : 'lock';
     this.flash *= Math.exp(-dt / 230);
+    this.out += ((this.lent ? 1 : 0) - this.out) * (1 - Math.exp(-dt / 150));
     this.warn += ((this.lock === 'lost' ? 1 : 0) - this.warn) * (1 - Math.exp(-dt / 60));
     // Losing your hand, his ring flickers and fades, so you know before he lets go.
     const firm = this.lock === 'lost' ? .42 + .3 * Math.sin(t / 38) : lock === 'lock' ? 1.25 : 1;
@@ -276,7 +280,7 @@ export class Face {
       const o = i * STRIDE;
       this.data[o] = x; this.data[o + 1] = y;
       this.data[o + 2] = (.0088 + beat * .002 + loud * .003 + this.flash * .0045) * (.45 + .55 * end) * depth;
-      this.data[o + 3] = end * (.62 + at[2] * .34) * (1 - this.mist * .72) * 1.15 * firm * (1 + this.flash * .8);
+      this.data[o + 3] = end * (.62 + at[2] * .34) * (1 - this.mist * .72) * 1.15 * firm * (1 - this.out) * (1 + this.flash * .8);
       [0, .33, .67].forEach((c, j) => (this.data[o + 4 + j] = (mood[j]! + (this.top[j]! - mood[j]!) * .5) * (1 - this.own) + rainbow(c) * this.own));
       // Orange means: I am losing your hand.
       if (this.warn > .01) [1, .62, .25].forEach((v, j) => { this.data[o + 4 + j]! += (v - this.data[o + 4 + j]!) * this.warn; });

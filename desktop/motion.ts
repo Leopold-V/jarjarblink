@@ -7,7 +7,7 @@ export type Moment = { x: number; y: number; vx: number; vy: number; hitX: boole
  * for a moment each time it looks for your hand, and he would move in jerks. Speeds are in pixels per millisecond.
  */
 export class Motion {
-  mode: 'still' | 'carried' | 'flying' = 'still';
+  mode: 'still' | 'carried' | 'flying' | 'going' = 'still';
   x = 0; y = 0; vx = 0; vy = 0;
   private tx = 0;
   private ty = 0;
@@ -16,6 +16,8 @@ export class Motion {
   /** Your hand moved: he goes there smoothly, whenever the news arrives. */
   pull(dx: number, dy: number) { if (this.mode === 'carried') { this.tx += dx; this.ty += dy; } }
   toss(x: number, y: number, vx: number, vy: number) { this.mode = 'flying'; this.x = x; this.y = y; this.vx = vx; this.vy = vy; }
+  /** Goes somewhere by himself, unhurried, and stops there. */
+  go(x: number, y: number, tx: number, ty: number) { this.mode = 'going'; this.x = x; this.y = y; this.tx = tx; this.ty = ty; this.vx = this.vy = 0; }
   stop() { this.mode = 'still'; this.vx = this.vy = 0; }
 
   step(ms: number, l: Limits): Moment {
@@ -27,6 +29,10 @@ export class Motion {
       this.ty = keep(this.ty, l.top, l.bottom);
       [this.x, this.vx] = glide(this.x, this.vx, this.tx, dt);
       [this.y, this.vy] = glide(this.y, this.vy, this.ty, dt);
+    } else if (this.mode === 'going') {
+      [this.x, this.vx] = glide(this.x, this.vx, this.tx, dt, 190);
+      [this.y, this.vy] = glide(this.y, this.vy, this.ty, dt, 190);
+      if (Math.hypot(this.tx - this.x, this.ty - this.y) < 1.5 && Math.hypot(this.vx, this.vy) < .04) { this.x = this.tx; this.y = this.ty; landed = true; this.stop(); }
     } else if (this.mode === 'flying') {
       const slow = Math.exp(-dt / 560);
       this.vx *= slow; this.vy *= slow;

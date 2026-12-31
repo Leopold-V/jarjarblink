@@ -6,6 +6,7 @@ import { buildPrompt, isChatRequest } from './prompt.ts';
 import { WebSocketServer, createWebSocketStream } from 'ws';
 import { Computer } from './computer.ts';
 import { buildGlance, isGlanceRequest, parseGlance } from './glance.ts';
+import { buildFind, isFind, parseFind } from './find.ts';
 import { claude } from './claude.ts';
 import { Job } from './job.ts';
 import { hearingState, Listener } from './listen.ts';
@@ -80,6 +81,23 @@ async function glance(req: IncomingMessage, res: ServerResponse) {
   } catch (e) {
     if (abort.signal.aborted) return;
     console.error('Look failed:', e instanceof Error ? e.message : e);
+    json(res, 502, { code: e instanceof ProviderError ? e.code : 'failed' });
+  }
+}
+
+/** Where exactly something is, in a close-up of the shared screen. */
+async function find(req: IncomingMessage, res: ServerResponse) {
+  const body: unknown = await readBody(req, 6_000_000).catch(() => null);
+  if (!isFind(body)) return json(res, 400, { code: 'bad_request' });
+  const abort = new AbortController();
+  res.on('close', () => abort.abort());
+  try {
+    let text = '';
+    for await (const piece of provider(buildFind(body.what, body.picture), AbortSignal.any([abort.signal, AbortSignal.timeout(24_000)]))) text += piece;
+    json(res, 200, { found: parseFind(text) });
+  } catch (e) {
+    if (abort.signal.aborted) return;
+    console.error('Finding a place:', e instanceof Error ? e.message : e);
     json(res, 502, { code: e instanceof ProviderError ? e.code : 'failed' });
   }
 }
@@ -187,6 +205,7 @@ server.on('request', (req, res) => {
     if (req.headers['x-buddy'] !== '1') return json(res, 403, { code: 'forbidden' });
     if (req.url === '/api/info') return json(res, 200, { name, provider: which, ready: which === 'claude' || !!env.NEBIUS_API_KEY });
     if (req.url === '/api/chat' && req.method === 'POST') return void chat(req, res);
+    if (req.url === '/api/find' && req.method === 'POST') return void find(req, res);
     if (req.url === '/api/glance' && req.method === 'POST') return void glance(req, res);
     if (req.url.startsWith('/api/computer') || req.url.startsWith('/api/job'))
       return void desk(req, res, new URL(req.url, 'http://localhost')).catch((e) => { console.error('Computer:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 502, { code: 'failed' }); });
