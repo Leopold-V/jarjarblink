@@ -11,10 +11,12 @@ export type ChatRequest = {
   tune?: Tune;
   /** What he remembers from earlier days. Left out when remembering is switched off. */
   notes?: string[];
+  /** What he promised to remind the user of */
+  reminders?: { when: string; text: string }[];
   /** What he noticed by himself lately */
   noticed: string[];
   /** His own computer, when it is on */
-  computer: { job: string | null; doing: string | null; files: string[]; /** It is still switching on for this job */ starting?: boolean } | null;
+  computer: { job: string | null; doing: string | null; files: string[]; /** It is still switching on for this job */ starting?: boolean; /** Jobs that wait their turn */ next?: string[] } | null;
 };
 /** What every provider receives: the same prompt, whichever model answers. */
 export type Prompt = {

@@ -5,27 +5,32 @@ export const DRAWINGS = ['heart', 'star', 'bang', 'spiral', 'note', 'cup', 'chec
 export type Drawing = (typeof DRAWINGS)[number];
 
 /** Splits what the model wrote so far into his mood, a request to look, and the words to say. */
-export function parseReply(raw: string): { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; tell: string | null; remember: { section: 'you' | 'likes' | 'projects'; text: string }[]; forget: number[]; stop: boolean; body: string; waiting: boolean } {
+export function parseReply(raw: string): { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; tell: string | null; remember: { section: 'you' | 'likes' | 'projects'; text: string }[]; forget: number[]; next: string | null; remind: { minutes: number | null; at: number | null; text: string }[]; unremind: number[]; stop: boolean; body: string; waiting: boolean } {
   const s = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trimStart();
   const look = s.match(/^(?:\[\w+\]\s*)?\[look:(camera|screen|computer)\]/);
-  if (look) return { mood: null, look: look[1] as Look, draw: null, job: null, tell: null, remember: [], forget: [], stop: false, body: '', waiting: false };
+  if (look) return { mood: null, look: look[1] as Look, draw: null, job: null, tell: null, remember: [], forget: [], next: null, remind: [], unremind: [], stop: false, body: '', waiting: false };
   // The opening tag may arrive in pieces: say nothing until it is complete.
-  if (/^(\[\w+\]\s*)?(\[[^\]]{0,20})?$/.test(s)) return { mood: null, look: null, draw: null, job: null, tell: null, remember: [], forget: [], stop: false, body: '', waiting: true };
+  if (/^(\[\w+\]\s*)?(\[[^\]]{0,20})?$/.test(s)) return { mood: null, look: null, draw: null, job: null, tell: null, remember: [], forget: [], next: null, remind: [], unremind: [], stop: false, body: '', waiting: true };
   const tag = s.match(/^\[(\w+)\]\s*/);
   const mood = tag && (MOODS as readonly string[]).includes(tag[1]!.toLowerCase()) ? (tag[1]!.toLowerCase() as Mood) : null;
   const rest = tag ? s.slice(tag[0].length) : s, drawing = rest.match(/^\[draw:\s*(\w+)\]\s*/i);
   const draw = DRAWINGS.find((d) => d === drawing?.[1]?.toLowerCase()) ?? null;
+  const remind: ReturnType<typeof parseReply>['remind'] = [], unremind: number[] = [];
   const remember: ReturnType<typeof parseReply>['remember'] = [], forget: number[] = [];
   const words = (drawing ? rest.slice(drawing[0].length) : rest).replace(/\s*\[(remember|forget)(?:[ :]+(you|likes|projects))?\s*:\s*([^\[\]]*)\]/gi, (_, what: string, section: string | undefined, text: string) => {
     if (what.toLowerCase() === 'remember') remember.push({ section: (section?.toLowerCase() ?? 'you') as 'you', text: text.trim() });
     else forget.push(...(text.match(/\d+/g) ?? []).map(Number));
     return '';
-  });
+  }).replace(/\s*\[remind\s+(?:in\s+(\d+)(?:\s*min\w*)?|at\s+(\d{4})-(\d\d)-(\d\d)[ T]+(\d{1,2}):(\d\d))\s*:\s*([^\[\]]*)\]/gi, (_, min: string | undefined, y: string, mo: string, d: string, h: string, m: string, text: string) => {
+    remind.push({ minutes: min ? Number(min) : null, at: min ? null : new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(m)).getTime(), text: text.trim() });
+    return '';
+  }).replace(/\s*\[unremind:\s*([^\[\]]*)\]/gi, (_, n: string) => { unremind.push(...(n.match(/\d+/g) ?? []).map(Number)); return ''; });
   const job = words.match(/\[job:\s*([\s\S]+?)\]\s*$/i)?.[1]?.trim() ?? null;
   const tell = words.match(/\[tell:\s*([\s\S]+?)\]\s*$/i)?.[1]?.trim() ?? null;
+  const next = words.match(/\[next:\s*([\s\S]+?)\]\s*$/i)?.[1]?.trim() ?? null;
   // Instructions in brackets are for the app: never read them aloud, not even half written.
-  const body = words.replace(/\s*\[(job|tell):[\s\S]*$/i, '').replace(/\s*\[(draw:[^\]]*|stop)\]/gi, '').replace(/\s*\[[^\]]*$/, '');
-  return { mood, look: null, draw, job, tell, remember: remember.filter((r) => r.text), forget, stop: /\[stop\]/i.test(words), body, waiting: false };
+  const body = words.replace(/\s*\[(job|tell|next):[\s\S]*$/i, '').replace(/\s*\[(draw:[^\]]*|stop)\]/gi, '').replace(/\s*\[[^\]]*$/, '');
+  return { mood, look: null, draw, job, tell, remember: remember.filter((r) => r.text), forget, next, remind, unremind, stop: /\[stop\]/i.test(words), body, waiting: false };
 }
 
 /** Takes the complete sentences after `from`, so he can start talking before the reply is finished. */
