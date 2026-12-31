@@ -401,6 +401,38 @@ ui.screen.addEventListener('click', async () => {
   try { await screen.start(off); press(ui.screen, true, 'Sharing screen'); note('Ask him about what is on your screen. He gets a picture only when he looks.'); } catch { off(); }
 });
 
+/* ---------- simple view: only him ---------- */
+const page = document.body.classList;
+let quietTimer = 0;
+function stir() {
+  page.remove('quiet');
+  clearTimeout(quietTimer);
+  quietTimer = window.setTimeout(() => page.toggle('quiet', page.contains('simple')), 2600);
+}
+function simple(on: boolean) {
+  page.toggle('simple', on);
+  page.remove('typing');
+  $('simple').setAttribute('aria-pressed', 'false');
+  $('simple').textContent = on ? 'Show everything' : 'Simple view';
+  try { localStorage.simple = on ? '1' : ''; } catch { /* storage may be off */ }
+  stir();
+}
+$('simple').addEventListener('click', () => { simple(!page.contains('simple')); $('simple').blur(); });
+addEventListener('pointermove', stir);
+addEventListener('keydown', (e) => {
+  if (!page.contains('simple')) return;
+  if (e.key === 'Tab') return stir();
+  // Just start typing: the line appears, and goes away once the message is sent.
+  if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement !== ui.text) { page.add('typing'); ui.text.focus(); }
+  if (e.key === 'Escape') { page.remove('typing'); ui.text.value = ''; ui.text.blur(); }
+});
+$('form').addEventListener('submit', () => { if (page.contains('simple')) { page.remove('typing'); ui.text.blur(); } });
+// A few seconds after his last words, the caption goes too.
+let wroteAt = performance.now();
+new MutationObserver(() => { wroteAt = performance.now(); page.remove('hushed'); }).observe(ui.say, { childList: true, characterData: true, subtree: true });
+setInterval(() => page.toggle('hushed', !current && performance.now() - wroteAt > 7000), 500);
+try { if (localStorage.simple) simple(true); } catch { /* storage may be off */ }
+
 /* ---------- floating above other apps ---------- */
 type Pip = { requestWindow(o: { width: number; height: number }): Promise<Window> };
 const pip = (self as unknown as { documentPictureInPicture?: Pip }).documentPictureInPicture;

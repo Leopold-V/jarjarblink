@@ -32,6 +32,7 @@ Open http://localhost:5173.
 - **Reflexes**: with the camera on, he follows your face and hands, tilts his head and leans in when you do, and reacts to nods, head shakes, waves, thumbs, a fist, a victory sign and pointing. A nod or a thumb answers his question.
 - **Curiosity** (off until you tick the box): hold something up and he takes a look by himself.
 - **Looking**: he asks for one picture from your camera or shared screen when he needs it. Every picture he takes appears in the list.
+- **Simple view**: only him on the screen. Move the mouse for the controls, or just start typing.
 - **Floating**: a small window keeps him above your other apps.
 
 ## How Nebius is used

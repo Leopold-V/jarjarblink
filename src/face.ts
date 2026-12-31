@@ -42,7 +42,6 @@ export class Face {
   view: Window = window;
   /** Reads how loud each part of his voice is right now, from 0 to 1. Empty when he makes no sound. */
   voice: (() => number[]) | null = null;
-  private el: HTMLElement;
   private glass = new Glass();
   private shape = Object.fromEntries((['w', 'h', 'arch', 'tilt', 'odd'] as const).map((k) => [k, new Spring(LOOKS.sleepy[k], 190, 17)])) as Record<'w' | 'h' | 'arch' | 'tilt' | 'odd', Spring>;
   private top = rgb(LOOKS.sleepy.top);
@@ -70,7 +69,6 @@ export class Face {
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(el: HTMLElement) {
-    this.el = el;
     el.append(this.glass.canvas);
     this.set('calm');
     this.loop();
@@ -79,10 +77,7 @@ export class Face {
   set(mood: Mood) {
     if (this.mood === 'sleepy' && mood !== 'sleepy') this.cleared = 0;
     this.mood = mood;
-    for (const d of new Set([document, this.el.ownerDocument])) {
-      d.documentElement.style.setProperty('--light', LOOKS[mood].top);
-      d.documentElement.style.setProperty('--glow', LOOKS[mood].bottom);
-    }
+    document.documentElement.style.setProperty('--light', LOOKS[mood].top);
   }
   lookAt(x: number, y: number, ms = 1500) {
     const f = (v: number) => Math.max(-1, Math.min(1, v));
