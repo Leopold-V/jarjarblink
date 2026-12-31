@@ -34,4 +34,5 @@ AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11
 - His design is original: don't make him look like a known film robot, and don't imitate an actor's voice.
 - Don't add emotion detection from the camera.
 - Don't commit `.env`.
+- `npm run try` measures speed and pointing with a real AI (`scripts/try-ai.ts`). Run it after changing `server/prompt.ts`, `server/find.ts` or the model.
 - Run `npm run check` before committing.

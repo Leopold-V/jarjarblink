@@ -15,6 +15,7 @@
     "start": "node server/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "try": "node scripts/try-ai.ts",
     "check": "npm run typecheck && npm test && npm run build:app",
     "build:app": "npm run build && node scripts/build-app.mjs",
     "app": "npm run build:app && electron ."

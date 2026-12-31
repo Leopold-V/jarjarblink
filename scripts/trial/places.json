@@ -1,0 +1,66 @@
+[
+ {
+  "name": "total",
+  "what": "the cell D9 with the total for March",
+  "box": [
+   0.25964,
+   0.26157,
+   0.07812,
+   0.02315
+  ],
+  "part": [
+   0.1487,
+   0.05315,
+   0.36,
+   0.36
+  ]
+ },
+ {
+  "name": "insurance",
+  "what": "the cell D4, insurance in March, that shows 350",
+  "box": [
+   0.25964,
+   0.14583,
+   0.07812,
+   0.02315
+  ],
+  "part": [
+   0.1487,
+   0,
+   0.36,
+   0.36
+  ]
+ },
+ {
+  "name": "export",
+  "what": "the Exporter button at the top right",
+  "box": [
+   0.94036,
+   0.01019,
+   0.0513,
+   0.03148
+  ],
+  "part": [
+   0.64,
+   0,
+   0.36,
+   0.36
+  ]
+ },
+ {
+  "name": "date",
+  "what": "the cell B12 with the date 15/04/2027",
+  "box": [
+   0.10339,
+   0.33102,
+   0.07812,
+   0.02315
+  ],
+  "part": [
+   0,
+   0.12259,
+   0.36,
+   0.36
+  ]
+ }
+]
