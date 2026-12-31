@@ -7,43 +7,96 @@
 // His thread, reaching out over the screen: it runs to one place and closes around it. Mouse and keyboard go through it.
 const canvas = document.querySelector('canvas'), g = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let points = [], from = 0, to = 0, token = 0;
-function route(a, box) {
-  const pad = Math.max(2.5, Math.min(12, box.height * .2 - 1.5)), rx = box.width / 2 + pad + 2, ry = box.height / 2 + pad, cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  // Between an ellipse and a rectangle: it hugs a cell without cutting its corners
-  const at = (t, grow) => { const c = Math.cos(t), s = Math.sin(t), p = box.height < 40 ? .3 : .45; return [cx + Math.sign(c) * Math.abs(c) ** p * (rx + grow), cy + Math.sign(s) * Math.abs(s) ** p * (ry + grow)]; };
-  const start = Math.atan2((a.y - cy) / ry, (a.x - cx) / rx), first = at(start, 0), next = at(start + .12, 0), out = [];
-  const far = Math.hypot(first[0] - a.x, first[1] - a.y), tx = next[0] - first[0], ty = next[1] - first[1], l = Math.hypot(tx, ty) || 1;
-  // It arrives already turning, so there is no corner.
-  const c1 = [a.x + (first[0] - a.x) * .45 - ty / l * far * .12, a.y + (first[1] - a.y) * .45 + tx / l * far * .12], c2 = [first[0] - tx / l * Math.min(60, far * .4), first[1] - ty / l * Math.min(60, far * .4)];
-  for (let i = 0; i < 60; i++) { const t = i / 60, u = 1 - t; out.push([0, 1].map((k) => u ** 3 * [a.x, a.y][k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t ** 3 * first[k])); }
-  for (let i = 0; i <= 200; i++) { const t = i / 200; out.push(at(start + t * Math.PI * 2 * 1.12, t * 1.2)); }
-  let length = 0;
-  return out.map((p, i) => { if (i) length += Math.hypot(p[0] - out[i - 1][0], p[1] - out[i - 1][1]); return [p[0], p[1], length]; });
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** In the middle of the free space, but not further away than it looks good */
+const room = (free, usual, most) => (free == null ? usual : clamp(free / 2, 1.5, most));
+/** A closed line around a block of text, clockwise. It follows where the lines end, in wide curves, and stays between this block and the next. */
+function around(box, lines) {
+  const side = 12, up = room(box.above, 4, 8), top = box.y - up, height = box.height + up + room(box.below, 4, 8), n = Math.max(6, Math.round(height / 6)), ys = Array.from({ length: n + 1 }, (_, i) => top + height * i / n);
+  const c = Math.min(18, height * .3, box.width * .2);
+  // better: Math.max for the right side, Math.min for the left. A short line keeps some width, so the shape never gets thin.
+  const edge = (key, better, least, out) => {
+    const wide = Math.max(1, Math.round(Math.min(13, height * .12) / (height / n))), own = ys.map((y) => { const near = lines.filter((l) => y > l.top - 8 && y < l.bottom + 8).map((l) => l[key]); return better(least, ...(near.length ? near : [least])); });
+    let v = own.map((_, i) => better(...own.slice(Math.max(0, i - 2 * wide), i + 2 * wide + 1)));
+    for (let k = 0; k < 2; k++) v = v.map((_, i) => { const part = v.slice(Math.max(0, i - wide), i + wide + 1); return part.reduce((a, b) => a + b, 0) / part.length; });
+    // Round corners at both ends
+    return v.map((x, i) => { const e = Math.min(ys[i] - top, top + height - ys[i]), inset = e < c ? c - Math.sqrt(c * c - (c - e) ** 2) : 0; return [x + out * (side - inset), ys[i]]; });
+  };
+  const right = edge('right', Math.max, box.x + box.width * .4, 1), left = edge('left', Math.min, box.x + box.width * .6, -1).reverse(), mid = (p, q, bend) => [(p[0] + q[0]) / 2, p[1] + bend];
+  return [...right, mid(right.at(-1), left[0], 1.5), ...left, mid(left.at(-1), right[0], -1.5)];
 }
-function draw() {
+/** The same for one simple thing, such as a cell or a button: round corners, and sides that bend a little. */
+function simple(box) {
+  const small = box.height < 40, px = small ? 5 : 10, l = box.x - px, t = box.y - room(box.above, small ? 3 : 7, small ? 5 : 9), r = box.x + box.width + px, b = box.y + box.height + room(box.below, small ? 3 : 7, small ? 5 : 9);
+  const c = Math.min((b - t) * .42, (r - l) * .42, 26), bend = clamp(Math.min(r - l, b - t) * .04, .4, 4), mx = (l + r) / 2, my = (t + b) / 2, k = c * .3;
+  // A side that is hardly longer than its corners has no room for a bend of its own.
+  const tall = b - t - 2 * c > 24, broad = r - l - 2 * c > 24;
+  return [[l + c, t], broad && [mx, t - bend], [r - c, t], [r - k, t + k], [r, t + c], tall && [r + bend, my], [r, b - c], [r - k, b - k], [r - c, b], broad && [mx, b + bend], [l + c, b], [l + k, b - k], [l, b - c], tall && [l - bend, my], [l, t + c], [l + k, t + k]].filter(Boolean);
+}
+/** A smooth closed line through these points, in equal steps. */
+function smooth(p) {
+  const out = [], n = p.length;
+  for (let i = 0; i < n; i++) {
+    const a = p[(i + n - 1) % n], b = p[i], c = p[(i + 1) % n], d = p[(i + 2) % n], len = Math.hypot(c[0] - b[0], c[1] - b[1]), steps = Math.max(2, Math.ceil(len / 5));
+    // The bend at a point depends on its nearer neighbour, so a long side next to a corner does not swing out.
+    const pull = (q, o, s) => { const w = Math.hypot(s[0] - o[0], s[1] - o[1]) || 1, e = Math.min(len, Math.hypot(q[0] - o[0], q[1] - o[1]), Math.hypot(q[0] - s[0], q[1] - s[1])) || 1; return [(s[0] - o[0]) / w * e, (s[1] - o[1]) / w * e]; };
+    const m1 = pull(b, a, c), m2 = pull(c, b, d);
+    for (let k = 0; k < steps; k++) { const t = k / steps, t2 = t * t, t3 = t2 * t, h1 = 2 * t3 - 3 * t2 + 1, h2 = t3 - 2 * t2 + t, h3 = 3 * t2 - 2 * t3, h4 = t3 - t2; out.push([0, 1].map((v) => h1 * b[v] + h2 * m1[v] + h3 * c[v] + h4 * m2[v])); }
+  }
+  return out;
+}
+function route(a, box, lines) {
+  const ring = smooth(lines?.length > 1 ? around(box, lines) : simple(box)), n = ring.length, small = box.height < 40, out = [];
+  const normal = (i) => { const p = ring[(i + n - 1) % n], q = ring[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[1] - p[1]) / l, -(q[0] - p[0]) / l]; };
+  // It begins at the nearest point and goes the way round that needs no sharp turn.
+  let s = 0;
+  ring.forEach((p, i) => { if (Math.hypot(p[0] - a.x, p[1] - a.y) < Math.hypot(ring[s][0] - a.x, ring[s][1] - a.y)) s = i; });
+  // No hand draws the same line twice: a slow, slightly different sway each time.
+  const f1 = Math.random() * 7, f2 = Math.random() * 7, sway = small ? .5 : lines?.length > 1 ? 1.1 : clamp(Math.min(box.width, box.height) * .025, .8, 3.2), gap = small ? 1.4 : lines?.length > 1 ? 2.5 : 4;
+  const turns = Math.round(n * (small ? 1.1 : 1.07));
+  for (let k = 0; k <= turns; k++) {
+    const i = (s + k) % n, [nx, ny] = normal(i), u = k / n, grow = sway * (.6 * Math.sin(u * 12.6 + f1) + .4 * Math.sin(u * 18.9 + f2)) * Math.min(1, k / 12) + gap * u ** 3;
+    out.push([ring[i][0] + nx * grow, ring[i][1] + ny * grow, nx, ny, small ? .35 : .9]);
+  }
+  const first = out[0], next = out[4], far = Math.hypot(first[0] - a.x, first[1] - a.y), tx = next[0] - first[0], ty = next[1] - first[1], l = Math.hypot(tx, ty) || 1, soon = Math.min(70, far * .45);
+  const c1 = [a.x + (first[0] - a.x) * .45 - ty / l * far * .1, a.y + (first[1] - a.y) * .45 + tx / l * far * .1], c2 = [first[0] - tx / l * soon, first[1] - ty / l * soon], way = [];
+  for (let i = 0; i < 50; i++) { const t = i / 50, u = 1 - t, p = [0, 1].map((k) => u ** 3 * [a.x, a.y][k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t ** 3 * first[k]); way.push([...p, 0, 1, Math.sin(t * Math.PI) * 1.6]); }
+  let length = 0;
+  return [...way, ...out].map((p, i, all) => { if (i) length += Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]); return [...p, length]; });
+}
+function draw(now = 0) {
   const scale = devicePixelRatio || 1, w = Math.round(innerWidth * scale), h = Math.round(innerHeight * scale);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   g.setTransform(scale, 0, 0, scale, 0, 0);
   g.clearRect(0, 0, innerWidth, innerHeight);
-  const all = points.at(-1)?.[2] ?? 0, a = from * all, b = to * all, seen = points.filter((p) => p[2] >= a && p[2] <= b);
+  const all = points.at(-1)?.[5] ?? 0, time = still ? 0 : now / 1000;
+  // It is light, not wire: a slow wave runs along it.
+  const seen = points.filter((p) => p[5] >= from * all && p[5] <= to * all).map(([x, y, nx, ny, free, len]) => { const v = still ? 0 : Math.sin(len / 34 - time * 2.1) * free; return [x + nx * v, y + ny * v, len]; });
   if (seen.length < 2) return;
   g.lineCap = g.lineJoin = 'round';
   const line = (width, style) => { g.lineWidth = width; g.strokeStyle = style; g.beginPath(); seen.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); };
   // A soft shadow first, so that light stays visible on a white page.
-  line(8, 'rgba(10,12,24,.10)'); line(5.4, 'rgba(10,12,24,.5)');
-  g.lineWidth = 3.4;
+  line(8, 'rgba(10,12,24,.10)'); line(5.2, 'rgba(10,12,24,.45)');
+  g.lineWidth = 3.2;
   for (let i = 1; i < seen.length; i++) {
-    const hue = seen[i][2] / 520, c = [0, .33, .67].map((k) => Math.round(255 * (.62 + .38 * Math.cos(Math.PI * 2 * (hue + k)))));
+    const hue = seen[i][2] / 520 - time * .06, c = [0, .33, .67].map((k) => Math.round(255 * (.62 + .38 * Math.cos(Math.PI * 2 * (hue + k)))));
     g.strokeStyle = `rgb(${c})`;
     g.beginPath(); g.moveTo(seen[i - 1][0], seen[i - 1][1]); g.lineTo(seen[i][0], seen[i][1]); g.stroke();
   }
-  line(1.1, 'rgba(255,255,255,.9)');
+  line(1, 'rgba(255,255,255,.9)');
 }
 function run(ms, step, end) {
   const mine = ++token, t0 = performance.now();
-  const tick = () => { if (mine !== token) return; const k = still ? 1 : Math.min(1, (performance.now() - t0) / ms); step(1 - (1 - k) ** 3); draw(); if (k < 1) requestAnimationFrame(tick); else end?.(); };
-  tick();
+  let last = 0;
+  const tick = (now) => {
+    if (mine !== token) return;
+    const k = still ? 1 : clamp((performance.now() - t0) / ms, 0, 1);
+    // Once it is drawn, 30 pictures a second are enough.
+    if (k < 1 || now - last > 30) { last = now; step(1 - (1 - k) ** 3); draw(now); }
+    if (k < 1 || (!end && !still)) requestAnimationFrame(tick); else end?.();
+  };
+  tick(performance.now());
 }
-window.show = (a, box) => { points = route(a, box); from = 0; run(520, (k) => { to = k; }); };
+window.show = (a, box, lines) => { points = route(a, box, lines); from = 0; run(clamp((points.at(-1)?.[5] ?? 0) * .7, 460, 950), (k) => { to = k; }); };
 window.hide = () => { const had = to; run(320, (k) => { to = had * (1 - k); }, () => { points = []; draw(); }); };
 </script>

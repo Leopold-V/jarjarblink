@@ -79,12 +79,10 @@ let shared: string | null = null;
 /** Where he was before he went to show something */
 let home: { x: number; y: number } | null = null;
 let arrived: (() => void) | null = null, showing = 0;
-/** A see-through window over the whole screen, only for his thread. It never takes a click or a key. */
+/** A see-through window, only for his thread and only as large as it needs. It never takes a click or a key. */
 let sheet: BrowserWindow | null = null, sheetReady: Promise<unknown> = Promise.resolve();
 const sharedDisplay = () => screen.getAllDisplays().find((d) => String(d.id) === shared) ?? null;
-function openSheet(b: Box) {
-  // One pixel less, or Windows takes it for a game that fills the screen.
-  const size = { x: b.x, y: b.y, width: b.width, height: b.height - 1 };
+function openSheet(size: Box) {
   if (!sheet) {
     sheet = new BrowserWindow({ ...size, show: false, frame: false, transparent: true, hasShadow: false, focusable: false, skipTaskbar: true, resizable: false, backgroundColor: '#00000000', title: 'His thread', webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
     sheet.setIgnoreMouseEvents(true);
@@ -115,7 +113,8 @@ function approach(x: number, y: number) {
   words = to.words;
   goTo(to.x, to.y, () => {});
 }
-function showPlace(p: Box) {
+type Line = { top: number; bottom: number; left: number; right: number };
+function showPlace(p: Box & { lines?: Line[]; above?: number; below?: number }) {
   const display = sharedDisplay();
   if (!win || !compact || !memory.spot || !display) return;
   const mine = ++showing, b = display.bounds, target = { x: b.x + p.x * b.width, y: b.y + p.y * b.height, width: p.width * b.width, height: p.height * b.height };
@@ -126,14 +125,18 @@ function showPlace(p: Box) {
   words = to.words;
   goTo(to.x, to.y, () => {
     if (mine !== showing || !win) return;
-    const s = openSheet(b);
+    const a = reach(to, target), edge = 40, x = Math.floor(Math.max(b.x, Math.min(a.x, target.x) - edge)), y = Math.floor(Math.max(b.y, Math.min(a.y, target.y) - edge));
+    const area = { x, y, width: Math.ceil(Math.min(b.x + b.width, Math.max(a.x, target.x + target.width) + edge)) - x, height: Math.ceil(Math.min(b.y + b.height - 1, Math.max(a.y, target.y + target.height) + edge)) - y };
+    const s = openSheet(area);
     void sheetReady.then(() => {
       if (mine !== showing) return;
       s.showInactive();
       win?.moveTop();
-      const a = reach(to, target), round = (v: number) => Math.round(v * 10) / 10;
+      const round = (v: number) => Math.round(v * 10) / 10, across = (v: number) => round(b.x + v * b.width - x), down = (v: number) => round(b.y + v * b.height - y);
+      const free = (v?: number) => (v === undefined ? null : round(v * b.height));
+      const lines = p.lines?.map((l) => ({ top: down(l.top), bottom: down(l.bottom), left: across(l.left), right: across(l.right) })) ?? null;
       win?.webContents.send('there', Math.sign(target.x + target.width / 2 - to.x), Math.max(-1, Math.min(1, (target.y + target.height / 2 - to.y) / 160)));
-      return s.webContents.executeJavaScript(`show(${JSON.stringify({ x: round(a.x - b.x), y: round(a.y - b.y) })}, ${JSON.stringify({ x: round(target.x - b.x), y: round(target.y - b.y), width: round(target.width), height: round(target.height) })})`);
+      return s.webContents.executeJavaScript(`show(${JSON.stringify({ x: round(a.x - x), y: round(a.y - y) })}, ${JSON.stringify({ x: round(target.x - x), y: round(target.y - y), width: round(target.width), height: round(target.height), above: free(p.above), below: free(p.below) })}, ${JSON.stringify(lines)})`);
     }).catch((e) => console.error('His thread:', e instanceof Error ? e.message : e));
   });
 }
@@ -288,7 +291,12 @@ function listen() {
     if (x || y) putHim(memory.spot.x + x, memory.spot.y + y);
   });
   ipcMain.handle('canShow', (e) => fromHim(e) && !!sharedDisplay());
-  ipcMain.on('show', (e, p: Box) => { if (fromHim(e) && p && numbers(p.x, p.y, p.width, p.height) && [p.x, p.y, p.width, p.height].every((v) => v >= 0 && v <= 1)) showPlace(p); });
+  ipcMain.on('show', (e, p: Parameters<typeof showPlace>[0]) => {
+    const part = (...v: unknown[]) => numbers(...v) && v.every((n) => (n as number) >= 0 && (n as number) <= 1);
+    if (!fromHim(e) || !p || !part(p.x, p.y, p.width, p.height)) return;
+    const lines = Array.isArray(p.lines) && p.lines.length <= 60 && p.lines.every((l) => l && part(l.top, l.bottom, l.left, l.right)) ? p.lines : undefined;
+    showPlace({ x: p.x, y: p.y, width: p.width, height: p.height, ...(lines ? { lines } : {}), ...(part(p.above) ? { above: p.above } : {}), ...(part(p.below) ? { below: p.below } : {}) });
+  });
   ipcMain.on('approach', (e, x: unknown, y: unknown) => { if (fromHim(e) && numbers(x, y) && [x, y].every((v) => (v as number) >= 0 && (v as number) <= 1)) approach(x as number, y as number); });
   ipcMain.on('unshow', (e, stay: unknown) => { if (fromHim(e)) { if (stay === true) pullBack(); else endShow(true); } });
   // Where he is on the shared screen, so that he can tell his own movements from yours

@@ -10,8 +10,8 @@ interface BuddyApp {
   toss(vx: number, vy: number): void;
   /** True when a whole screen is shared, so that he can go to a place on it */
   canShow(): Promise<boolean>;
-  /** He flies next to this place (from 0 to 1 of the shared screen) and puts his thread around it. */
-  show(place: { x: number; y: number; width: number; height: number }): void;
+  /** He flies next to this place (from 0 to 1 of the shared screen) and puts his thread around it. lines: it follows where these begin and end. above, below: free space, which it runs in the middle of. */
+  show(place: { x: number; y: number; width: number; height: number; lines?: { top: number; bottom: number; left: number; right: number }[]; above?: number; below?: number }): void;
   /** He sets off towards this place, without his thread yet. */
   approach(x: number, y: number): void;
   /** Takes his thread back. stay: he waits there instead of flying home. */
