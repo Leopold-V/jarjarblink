@@ -1,0 +1,110 @@
+import { execFile, spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { connect, type Socket } from 'node:net';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const FOLDER = resolve('computer'), NAME = 'buddy-computer';
+
+export type ComputerState = { state: 'off' | 'preparing' | 'starting' | 'ready' | 'failed'; detail: string; screenKey?: string };
+export type Action = { action: string; [k: string]: unknown };
+
+/**
+ * Buddy's own computer. Locally it is a container on this machine. With COMPUTER_HOST it can be the same
+ * container anywhere else, reached through a private tunnel.
+ */
+export class Computer {
+  status: ComputerState = { state: 'off', detail: '' };
+  private env: Record<string, string | undefined>;
+  private token = '';
+  private host = '127.0.0.1';
+  private ports = { screen: 0, control: 0 };
+  private starting: Promise<void> | null = null;
+
+  constructor(env: Record<string, string | undefined>) { this.env = env; }
+  private get remote() { return !!this.env.COMPUTER_HOST; }
+
+  start(): Promise<void> {
+    if (this.status.state === 'ready') return Promise.resolve();
+    return (this.starting ??= this.open().catch((e: unknown) => {
+      const text = e instanceof Error ? e.message : String(e);
+      console.error('His computer could not start:', text);
+      this.status = { state: 'failed', detail: /ENOENT/.test(text) ? 'Docker is not installed.' : /daemon|pipe|connect/i.test(text) ? 'Docker is not running. Start Docker Desktop, then try again.' : 'His computer could not start. The terminal shows why.' };
+    }).finally(() => { this.starting = null; }));
+  }
+
+  private async open() {
+    if (this.remote) {
+      this.host = this.env.COMPUTER_HOST!;
+      this.token = this.env.COMPUTER_TOKEN ?? '';
+      this.ports = { screen: Number(this.env.COMPUTER_SCREEN_PORT || 5900), control: Number(this.env.COMPUTER_CONTROL_PORT || 7000) };
+    } else {
+      this.status = { state: 'starting', detail: 'Starting his computer' };
+      await run('docker', ['version', '--format', '{{.Server.Version}}']);
+      const image = this.env.COMPUTER_IMAGE || (await this.image());
+      this.status = { state: 'starting', detail: 'Starting his computer' };
+      await run('docker', ['rm', '-f', NAME]).catch(() => {});
+      this.token = randomBytes(24).toString('hex');
+      // No special rights, limited resources, and only reachable from this machine.
+      await run('docker', ['run', '-d', '--rm', '--name', NAME, '--hostname', 'buddy', '--cap-drop=ALL', '--security-opt=no-new-privileges',
+        '--pids-limit=600', '--memory=3g', '--cpus=2', '--shm-size=512m', '--add-host=host.docker.internal:127.0.0.1', '--add-host=gateway.docker.internal:127.0.0.1',
+        '-v', 'buddy-home:/home/buddy', '-p', '127.0.0.1::5900', '-p', '127.0.0.1::7000', '-e', 'BUDDY_TOKEN', image],
+        { env: { ...process.env, BUDDY_TOKEN: this.token } });
+      const port = async (inside: number) => Number((await run('docker', ['port', NAME, String(inside)])).stdout.trim().split('\n')[0]!.split(':').pop());
+      this.ports = { screen: await port(5900), control: await port(7000) };
+    }
+    for (let i = 0; ; i++) {
+      const ok = await this.request('GET', '/files').then((r) => r.ok, () => false);
+      if (ok) break;
+      if (i > 60) throw new Error('it did not answer in time');
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    this.status = { state: 'ready', detail: '', screenKey: this.token.slice(0, 8) };
+  }
+
+  /** Builds the image once. The name changes with the files, so an update builds a new one. */
+  private async image() {
+    const hash = createHash('sha256');
+    for (const f of readdirSync(FOLDER).sort()) hash.update(f).update(readFileSync(join(FOLDER, f), 'utf8').replaceAll('\r\n', '\n'));
+    const tag = `buddy-computer:${hash.digest('hex').slice(0, 12)}`;
+    if (await run('docker', ['image', 'inspect', tag]).then(() => true, () => false)) return tag;
+    this.status = { state: 'preparing', detail: 'Installing his computer, once only. This takes a few minutes.' };
+    await new Promise<void>((done, fail) => {
+      const p = spawn('docker', ['build', '--progress=plain', '-t', tag, FOLDER], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let last = '';
+      for (const s of [p.stdout, p.stderr]) s.on('data', (d: Buffer) => {
+        last = (last + d.toString()).slice(-1500);
+        const step = [...last.matchAll(/\[\s*(\d+)\/(\d+)\]/g)].pop();
+        if (step) this.status = { state: 'preparing', detail: `Installing his computer, once only: step ${step[1]} of ${step[2]}` };
+      });
+      p.on('error', fail);
+      p.on('exit', (code) => (code === 0 ? done() : fail(new Error(`docker build stopped:\n${last}`))));
+    });
+    return tag;
+  }
+
+  async stop() {
+    this.status = { state: 'off', detail: '' };
+    if (!this.remote) await run('docker', ['rm', '-f', NAME]).catch(() => {});
+  }
+
+  request(method: string, path: string, body?: Buffer | string) {
+    return fetch(`http://${this.host}:${this.ports.control}${path}`, {
+      method, headers: { Authorization: `Bearer ${this.token}` }, body: body as BodyInit | undefined, signal: AbortSignal.timeout(40_000),
+    });
+  }
+  async picture(): Promise<string> {
+    const r = await this.request('GET', '/screen');
+    if (!r.ok) throw new Error('no picture');
+    return Buffer.from(await r.arrayBuffer()).toString('base64');
+  }
+  /** Returns what went wrong, and the text if the action was to read something. */
+  async act(a: Action): Promise<{ problem: string | null; text: string | null }> {
+    const r = await this.request('POST', '/act', JSON.stringify(a));
+    const body = (await r.json().catch(() => ({}))) as { error?: string; text?: string | null };
+    return { problem: r.ok ? null : body.error ?? 'failed', text: body.text ?? null };
+  }
+  screen(): Socket { return connect(this.ports.screen, this.host); }
+}

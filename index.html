@@ -13,10 +13,15 @@
   <span id="provider"></span>
   <select id="lang" aria-label="Languages: yours and his"><option value="en">English</option><option value="fr-en">I speak French, he speaks English</option><option value="fr">Français</option></select>
   <button id="mute" aria-pressed="false">Mute him</button>
+  <button id="computer" aria-pressed="false">His computer</button>
   <button id="simple" aria-pressed="false">Simple view</button>
   <button id="float">Float on top</button>
 </header>
 <main>
+  <section id="desk" hidden>
+    <div class="row"><p id="doing" role="status"></p><button id="control" aria-pressed="false">Take control</button><button id="stopJob" hidden>Stop the job</button></div>
+    <div id="monitor" aria-label="His screen"></div>
+  </section>
   <div id="home">
     <section id="stage">
       <button id="face" aria-label="His face. Click to get his attention, or to stop him talking"></button>
@@ -32,6 +37,11 @@
       <div class="row"><h2>On the table</h2><button id="add">Add file</button><input id="picker" type="file" multiple hidden></div>
       <p class="hint" id="tableHint">Drop a picture, a CSV or a text file anywhere to show him.</p>
       <ul id="items"></ul>
+    </section>
+    <section id="shared" hidden>
+      <div class="row"><h2>Shared folder</h2><button id="refresh">Refresh</button></div>
+      <p class="hint" id="sharedHint">Files you drop also go here, and he puts his results here.</p>
+      <ul id="sharedItems"></ul>
     </section>
     <section id="talk"><h2>Conversation</h2><ol id="log"></ol></section>
   </aside>

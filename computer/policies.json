@@ -1,0 +1,12 @@
+{
+  "policies": {
+    "DisableFirefoxAccounts": true, "DisableTelemetry": true, "DisableFirefoxStudies": true, "DisablePocket": true,
+    "DontCheckDefaultBrowser": true, "OverrideFirstRunPage": "", "OverridePostUpdatePage": "", "NoDefaultBookmarks": true,
+    "PasswordManagerEnabled": false, "OfferToSaveLogins": false, "AutofillCreditCardEnabled": false, "AutofillAddressEnabled": false,
+    "BlockAboutConfig": true, "BlockAboutAddons": true, "InstallAddonsPermission": { "Default": false },
+    "Homepage": { "URL": "about:blank", "StartPage": "none" }, "NewTabPage": false,
+    "DefaultDownloadDirectory": "/home/buddy/Shared", "PromptForDownloadLocation": false,
+    "Permissions": { "Camera": { "BlockNewRequests": true }, "Microphone": { "BlockNewRequests": true }, "Location": { "BlockNewRequests": true }, "Notifications": { "BlockNewRequests": true } },
+    "WebsiteFilter": { "Block": ["file:///*", "*://localhost/*", "*://127.0.0.1/*", "*://*.internal/*", "*://169.254.169.254/*", "*://172.17.0.1/*", "*://192.168.0.1/*", "*://192.168.1.1/*", "*://192.168.1.254/*", "*://192.168.65.1/*", "*://192.168.65.2/*", "*://192.168.65.254/*"] }
+  }
+}

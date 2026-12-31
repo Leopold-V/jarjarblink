@@ -19,11 +19,14 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.5.0",
-    "sherpa-onnx-node": "1.13.8"
+    "@novnc/novnc": "^1.7.0",
+    "sherpa-onnx-node": "1.13.8",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.358",
     "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

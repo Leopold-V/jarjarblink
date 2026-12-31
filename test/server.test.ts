@@ -1,12 +1,13 @@
 import { expect, test } from 'vitest';
 import { buildGlance, isGlanceRequest, parseGlance, type GlanceRequest } from '../server/glance.ts';
 import { claudeContent, claudeOptions } from '../server/claude.ts';
+import { jobPrompt, parseStep } from '../server/job.ts';
 import { nebiusBody, readEvents } from '../server/nebius.ts';
 import { buildPrompt, isChatRequest } from '../server/prompt.ts';
 import { wav } from '../server/voice.ts';
 import type { ChatRequest } from '../server/types.ts';
 
-const ask = (x: Partial<ChatRequest> = {}): ChatRequest => ({ language: 'en', turns: [{ role: 'user', text: 'Hi' }], files: [], images: [], senses: { camera: false, screen: false }, noticed: [], ...x });
+const ask = (x: Partial<ChatRequest> = {}): ChatRequest => ({ language: 'en', turns: [{ role: 'user', text: 'Hi' }], files: [], images: [], senses: { camera: false, screen: false }, noticed: [], computer: null, ...x });
 
 test('refuses malformed requests', () => {
   expect(isChatRequest(ask())).toBe(true);
@@ -70,4 +71,22 @@ test('a look carries both pictures and his earlier notes', () => {
 test('speaks the chosen language, whatever the user writes', () => {
   expect(buildPrompt(ask({ turns: [{ role: 'user', text: 'Salut' }] }), 'B').system).toContain('Always in English');
   expect(buildPrompt(ask({ language: 'fr' }), 'B').system).toContain('Always in French');
+});
+test('starts jobs only when his computer is on', () => {
+  expect(buildPrompt(ask(), 'B').system).not.toContain('[job:');
+  const on = buildPrompt(ask({ computer: { job: null, doing: null, files: ['budget.csv'] } }), 'B').system;
+  expect(on).toContain('[job:');
+  expect(on).toContain('budget.csv');
+  expect(buildPrompt(ask({ computer: { job: 'fix the totals', doing: 'opening the file', files: [] } }), 'B').system).toContain('[stop]');
+});
+test('reads one action, whatever surrounds it', () => {
+  expect(parseStep('NOTE: Open the file\nDO: {"action":"open","app":"sheet","file":"a.csv"}')).toEqual({ note: 'Open the file', act: { action: 'open', app: 'sheet', file: 'a.csv' } });
+  expect(parseStep('**NOTE:** Type\n**DO:** ```json\n{"action":"type","text":"a } b \\" c"}\n```\nThen more {')?.act).toEqual({ action: 'type', text: 'a } b " c' });
+  expect(parseStep('NOTE: Click\nDO: {"action":"click","x":"left"}')).toBeNull();
+  expect(parseStep('I would click the button.')).toBeNull();
+});
+test('a job prompt carries the screen and what was done', () => {
+  const p = jobPrompt('sum it', [{ note: 'Opened', action: '{}' }], 'AAAA', 'fr', 'B');
+  expect(p.images[0]?.base64).toBe('AAAA');
+  expect(p.message).toContain('1. Opened');
 });

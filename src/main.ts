@@ -1,6 +1,7 @@
 import type { Glance, GlanceRequest } from '../server/glance.ts';
 import type { ChatRequest, Turn } from '../server/types.ts';
 import { think, BrainError } from './brain.ts';
+import { Desk } from './desk.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
@@ -38,6 +39,7 @@ function languages(choice: string) {
   languages(kept === 'en' || kept === 'fr' || kept === 'fr-en' ? kept : navigator.language.startsWith('fr') ? 'fr-en' : 'en');
 }
 
+const desk = new Desk($('monitor'));
 const face = new Face(ui.face), mouth = new Mouth(), ears = new Ears(), camera = new Camera(), screen = new SharedScreen();
 const turns: Turn[] = [];
 const table: TableItem[] = [];
@@ -135,6 +137,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
       const raw = await think({
         language: lang, turns, senses, noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
+        computer: desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name) } : null,
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
         images: [...pictures, ...extra],
       }, mine.signal, (soFar) => hear(soFar, false));
@@ -148,6 +151,8 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       }
       hear(raw, true);
       reply = p.body.trim();
+      if (p.stop) void desk.stopJob();
+      if (p.job && desk.ready && !desk.job) { const task = p.job; void desk.start(task, lang).then((ok) => log('event', ok ? `He started a job: ${task}` : 'He could not start the job')); }
       await Promise.all(talks);
       break;
     }
@@ -184,13 +189,23 @@ async function quip(text: string, mood: Mood) {
   rest();
 }
 
+/** What you say goes to his question first, if a job is waiting for your answer. */
+function hearYou(text: string, shown = text) {
+  if (!desk.waiting) return void turn(text, shown);
+  interrupt();
+  log(shown === text ? 'you' : 'event', shown);
+  remember('user', text);
+  face.play('nod');
+  void desk.answer(text);
+}
+
 /* ---------- typing and clicking ---------- */
 $('form').addEventListener('submit', (e) => {
   e.preventDefault();
   const t = ui.text.value.trim();
   if (!t) return;
   ui.text.value = '';
-  void turn(t);
+  hearYou(t);
 });
 /** Where a pointer is on his glass, from -1 to 1. */
 function onGlass(e: { clientX: number; clientY: number }) {
@@ -255,10 +270,13 @@ async function take(files: File[]) {
   let refused: string | null = null;
   for (const f of files.slice(0, 10)) {
     const item = await readItem(f).catch(() => 'unsupported' as const);
-    if (typeof item === 'string') refused = item === 'too_big' ? LINES[lang].big : LINES[lang].cant;
+    const shared = desk.ready && (await desk.give(f));
+    if (typeof item === 'string' && shared) names.push(`${f.name} (only in our shared folder: you can open it on your computer)`);
+    else if (typeof item === 'string') refused = item === 'too_big' ? LINES[lang].big : LINES[lang].cant;
     else { table.push(item); names.push(item.name); }
   }
   drawTable();
+  void desk.refresh();
   if (names.length) void turn(`(I just put this on the table: ${names.join(', ')}. Tell me in a sentence or two what you notice that matters most.)`, `You showed him ${names.join(', ')}`);
   else if (refused) void quip(refused, 'worried');
 }
@@ -282,7 +300,7 @@ function dropped(e: DragEvent) {
   void take([...e.dataTransfer!.files]);
 }
 addEventListener('drop', dropped);
-addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files ?? [])]; if (f.length) { e.preventDefault(); void take(f); } });
+addEventListener('paste', (e) => { if (desk.yours) return; const f = [...(e.clipboardData?.files ?? [])]; if (f.length) { e.preventDefault(); void take(f); } });
 const picker = $<HTMLInputElement>('picker');
 $('add').addEventListener('click', () => picker.click());
 picker.addEventListener('change', () => { void take([...picker.files!]); picker.value = ''; });
@@ -302,7 +320,7 @@ ui.mic.addEventListener('click', async () => {
 function earsOff() { stopLevel?.(); stopLevel = null; press(ui.mic, false, 'Microphone off'); note(''); if (!current) rest(); }
 let heardAt = -Infinity;
 ears.onPartial = (t) => { heardAt = performance.now(); lastActive = performance.now(); ui.say.textContent = t; if (!current && face.mood !== 'curious') face.set('curious'); };
-ears.onSentence = (t) => void turn(t);
+ears.onSentence = (t) => hearYou(t);
 ears.onProblem = (code) => { earsOff(); note(code === 'denied' ? 'The microphone is blocked. Allow it from the icon in the address bar.' : code === 'offline' ? 'Speech recognition needs an internet connection, and works best in Chrome.' : 'Speech recognition stopped. Turn the microphone on again.'); };
 mouth.onWord = () => face.sayWord();
 face.voice = () => mouth.levels() ?? [];
@@ -347,7 +365,7 @@ function answer(yes: boolean, how: string) {
   askedAt = -Infinity;
   if (yes) face.sign('check', 1300);
   const word = yes ? LINES[lang].yes : LINES[lang].no;
-  void turn(word, `${word} (${how})`);
+  hearYou(word, `${word} (${how})`);
   return true;
 }
 
@@ -520,6 +538,55 @@ async function remarkAloud(text: string, mood: Mood) {
   rest();
 }
 
+/* ---------- his own computer ---------- */
+function drawDesk() {
+  document.body.classList.toggle('yours', desk.yours);
+  press($('control'), desk.yours, desk.yours ? 'Give it back' : 'Take control');
+  $('stopJob').hidden = !desk.job;
+  if (desk.ready) $('doing').textContent = desk.yours ? 'You have the mouse and keyboard. He waits.' : desk.waiting ? 'He is waiting for your answer' : desk.job ? desk.doing ?? 'Getting started' : 'He has nothing to do. Ask him for something.';
+  $('control').hidden = !desk.ready;
+  $('sharedHint').hidden = desk.files.length > 0;
+  $('sharedItems').replaceChildren(...desk.files.map((f) => {
+    const li = document.createElement('li'), name = document.createElement('span'), get = document.createElement('button');
+    name.textContent = name.title = f.name;
+    get.textContent = 'Download';
+    get.setAttribute('aria-label', `Download ${f.name}`);
+    get.onclick = () => void desk.download(f.name);
+    li.append(name, get);
+    return li;
+  }));
+}
+function deskView(on: boolean) {
+  document.body.classList.toggle('computer', on);
+  $('desk').hidden = $('shared').hidden = !on;
+  press($('computer'), on, 'His computer');
+}
+desk.onChange = drawDesk;
+desk.onStatus = (s) => { $('doing').textContent = s.detail; if (s.state === 'failed') { note(s.detail); deskView(false); } };
+desk.onEvent = (e) => {
+  if (e.kind === 'step') { face.lookAt(e.point ? e.point.x / 500 - 1 : 0, -.9, 1600); return; }
+  if (e.kind === 'stopped') return void log('event', 'The job was stopped');
+  // He waits for a pause in the conversation before he speaks up.
+  const tell = async () => {
+    while (current || performance.now() - typedAt < 2000 || performance.now() - heardAt < 2000) await new Promise((r) => setTimeout(r, 250));
+    if (e.kind === 'ask' && !desk.waiting) return;
+    if (e.kind === 'done') face.sign('check', 1500);
+    log('event', e.kind === 'done' ? 'He finished the job' : e.kind === 'ask' ? 'He has a question about the job' : 'The job did not work out');
+    await remarkAloud(e.text, e.kind === 'done' ? 'happy' : e.kind === 'ask' ? 'curious' : 'worried');
+  };
+  void tell();
+};
+$('computer').addEventListener('click', () => {
+  if (document.body.classList.contains('computer')) { deskView(false); void desk.close(); return; }
+  deskView(true);
+  $('control').hidden = true;
+  $('doing').textContent = 'Starting his computer';
+  void desk.open();
+});
+$('control').addEventListener('click', () => void desk.control(!desk.yours));
+$('stopJob').addEventListener('click', () => void desk.stopJob());
+$('refresh').addEventListener('click', () => void desk.refresh());
+
 /* ---------- simple view: only him ---------- */
 const page = document.body.classList;
 let quietTimer = 0;
@@ -539,7 +606,7 @@ function simple(on: boolean) {
 $('simple').addEventListener('click', () => { simple(!page.contains('simple')); $('simple').blur(); });
 addEventListener('pointermove', stir);
 addEventListener('keydown', (e) => {
-  if (!page.contains('simple')) return;
+  if (!page.contains('simple') || desk.yours) return;
   if (e.key === 'Tab') return stir();
   // Just start typing: the line appears, and goes away once the message is sent.
   if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement !== ui.text) { page.add('typing'); ui.text.focus(); }

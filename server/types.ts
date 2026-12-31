@@ -7,6 +7,8 @@ export type ChatRequest = {
   senses: { camera: boolean; screen: boolean };
   /** What he noticed by himself lately */
   noticed: string[];
+  /** His own computer, when it is on */
+  computer: { job: string | null; doing: string | null; files: string[] } | null;
 };
 /** What every provider receives: the same prompt, whichever model answers. */
 export type Prompt = {
