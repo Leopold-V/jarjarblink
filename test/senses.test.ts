@@ -97,8 +97,8 @@ test('a throw keeps the speed the hand had before it opened', () => {
   const g = new Grab();
   let { t, x } = carrying(g, .12);
   // The hand brakes while it opens.
-  g.update(at((x += .03)), '', t, 3); t += 33;
-  const r = g.update(at((x += .01)), 'Open_Palm', t + 20, 4);
+  g.update(at((x += .03)), '', t, 1); t += 33;
+  const r = g.update(at((x += .01)), '', t, 2);
   expect(r.event).toBe('release');
   expect(r.vx * 33).toBeCloseTo(.12, 2);
   const slow = new Grab(), s = carrying(slow, .012);
@@ -107,7 +107,7 @@ test('a throw keeps the speed the hand had before it opened', () => {
 });
 test('swung out of the picture is a throw, lost at rest is not', () => {
   const g = new Grab(), { t } = carrying(g, .12);
-  expect(g.update(null, '', t + 200, 0).event).toBeNull();
+  expect(g.update(null, '', t + 100, 0).event).toBeNull();
   expect(g.update(null, '', t + 300, 0)).toMatchObject({ event: 'release' });
   const calm = new Grab(), c = carrying(calm, .012);
   expect(calm.update(null, '', c.t + 600, 0).event).toBeNull();

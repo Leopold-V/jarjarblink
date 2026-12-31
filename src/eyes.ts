@@ -49,7 +49,7 @@ export class Camera {
     this.tick = () => {
       if (!this.video?.videoWidth || this.video.currentTime === frame) return;
       frame = this.video.currentTime;
-      if (++count % 3 === 0) { const m = this.motion(this.video); if (m) onSight(m); }
+      if (!this.follow && ++count % 3 === 0) { const m = this.motion(this.video); if (m) onSight(m); }
       this.checkCard();
       handsNext = this.follow && this.hands ? true : this.faces ? !handsNext && !!this.hands : true;
       if (this.busy || (!this.faces && !this.hands)) return;

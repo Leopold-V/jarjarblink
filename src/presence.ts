@@ -98,6 +98,8 @@ export class Showing {
 }
 
 export type Hold = { event: 'grab' | 'move' | 'release' | null; dx: number; dy: number; /** On release: how fast the hand was going, per ms */ vx: number; vy: number };
+/** The speed of a hand that throws: about a third of the picture in half a second */
+const FAST = .0013;
 const NOTHING: Hold = { event: null, dx: 0, dy: 0, vx: 0, vy: 0 };
 /**
  * A closed fist takes hold of him, and he follows until the hand clearly opens. A moving fist is blurred and hard to
@@ -107,6 +109,10 @@ export class Grab {
   holding = false;
   /** Whether he was really carried, or the fist was only held out */
   carried = false;
+  /** What he can show you: he sees a fist, he has a firm hold, or he is losing your hand */
+  state(now: number): 'none' | 'aim' | 'held' | 'lost' {
+    return this.holding ? (now - this.lastHand > 130 ? 'lost' : 'held') : this.since !== null ? 'aim' : 'none';
+  }
   private since: number | null = null;
   private lastFist = 0;
   private lastHand = 0;
@@ -120,7 +126,7 @@ export class Grab {
     let best = { vx: 0, vy: 0 };
     for (let i = 2; i < this.path.length; i++) {
       const a = this.path[i - 2]!, b = this.path[i]!, dt = b.t - a.t;
-      if (now - b.t > 380 || dt < 20) continue;
+      if (now - b.t > 450 || dt < 20) continue;
       const v = { vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt };
       if (Math.hypot(v.vx, v.vy) > Math.hypot(best.vx, best.vy)) best = v;
     }
@@ -152,9 +158,12 @@ export class Grab {
       // Swung out of the picture: that is a throw. Lost for another reason: he waits a little for the hand to come back.
       const v = this.throwing(this.lastHand), gone = now - this.lastHand;
       if (gone > 1100) { this.path = []; return this.drop(now); }
-      if (gone > 280 && this.carried && Math.hypot(v.vx, v.vy) > .0022) return this.drop(this.lastHand);
+      if (gone > 180 && this.carried && Math.hypot(v.vx, v.vy) > FAST) return this.drop(this.lastHand);
       return NOTHING;
     }
+    const v = this.throwing(now), swinging = this.carried && Math.hypot(v.vx, v.vy) > FAST;
+    // In full swing the opening hand is a blur: two fingers in one picture are enough. At rest, he wants to be sure.
+    if (swinging && (sign === 'Open_Palm' || fingers >= 2)) return this.drop(now);
     if (sign === 'Open_Palm' || fingers >= 3) {
       this.openSince ??= now;
       if (now - this.openSince >= 25) return this.drop(now);

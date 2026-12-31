@@ -449,6 +449,8 @@ function onSight(s: Sight) {
   if (body && settings.hands && page.contains('simple')) {
     const g = grab.update(s.hand, s.sign, now, s.fingers);
     camera.follow = grab.holding;
+    // His thread closes into a ring when he is sure, so you know when to move and when to throw.
+    if (face.catch_(grab.state(now))) sounds.play('lock');
     if (g.event === 'grab') { sees('You have him'); body.take(); }
     if (g.event === 'move') body.pull(g.dx, g.dy);
     if (g.event === 'release') {
@@ -459,6 +461,9 @@ function onSight(s: Sight) {
     }
     if (grab.holding || g.event) { handAt = lastActive = now; return; }
   }
+  // A raised finger takes a moment to count: the ring closing in shows that it is working.
+  else face.catch_('none');
+  if (settings.hands && s.sign === 'Pointing_Up' && !ears.on && !current) face.catch_('aim');
   const waved = wave.update(s.hand && !s.sign.startsWith('Thumb') ? s.hand.x : null, now);
   const sign = held.update(s.sign, now, current ? 300 : 350);
   if (!s.hand) { if (now - handAt > 400) showing.update(null, '', now); return; }
@@ -529,7 +534,7 @@ function cameraOff() {
   press(ui.cam, false, 'Camera off');
 }
 ui.cam.addEventListener('click', async () => {
-  if (camera.on) { cameraOff(); if (grab.holding) { grab.holding = false; body?.letGo(0, 0); } camera.follow = false; sounds.play('off'); note(''); if (!screen.on) setLive(false); return; }
+  if (camera.on) { cameraOff(); if (grab.holding) { grab.holding = false; body?.letGo(0, 0); } face.catch_('none'); camera.follow = false; sounds.play('off'); note(''); if (!screen.on) setLive(false); return; }
   press(ui.cam, true, 'Starting');
   note('Waking up his eyes. The first time can take a few seconds.');
   await new Promise((r) => setTimeout(r, 60));
@@ -580,7 +585,8 @@ ui.watch.addEventListener('click', () => {
 });
 
 setInterval(() => {
-  if (!live) return;
+  // While your hand carries him, nothing else may take time.
+  if (!live || camera.follow) return;
   const now = performance.now();
   // What you want him to watch most comes first.
   for (const source of settings.screen > settings.camera ? (['screen', 'camera'] as const) : (['camera', 'screen'] as const)) {
@@ -876,95 +882,65 @@ if (window.buddyApp) {
   let from: { x: number; y: number } | null = null, moving = false;
 
   /* Carrying him, by mouse or by hand in the air. He trails behind, wobbles when you let go, and flies on when thrown. */
-  const speed = { x: 0, y: 0, at: 0 }, owed = { x: 0, y: 0 }, rest = { x: 0, y: 0 };
-  let flying = false, frame = 0, flips: number[] = [], lastWay = 0, dizzyAt = -Infinity;
-  /** Moves him by whole pixels and keeps the remainder, so slow movements are not lost. */
-  const step = (dx: number, dy: number) => {
-    rest.x += dx; rest.y += dy;
-    const x = Math.round(rest.x), y = Math.round(rest.y);
-    rest.x -= x; rest.y -= y;
-    if (x || y) host.move(x, y, flying);
-  };
+  const speed = { x: 0, y: 0, at: 0 };
+  let flips: number[] = [], lastWay = 0, dizzyAt = -Infinity, bumped = -Infinity, flying = false;
+  /** Shows how fast he goes, and notices when he is shaken back and forth. */
+  function feel(vx: number, vy: number) {
+    const now = performance.now(), way = Math.abs(vx) > .6 ? Math.sign(vx) : 0;
+    face.carry(vx, vy);
+    if (flying) return;
+    if (way && way !== lastWay) { if (lastWay) flips.push(now); lastWay = way; }
+    flips = flips.filter((t) => now - t < 1500);
+    if (flips.length < 5 || now - dizzyAt < 6000) return;
+    dizzyAt = now;
+    flips = [];
+    sounds.play('dizzy');
+    face.sign('spiral', 2400);
+    show('surprised', 2400);
+    setTimeout(() => remark('shaken', 'I shook you around the screen until you were dizzy', 'You shook him'), 2300);
+  }
+  /** By mouse: exactly where the pointer is */
   function go(dx: number, dy: number) {
     const now = performance.now(), dt = Math.max(4, Math.min(80, now - speed.at)), k = 1 - Math.exp(-dt / 45);
     speed.x += (dx / dt - speed.x) * k;
     speed.y += (dy / dt - speed.y) * k;
     speed.at = now;
-    step(dx, dy);
-    face.carry(speed.x, speed.y);
-    // Shaken back and forth
-    const way = Math.abs(speed.x) > .6 ? Math.sign(speed.x) : 0;
-    if (way && way !== lastWay) { if (lastWay) flips.push(now); lastWay = way; }
-    flips = flips.filter((t) => now - t < 1500);
-    if (flips.length >= 5 && now - dizzyAt > 6000) {
-      dizzyAt = now;
-      flips = [];
-      sounds.play('dizzy');
-      face.sign('spiral', 2400);
-      show('surprised', 2400);
-      setTimeout(() => remark('shaken', 'I shook you around the screen until you were dizzy', 'You shook him'), 2300);
-    }
+    host.move(dx, dy);
+    feel(speed.x, speed.y);
   }
-  function lift() { flying = false; speed.x = speed.y = 0; speed.at = performance.now(); lastWay = 0; face.held = true; sounds.play('lift'); if (!current) show('surprised', 700); }
+  function lift(byHand = false) { flying = false; host.still(); speed.x = speed.y = 0; speed.at = performance.now(); lastWay = 0; face.held = true; if (!byHand) sounds.play('lift'); if (!current) show('surprised', 700); }
   function letGo() {
-    if (performance.now() - speed.at > 90) speed.x = speed.y = 0;
-    toss(1);
+    const late = performance.now() - speed.at > 90;
+    toss(late ? 0 : speed.x, late ? 0 : speed.y, 1);
   }
   /** Lets go of him. Fast enough, and he flies off, tumbling. from: the speed that counts as a throw, in pixels per ms. */
-  function toss(from: number) {
+  function toss(vx: number, vy: number, from: number) {
     face.held = false;
-    const fast = Math.hypot(speed.x, speed.y);
-    if (fast < from || !settings.fly || matchMedia('(prefers-reduced-motion: reduce)').matches) return land();
+    const fast = Math.hypot(vx, vy);
+    if (fast < from || !settings.fly || matchMedia('(prefers-reduced-motion: reduce)').matches) { host.still(); return land(); }
+    const k = Math.min(1, 5.5 / fast);
+    flying = true;
     sounds.play('throw');
-    face.tumble(Math.min(fast, 5) * Math.sign(speed.x || 1));
-    fly(Math.min(1, 5 / fast));
+    face.tumble(Math.min(fast, 5) * Math.sign(vx || 1));
+    host.toss(vx * k, vy * k);
   }
   function land() { flying = false; face.ripple(0, .4); sounds.play('land'); host.moved(); }
-  function fly(k: number) {
-    flying = true;
-    speed.x *= k; speed.y *= k;
-    let last = performance.now();
-    const on = () => {
-      if (!flying) return;
-      const now = performance.now(), dt = Math.min(50, now - last), slow = Math.exp(-dt / 520);
-      last = now;
-      speed.x *= slow; speed.y *= slow;
-      if (Math.hypot(speed.x, speed.y) < .05) return land();
-      step(speed.x * dt, speed.y * dt);
-      face.carry(speed.x, speed.y);
-      requestAnimationFrame(on);
-    };
-    requestAnimationFrame(on);
-  }
-  let bumped = -Infinity;
-  host.onEdge((x, y) => {
-    if (!flying) return;
-    if (x) speed.x *= -.6;
-    if (y) speed.y *= -.6;
-    if (performance.now() - bumped > 120) { bumped = performance.now(); sounds.play('bump'); face.ripple(x ? Math.sign(-speed.x) * .7 : 0, y ? Math.sign(-speed.y) * .7 : 0); face.play('flinch'); }
+  host.onMotion((m) => {
+    feel(m.vx, m.vy);
+    if (m.landed) return land();
+    if ((m.hitX || m.hitY) && performance.now() - bumped > 120) {
+      bumped = performance.now();
+      sounds.play('bump');
+      face.ripple(m.hitX ? Math.sign(-m.vx) * .7 : 0, m.hitY ? Math.sign(-m.vy) * .7 : 0);
+      face.play('flinch');
+    }
   });
-  // A hand is seen about 15 times a second: he glides to where it is instead of jumping.
+  const wide = () => window.screen.availWidth * .8, high = () => window.screen.availHeight * .85;
   body = {
-    take() {
-      lift();
-      owed.x = owed.y = 0;
-      cancelAnimationFrame(frame);
-      const glide = () => {
-        if (!face.held) return;
-        const dx = owed.x * .3, dy = owed.y * .3;
-        owed.x -= dx; owed.y -= dy;
-        if (Math.hypot(dx, dy) > .05) go(dx, dy);
-        frame = requestAnimationFrame(glide);
-      };
-      glide();
-    },
-    pull(dx, dy) { owed.x += dx * window.screen.availWidth * .8; owed.y += dy * window.screen.availHeight * .85; },
-    letGo(vx, vy) {
-      // Your hand's own speed, not his: he is always a little behind it. A bit of help makes the throw feel right.
-      speed.x = vx * window.screen.availWidth * .8 * 1.25;
-      speed.y = vy * window.screen.availHeight * .85 * 1.25;
-      toss(.8);
-    },
+    take() { lift(true); host.hold(); },
+    pull(dx, dy) { host.pull(dx * wide(), dy * high()); },
+    // Your hand's own speed, not his: he is always a little behind it. A bit of help makes the throw feel right.
+    letGo(vx, vy) { toss(vx * wide() * 1.3, vy * high() * 1.3, .75); },
   };
   // Tells the window which places are his. The rest of it is only air.
   let sent = '';
@@ -985,7 +961,7 @@ if (window.buddyApp) {
   };
   setInterval(tellZones, 120);
   // Drag him anywhere on your desktop. A short press is still a click.
-  ui.face.addEventListener('pointerdown', (e) => { if (page.contains('simple') && e.button === 0) { from = { x: e.screenX, y: e.screenY }; moving = false; flying = false; ui.face.setPointerCapture(e.pointerId); tellZones(); } });
+  ui.face.addEventListener('pointerdown', (e) => { if (page.contains('simple') && e.button === 0) { from = { x: e.screenX, y: e.screenY }; moving = false; flying = false; host.still(); ui.face.setPointerCapture(e.pointerId); tellZones(); } });
   ui.face.addEventListener('pointermove', (e) => {
     if (!from) return;
     const dx = e.screenX - from.x, dy = e.screenY - from.y;

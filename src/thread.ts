@@ -1,6 +1,6 @@
 /** His thread of light: one line that changes shape to show what he is doing. */
 export const POINTS = 220;
-export type Figure = 'coil' | 'ring' | 'lens' | 'loop' | 'wave' | 'rest' | 'check' | 'ask' | 'heart' | 'star' | 'bang' | 'spiral' | 'note' | 'cup';
+export type Figure = 'coil' | 'ring' | 'lens' | 'loop' | 'wave' | 'rest' | 'check' | 'ask' | 'heart' | 'star' | 'bang' | 'spiral' | 'note' | 'cup' | 'aim' | 'lock';
 export type Point = [x: number, y: number, z: number];
 const TAU = Math.PI * 2;
 
@@ -40,6 +40,16 @@ export function figure(name: Figure, u: number, t: number, loud: number, voice: 
       const a = TAU * u - Math.PI / 2, r = .385 + loud * .05 + Math.sin(a * 5 + t * 9) * loud * .016;
       return [Math.cos(a) * r, Math.sin(a) * r, 0];
     }
+    // Two turns that draw closer while he makes sure of your hand
+    case 'aim': {
+      const a = TAU * u * 2 + t * 5, r = .4 + .035 * Math.sin(a * .5 + t * 9);
+      return [Math.cos(a) * r, Math.sin(a) * r * .94, Math.sin(a * .5) * .4];
+    }
+    // Locked: three turns on top of each other, one firm ring
+    case 'lock': {
+      const a = TAU * u * 3 - Math.PI / 2 + t * .5;
+      return [Math.cos(a) * .335, Math.sin(a) * .335, 0];
+    }
     case 'lens': {
       const a = TAU * u * 2 + t * 1.6, step = Math.min(1, Math.max(0, (u - .38) / .24)), r = .295 + .07 * step * step * (3 - 2 * step) + Math.sin(t * 5) * .008;
       return [Math.cos(a) * r, Math.sin(a) * r, 0];
@@ -65,4 +75,4 @@ export function figure(name: Figure, u: number, t: number, loud: number, voice: 
   }
 }
 /** In these figures the line closes on itself, so its ends don't fade. */
-export const CLOSED: Partial<Record<Figure, boolean>> = { ring: true, loop: true, heart: true, star: true, cup: true };
+export const CLOSED: Partial<Record<Figure, boolean>> = { ring: true, lock: true, loop: true, heart: true, star: true, cup: true };
