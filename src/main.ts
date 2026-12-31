@@ -2,6 +2,7 @@ import { Sounds } from './chime.ts';
 import type { Glance, GlanceRequest } from '../server/glance.ts';
 import type { ChatRequest, Turn } from '../server/types.ts';
 import { think, BrainError } from './brain.ts';
+import { judge } from './cut.ts';
 import { Desk } from './desk.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
@@ -77,6 +78,14 @@ function remember(role: Turn['role'], text: string) {
   else turns.push({ role, text });
 }
 
+/** What he said lately, to recognise his own voice when the microphone picks it up. */
+let lastSaid = '', echoes = 0, duckTimer = 0;
+let endedAt = -Infinity;
+/** He has stopped talking. */
+function silent() { if (spoken.length) endedAt = performance.now(); spoken = []; goOn(); }
+/** His voice is back to normal, after you talked over him. */
+function goOn() { clearTimeout(duckTimer); mouth.duck(false); mouth.hold(false); }
+
 /** Stops him mid-sentence. He remembers only what he had time to say. */
 function interrupt() {
   if (!current) return;
@@ -84,7 +93,7 @@ function interrupt() {
   current = null;
   mouth.stop();
   if (spoken.length) remember('assistant', spoken.join(' ') + ' (interrupted)');
-  spoken = [];
+  silent();
   ears.resume();
   rest();
 }
@@ -95,6 +104,7 @@ async function say(text: string, mood: Mood | null) {
     if (mood) face.set(mood);
     face.phase = 'speaking';
     spokeAt = performance.now();
+    lastSaid = `${lastSaid} ${text}`.slice(-300);
     ui.say.textContent = text;
     spoken.push(text);
   });
@@ -134,7 +144,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
   log(shown === text ? 'you' : 'event', shown);
   // For a quick remark he keeps the expression he already has.
   if (!light) { face.set('thinking'); face.phase = 'thinking'; }
-  // A cough or a passing noise must not cancel the answer. Escape and his face still do.
+  // With the setting off he hears nothing until he has answered. Otherwise `heard` decides what may cancel the answer.
   ears.pause();
   const extra: ChatRequest['images'] = [];
   const senses = { camera: camera.on, screen: screen.on };
@@ -198,7 +208,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
     sounds.play('trouble');
     log('event', problem);
   }
-  spoken = [];
+  silent();
   current = null;
   lastActive = performance.now();
   ears.resume();
@@ -213,7 +223,7 @@ async function quip(text: string, mood: Mood) {
   const mine = (current = new AbortController());
   await say(text, mood);
   if (mine !== current) return;
-  spoken = [];
+  silent();
   current = null;
   ears.resume();
   rest();
@@ -359,12 +369,28 @@ ui.mic.addEventListener('click', () => {
 function earsOff(why: string) { press(ui.mic, false, 'Microphone off'); note(why); if (!current) rest(); }
 ears.onProgress = (p) => note(`Getting his hearing ready, once only: ${p}%`);
 ears.onReady = () => { if (ui.mic.textContent !== 'Listening') sounds.play('on'); press(ui.mic, true, 'Listening'); note('Just talk. Your voice is understood on this computer and is not sent anywhere.'); if (!current) rest(); };
-ears.onLevel = (l) => face.hear(l);
+ears.onLevel = (l) => { if (!current) face.hear(l); };
 ears.onTalking = (talking) => {
   heardAt = lastActive = performance.now();
+  // Talk over him and he lowers his voice at once. Go on, and he falls silent. What you said then decides: `judge`.
+  if (current && spoken.length && echoes < 2) {
+    clearTimeout(duckTimer);
+    // Still a voice after he became quiet: that is you, not his echo.
+    if (talking) { mouth.duck(true); duckTimer = window.setTimeout(() => mouth.hold(true), 1100); }
+    else duckTimer = window.setTimeout(goOn, 3000);
+  }
   if (talking && !current && face.mood !== 'curious') face.set('curious');
 };
 ears.onSentence = (t) => {
+  const when = current ? (spoken.length ? 'speaking' : 'thinking') : performance.now() - endedAt < 2500 ? 'after' : null;
+  if (when) {
+    const heard = judge(t, lastSaid, when);
+    goOn();
+    // His own voice comes back through the speakers: then lowering it at every sound would only be a nuisance.
+    if (heard === 'echo') echoes++;
+    if (heard === 'echo' || heard === 'ignore') return;
+    if (heard === 'stop') { log('you', t); interrupt(); show('curious', 1200); return; }
+  }
   heardAt = performance.now();
   // "Oui" alone is short enough to be heard as English.
   hearYou(yours === 'fr' && /^(we|wee|way)\W*$/i.test(t) ? 'Oui.' : t);
@@ -377,6 +403,9 @@ let settings: Settings = settingsPanel($('sliders'), (s, changed) => {
   watchers.camera.tune(...FEEL.camera[s.camera]!);
   watchers.screen.tune(...FEEL.screen[s.screen]!);
   mouth.pace = FEEL.pace[s.pace]!;
+  if (!s.cut) { mouth.duck(false); mouth.hold(false); }
+  ears.cut = s.cut;
+  if (changed === 'cut' && s.cut) ears.resume();
   mouth.volume = FEEL.voice[s.voice]!;
   sounds.volume = FEEL.sounds[s.sounds]!;
   // You hear a change of sound at once.
@@ -661,7 +690,7 @@ async function remarkAloud(text: string, mood: Mood) {
   if (mine !== current) return;
   remember('assistant', text);
   if (/\?["»”)]*$/.test(text)) askedAt = performance.now();
-  spoken = [];
+  silent();
   current = null;
   ears.resume();
   rest();

@@ -30,7 +30,7 @@ To use him as a web page instead, run `npm run dev` and open http://localhost:51
 - **His own voice**, calm and unhurried, with a light robotic shimmer. He speaks English, also when you talk to him in French, and French if you choose it. It is made on your computer. The first use of each language downloads about 65 MB.
 - **Talking**: type, or turn on the microphone and just speak, in English or French. The first use downloads about 490 MB. He starts answering before the full reply is ready.
 - **Small sounds**, all made of the same glass and air: when he wakes up, starts or stops listening, gets a file, or finishes a job. "Mute him" silences them too.
-- **Interrupting**: press Escape, click his face, or raise a hand to the camera.
+- **Interrupting**: just talk. He lowers his voice, falls silent and listens, and a "hmm" doesn't stop him. While he is still thinking, you can add to what you said. Or press Escape, click his face, or raise a hand to the camera.
 - **Files, both ways**: drop pictures, PDFs, CSV, text and code right on him, or paste them. PDFs are read on your computer. Word, Excel and PowerPoint files he opens on his own, which starts by itself for that. When he finishes something, he hands it to you: click the file to open it from your Downloads, or drag it where you want it.
 - **News you can't miss**: when he has a question or is done, a card stays next to him until you have seen it, even when he is muted. If he is muted or hidden, you also get a notification.
 - **Settings**: sliders for how much he speaks up by himself, how closely he watches you and your screen, his humour, the length of his answers, how much he decides alone, and his sound.

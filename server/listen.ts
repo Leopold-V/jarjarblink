@@ -31,10 +31,15 @@ function load() {
 }
 export function hearingState(): HearingState { load().catch(() => {}); return state; }
 
+/** Sound kept from before a word was noticed: 0.3 s */
+const BEFORE = 4800;
 /** One microphone: takes sound in, gives sentences back. */
 export class Listener {
   private vad: any = null;
   private rest = new Float32Array(0);
+  /** The last half minute of sound, and how much came before it */
+  private past = new Float32Array(16000 * 30);
+  private count = 0;
   private talking = false;
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
@@ -44,7 +49,7 @@ export class Listener {
   constructor(tell: (e: { talking: boolean } | { text: string }) => void) { this.tell = tell; }
   async open() {
     this.engine = await load();
-    this.vad = new this.engine.sherpa.Vad({ sileroVad: { model: this.engine.vad, threshold: 0.5, minSpeechDuration: 0.2, minSilenceDuration: 0.65, maxSpeechDuration: 25, windowSize: 512 }, sampleRate: 16000, numThreads: 1, provider: 'cpu' }, 40);
+    this.vad = new this.engine.sherpa.Vad({ sileroVad: { model: this.engine.vad, threshold: 0.35, minSpeechDuration: 0.1, minSilenceDuration: 0.65, maxSpeechDuration: 25, windowSize: 512 }, sampleRate: 16000, numThreads: 1, provider: 'cpu' }, 40);
   }
   /** Sound at 16,000 samples per second, from -1 to 1. */
   hear(samples: Float32Array) {
@@ -53,12 +58,19 @@ export class Listener {
     all.set(this.rest);
     all.set(samples, this.rest.length);
     let i = 0;
-    for (; i + 512 <= all.length; i += 512) this.vad.acceptWaveform(all.slice(i, i + 512));
+    for (; i + 512 <= all.length; i += 512) {
+      const block = all.slice(i, i + 512);
+      for (const v of block) this.past[this.count++ % this.past.length] = v;
+      this.vad.acceptWaveform(block);
+    }
     this.rest = all.slice(i);
     const talking = this.vad.isDetected();
     if (talking !== this.talking) this.tell({ talking: (this.talking = talking) });
     while (!this.vad.isEmpty()) {
-      const part = this.vad.front(false).samples as Float32Array;
+      const { start, samples: found } = this.vad.front(false) as { start: number; samples: Float32Array };
+      // Speech is noticed a little late. Without the moment before it, "attends" becomes "temps" and "stop" is lost.
+      const from = Math.max(0, start - BEFORE, this.count - this.past.length), part = new Float32Array(start + found.length - from);
+      for (let n = 0; n < part.length; n++) part[n] = this.past[(from + n) % this.past.length]!;
       this.vad.pop();
       this.queue = this.queue.then(() => this.understand(part)).catch((e) => console.error('Hearing:', e));
     }
@@ -74,6 +86,6 @@ export class Listener {
     if (text && !this.closed) this.tell({ text });
   }
   /** Forgets what it was hearing, for example when he starts talking himself. */
-  reset() { this.vad?.reset(); this.rest = new Float32Array(0); if (this.talking) this.tell({ talking: (this.talking = false) }); }
+  reset() { this.vad?.reset(); this.vad?.clear(); this.count = 0; this.rest = new Float32Array(0); if (this.talking) this.tell({ talking: (this.talking = false) }); }
   close() { this.closed = true; this.vad = null; }
 }

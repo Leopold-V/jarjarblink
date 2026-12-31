@@ -9,7 +9,18 @@ export class Mouth {
   pace = 1;
   private loudness = 1;
   private out: GainNode | null = null;
-  set volume(v: number) { this.loudness = v; if (this.out) this.out.gain.value = 2.1 * v; }
+  set volume(v: number) { this.loudness = v; this.level(); }
+  private low = false;
+  /** He lowers his voice while you talk over him. */
+  duck(on: boolean) { if (on !== this.low) { this.low = on; this.level(); } }
+  private held = false;
+  /** He falls silent in the middle of a word, and can go on from there. */
+  hold(on: boolean) {
+    if (on === this.held || (on && !this.playing)) return;
+    this.held = on;
+    void (on ? this.ctx?.suspend() : this.ctx?.resume());
+  }
+  private level() { if (this.out) this.out.gain.setTargetAtTime(2.1 * this.loudness * (this.low ? .25 : 1), this.ctx!.currentTime, .05); }
   onWord: () => void = () => {};
   /** 'own' is his voice, 'system' a voice of this computer when his could not load. */
   private kind: Record<Lang, 'waiting' | 'own' | 'system'> = { en: 'waiting', fr: 'waiting' };
@@ -47,6 +58,8 @@ export class Mouth {
   }
 
   stop() {
+    this.duck(false);
+    this.hold(false);
     this.run++;
     this.cancel.abort();
     this.cancel = new AbortController();
@@ -98,8 +111,10 @@ export class Mouth {
     s.connect(this.input!);
     this.playing = s;
     await new Promise<void>((done) => {
-      const guard = setTimeout(done, audio.duration * 1100 + 1500);
-      s.onended = () => { clearTimeout(guard); done(); };
+      // In case the end is never reported. The time he is held does not count.
+      let left = audio.duration * 1100 + 1500;
+      const guard = setInterval(() => { if (!this.held && (left -= 250) <= 0) { clearInterval(guard); done(); } }, 250);
+      s.onended = () => { clearInterval(guard); done(); };
       s.start();
     });
     if (this.playing === s) this.playing = null;
@@ -207,7 +222,8 @@ export class Ears {
     void this.ctx?.close().catch(() => {});
     this.ctx = null;
   }
-  /** He stops listening while he talks, so he does not answer himself. */
-  pause() { this.paused = true; this.early = []; if (this.socket?.readyState === WebSocket.OPEN) this.socket.send('reset'); }
+  /** Off: he hears nothing while he thinks or talks. On: he hears you, and `judge` keeps his own voice out. */
+  cut = true;
+  pause() { if (this.cut) return; this.paused = true; this.early = []; if (this.socket?.readyState === WebSocket.OPEN) this.socket.send('reset'); }
   resume() { this.paused = false; }
 }
