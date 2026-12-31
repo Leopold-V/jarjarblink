@@ -1,3 +1,4 @@
+import { playChime } from './chime.ts';
 import type { Glance, GlanceRequest } from '../server/glance.ts';
 import type { ChatRequest, Turn } from '../server/types.ts';
 import { think, BrainError } from './brain.ts';
@@ -692,6 +693,7 @@ if (window.buddyApp) {
     page.add('quiet');
     side(w?.up ?? false);
     const ms = face.wake();
+    if (ms) playChime();
     requestAnimationFrame(() => page.remove('asleep'));
     setTimeout(() => { page.remove('waking'); wroteAt = performance.now(); }, ms + 500);
   });

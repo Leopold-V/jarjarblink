@@ -15,7 +15,7 @@ export const LOOKS: Record<Mood, Look> = {
   sleepy:    { top: '#9db0d2', bottom: '#5c6c96', w: .15,  h: .011, arch: -.04, tilt: 0,    odd: 0,   head: 4,  lean: -.04 },
 };
 /** How he wakes up, in ms: a spark, a line that stretches out, then he winds up and opens his eyes. */
-const SPARK = 420, LINE = 1050, WAKE = 1750;
+export const SPARK = 420, LINE = 1050, WAKE = 1750;
 const VOICE = 8, SMALL = .56;
 export type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Move = { kind: 'nod' | 'shake' | 'sway' | 'wink' | 'flinch'; at: number };
