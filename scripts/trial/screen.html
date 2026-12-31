@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Test screen</title>
+<!-- An invented spreadsheet. The total leaves out one line on purpose. The pictures next to this file were made from it. -->
+<style>
+body { margin: 0; width: 1920px; height: 1080px; font: 15px "DejaVu Sans", sans-serif; background: #fff; color: #222; }
+header { display: flex; gap: 10px; align-items: center; height: 56px; padding: 0 16px; background: #eef1f4; border-bottom: 1px solid #cbd2d9; }
+header b { margin-right: 30px; } button { font: inherit; padding: 7px 16px; border: 1px solid #b8c1ca; border-radius: 6px; background: #fff; } .right { margin-left: auto; }
+table { border-collapse: collapse; } td, th { box-sizing: border-box; width: 150px; height: 25px; padding: 0 8px; border: 1px solid #d5dae0; font-weight: 400; text-align: right; white-space: nowrap; }
+th { background: #f3f5f7; color: #667; text-align: center; } tr > :first-child { width: 48px; } td:nth-child(2) { text-align: left; } .strong td { font-weight: 700; }
+</style>
+<header><b>Budget équipe 2027</b><button>Fichier</button><button>Insérer</button><button>Trier</button><button>Filtrer</button><button class="right">Partager</button><button id="export">Exporter</button></header>
+<table></table>
+<script>
+const rows = [['Poste', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin'], ['Loyer', 900, 900, 900, 900, 920, 920], ['Logiciels', 240, 240, 255, 255, 255, 255], ['Assurance', 350, 350, 350, 350, 350, 350], ['Déplacements', 410, 385, 620, 300, 512, 448], ['Téléphone', 95, 95, 95, 95, 95, 95], ['Formation', 0, 480, 0, 0, 760, 0], ['Matériel', 1100, 60, 145, 0, 89, 230]];
+const t = document.querySelector('table'), add = (cells, tag = 'td') => { const tr = t.insertRow(); cells.forEach((c, i) => { const e = document.createElement(i && tag === 'td' ? 'td' : 'th'); e.textContent = c; tr.append(e); }); return tr; };
+add(['', ...'ABCDEFGHIJKL'], 'th');
+for (let r = 1; r <= 38; r++) {
+  // The total of March leaves out the insurance.
+  const row = r === 1 ? rows[0] : r <= 8 ? rows[r - 1] : r === 9 ? ['Total', ...[1, 2, 3, 4, 5, 6].map((c) => rows.slice(1).reduce((n, x) => n + x[c], 0) - (c === 3 ? 350 : 0))] : r === 11 ? ['Validé par', 'Marie'] : r === 12 ? ['Échéance', '15/04/2027'] : [];
+  const tr = add([r, ...Array.from({ length: 12 }, (_, i) => row[i] ?? '')]);
+  if (r === 1 || r === 9) tr.className = 'strong';
+  [...tr.cells].forEach((c, i) => { if (i) c.id = 'ABCDEFGHIJKL'[i - 1] + r; });
+}
+</script>

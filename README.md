@@ -78,6 +78,8 @@ The same container can run on another computer, such as a Nebius virtual machine
 
 ## Development
 
+`npm run try` checks whether the AI is fast and exact enough: how long until he speaks, whether he follows his reply format, and how many pixels off he points on a test screen. Add `-- nebius` or `-- claude` to choose. It makes 12 short requests.
+
 `npm run check` runs type checks, tests and a build.
 
 ## Credits
