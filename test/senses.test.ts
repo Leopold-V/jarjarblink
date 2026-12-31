@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { judge } from '../src/cut.ts';
 import { FEEL } from '../src/settings.ts';
 import { carry, toss } from './hands.ts';
 import { kindOf } from '../src/files.ts';
@@ -157,4 +158,24 @@ test('a fist held still is only a fist bump, and a thumb does not grab him', () 
   expect([g.holding, g.carried]).toEqual([false, false]);
   const thumb = new Grab();
   for (let t = 0; t < 900; t += 33) expect(thumb.update(at(0), 'Thumb_Up', t, 0).event).toBeNull();
+});
+
+test('your words cut him off, his own voice and small sounds do not', () => {
+  const said = 'Le total est faux dans la troisième colonne, regarde la ligne du loyer.';
+  expect(judge('Total est faux dans la troisième colonne', said, 'speaking')).toBe('echo');
+  expect(judge('Non, je parle de la deuxième feuille', said, 'speaking')).toBe('talk');
+  for (const s of ['Hmm.', "D'accord.", 'Ouais, ok.', '...']) expect(judge(s, said, 'speaking')).toBe('ignore');
+  for (const s of ['Stop.', 'Attends !', 'Arrête, arrête.', 'Hold on.']) expect(judge(s, said, 'speaking')).toBe('stop');
+  expect(judge('À temps.', said, 'speaking')).toBe('stop');
+  expect(judge('Le deuxième.', 'Le premier ou le suivant ?', 'speaking')).toBe('talk');
+  expect(judge('Stop the export and use the other file', said, 'speaking')).toBe('talk');
+});
+test('an answer to his question counts, also when it repeats his words', () => {
+  expect(judge('Oui.', 'Je le corrige ?', 'speaking')).toBe('talk');
+  expect(judge('Le premier.', 'Le premier ou le deuxième ?', 'after')).toBe('talk');
+  expect(judge('le premier ou le deuxième', 'Le premier ou le deuxième ?', 'after')).toBe('echo');
+});
+test('while he thinks you can add something, but a cough changes nothing', () => {
+  expect(judge('Et aussi pour Nantes', 'Je regarde Nantes et Cholet aussi pour toi', 'thinking')).toBe('talk');
+  expect(judge('Hm.', '', 'thinking')).toBe('ignore');
 });

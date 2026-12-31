@@ -15,6 +15,7 @@ const SLIDERS = {
 } satisfies Record<string, { group: string; label: string; steps: [string, string, string, string, string]; hint?: string }>;
 const SWITCHES = {
   hands: { group: 'Play', label: 'Hand commands, when the camera is on', normal: true },
+  cut: { group: 'Sound', label: 'You can cut him off by talking', normal: true },
   notify: { group: 'News from his work', label: 'Notification when he is muted or hidden', normal: true },
   ring: { group: 'News from his work', label: 'Small sound for his news, even when muted', normal: false },
 };
