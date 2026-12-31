@@ -11,6 +11,12 @@ const FOLDER = resolve('computer'), NAME = 'buddy-computer';
 export type ComputerState = { state: 'off' | 'preparing' | 'starting' | 'ready' | 'failed'; detail: string; screenKey?: string };
 export type Action = { action: string; [k: string]: unknown };
 
+/** Minutes east of UTC, the way Linux writes it: with the sign turned round. */
+export function posixZone(minutes: number) {
+  const h = String(Math.floor(Math.abs(minutes) / 60)), m = String(Math.abs(minutes) % 60).padStart(2, '0');
+  return `LOC${minutes > 0 ? '-' : ''}${h}:${m}`;
+}
+
 /**
  * Buddy's own computer. Locally it is a container on this machine. With COMPUTER_HOST it can be the same
  * container anywhere else, reached through a private tunnel.
@@ -50,7 +56,7 @@ export class Computer {
       // No special rights, limited resources, and only reachable from this machine.
       await run('docker', ['run', '-d', '--rm', '--name', NAME, '--hostname', 'buddy', '--cap-drop=ALL', '--security-opt=no-new-privileges',
         '--pids-limit=600', '--memory=3g', '--cpus=2', '--shm-size=512m', '--add-host=host.docker.internal:127.0.0.1', '--add-host=gateway.docker.internal:127.0.0.1',
-        '-v', 'buddy-home:/home/buddy', '-p', '127.0.0.1::5900', '-p', '127.0.0.1::7000', '-e', 'BUDDY_TOKEN', image],
+        '-v', 'buddy-home:/home/buddy', '-p', '127.0.0.1::5900', '-p', '127.0.0.1::7000', '-e', 'BUDDY_TOKEN', '-e', `TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone}`, '-e', `BUDDY_OFFSET=${posixZone(-new Date().getTimezoneOffset())}`, image],
         { env: { ...process.env, BUDDY_TOKEN: this.token } });
       const port = async (inside: number) => Number((await run('docker', ['port', NAME, String(inside)])).stdout.trim().split('\n')[0]!.split(':').pop());
       this.ports = { screen: await port(5900), control: await port(7000) };
@@ -113,10 +119,10 @@ export class Computer {
     return Buffer.from(await r.arrayBuffer()).toString('base64');
   }
   /** Returns what went wrong, and the text if the action was to read something. */
-  async act(a: Action): Promise<{ problem: string | null; text: string | null }> {
+  async act(a: Action): Promise<{ problem: string | null; text: string | null; point?: { x: number; y: number } }> {
     const r = await this.request('POST', '/act', JSON.stringify(a));
-    const body = (await r.json().catch(() => ({}))) as { error?: string; text?: string | null };
-    return { problem: r.ok ? null : body.error ?? 'failed', text: body.text ?? null };
+    const body = (await r.json().catch(() => ({}))) as { error?: string; text?: string | null; x?: number; y?: number };
+    return { problem: r.ok ? null : body.error ?? 'failed', text: body.text ?? null, ...(Number.isFinite(body.x) && Number.isFinite(body.y) ? { point: { x: body.x!, y: body.y! } } : {}) };
   }
   screen(): Socket { return connect(this.ports.screen, this.host); }
 }

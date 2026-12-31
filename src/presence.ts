@@ -97,42 +97,101 @@ export class Showing {
   }
 }
 
-/** A closed fist takes hold of him, and he follows until the hand opens. */
+export type Hold = { event: 'grab' | 'move' | 'release' | null; dx: number; dy: number; /** On release: how fast the hand was going, per ms */ vx: number; vy: number };
+/** The speed of a hand that throws: about a third of the picture in half a second */
+const FAST = .0013;
+const NOTHING: Hold = { event: null, dx: 0, dy: 0, vx: 0, vy: 0 };
+/**
+ * A closed fist takes hold of him, and he follows until the hand clearly opens. A moving fist is blurred and hard to
+ * recognise, so not being sure of the fist is no reason to let go.
+ */
 export class Grab {
   holding = false;
   /** Whether he was really carried, or the fist was only held out */
   carried = false;
+  /** What he can show you: he sees a fist, he has a firm hold, or he is losing your hand */
+  state(now: number): 'none' | 'aim' | 'held' | 'lost' {
+    return this.holding ? (now - this.lastHand > 130 ? 'lost' : 'held') : this.since !== null ? 'aim' : 'none';
+  }
   private since: number | null = null;
   private lastFist = 0;
   private lastHand = 0;
+  private lastTime = 0;
+  /**
+   * How much must speak for an open hand, in ms, before he lets go. It costs the throw nothing: its force is taken from
+   * just before. Chosen by simulating thousands of fast moves and throws with a camera that is often wrong.
+   */
+  sure = 110;
+  private open = 0;
   private at = { x: 0, y: 0 };
   private from = { x: 0, y: 0 };
+  private path: { x: number; y: number; t: number }[] = [];
 
-  update(hand: { x: number; y: number } | null, sign: string, now: number): { event: 'grab' | 'move' | 'release' | null; dx: number; dy: number } {
-    const nothing = { event: null, dx: 0, dy: 0 } as const;
+  /** The fastest the hand went just before letting go. It slows down while it opens, but that is not what you meant. */
+  private throwing(now: number) {
+    let best = { vx: 0, vy: 0 };
+    for (let i = 2; i < this.path.length; i++) {
+      const a = this.path[i - 2]!, b = this.path[i]!, dt = b.t - a.t;
+      if (now - b.t > 520 || dt < 20) continue;
+      const v = { vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt };
+      if (Math.hypot(v.vx, v.vy) > Math.hypot(best.vx, best.vy)) best = v;
+    }
+    return best;
+  }
+  /** Where your hand was going when he last saw it */
+  private recent() {
+    const b = this.path.at(-1), a = this.path.at(-4) ?? this.path[0];
+    return a && b && b.t > a.t ? { vx: (b.x - a.x) / (b.t - a.t), vy: (b.y - a.y) / (b.t - a.t) } : { vx: 0, vy: 0 };
+  }
+  private drop(now: number): Hold {
+    this.holding = false;
+    this.since = null;
+    this.open = 0;
+    return { event: 'release', dx: 0, dy: 0, ...(this.carried ? this.throwing(now) : { vx: 0, vy: 0 }) };
+  }
+  /** fingers: how many are stretched out, not counting the thumb */
+  update(hand: { x: number; y: number } | null, sign: string, now: number, fingers = sign === 'Open_Palm' ? 4 : 0): Hold {
     if (hand) this.lastHand = now;
-    if (sign === 'Closed_Fist') this.lastFist = now;
     if (!this.holding) {
-      if (!hand || sign !== 'Closed_Fist') { if (now - this.lastFist > 200) this.since = null; return nothing; }
+      // The thumb signs also fold the four fingers.
+      const fist = !!hand && (sign === 'Closed_Fist' || (sign === '' && fingers === 0 && this.since !== null));
+      if (fist) this.lastFist = now;
+      if (!fist) { if (now - this.lastFist > 200) this.since = null; return NOTHING; }
       this.since ??= now;
-      if (now - this.since < 220) return nothing;
+      if (now - this.since < 180) return NOTHING;
       this.holding = true;
       this.carried = false;
-      this.at = { x: hand.x, y: hand.y };
-      this.from = this.at;
-      return { event: 'grab', dx: 0, dy: 0 };
+      this.open = 0;
+      this.lastTime = now;
+      this.at = this.from = { x: hand!.x, y: hand!.y };
+      this.path = [{ ...this.at, t: now }];
+      return { ...NOTHING, event: 'grab' };
     }
-    // A fast fist blurs and is lost for a moment: he must not fall for that. An open hand lets go at once.
-    if (sign === 'Open_Palm' || now - this.lastHand > 600 || (hand && now - this.lastFist > 450)) {
-      this.holding = false;
-      this.since = null;
-      return { event: 'release', dx: 0, dy: 0 };
+    if (!hand) {
+      const v = this.throwing(this.lastHand), gone = now - this.lastHand, fast = this.carried && Math.hypot(v.vx, v.vy) > FAST;
+      if (gone > 1100) { this.path = []; return this.drop(now); }
+      // Swung out of the picture, or lost while it was opening: that is a throw. Otherwise it is only a blur, and he waits.
+      const leaving = (Math.abs(this.at.x) > .8 && this.at.x * v.vx > 0) || (Math.abs(this.at.y) > .8 && this.at.y * v.vy > 0);
+      if (fast && gone > 420 && (leaving || this.open > this.sure * .5)) return this.drop(this.lastHand);
+      // Meanwhile he goes on the way your hand was going, slower and slower, instead of stopping dead.
+      const t = Math.min(now - this.lastTime, 60), on = Math.exp(-gone / 130);
+      this.lastTime = now;
+      if (!this.carried || gone > 320) return NOTHING;
+      const go = this.recent(), dx = go.vx * t * on, dy = go.vy * t * on;
+      this.at = { x: this.at.x + dx, y: this.at.y + dy };
+      return { ...NOTHING, event: 'move', dx, dy };
     }
-    if (!hand) return nothing;
+    // A blurred fist often looks half open for a few pictures. So every picture counts a little, for or against.
+    const time = Math.min(now - this.lastTime, 70);
+    this.open = sign === 'Closed_Fist' ? 0 : Math.max(0, this.open + time * (sign === 'Open_Palm' ? 1.4 : fingers >= 4 ? 1.1 : fingers === 3 ? .2 : fingers === 2 ? 0 : -2));
+    if (this.open >= this.sure) return this.drop(now);
+    this.lastTime = now;
     const dx = hand.x - this.at.x, dy = hand.y - this.at.y;
     this.at = { x: hand.x, y: hand.y };
-    if (Math.hypot(hand.x - this.from.x, hand.y - this.from.y) > .09) this.carried = true;
-    return this.carried ? { event: 'move', dx, dy } : nothing;
+    this.path.push({ ...this.at, t: now });
+    if (this.path.length > 24) this.path.shift();
+    if (Math.hypot(hand.x - this.from.x, hand.y - this.from.y) > .07) this.carried = true;
+    return this.carried ? { ...NOTHING, event: 'move', dx, dy } : NOTHING;
   }
 }
 

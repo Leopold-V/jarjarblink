@@ -77,6 +77,17 @@ export class Face {
   private py = new Spring(0, 150, 8.5);
   private grip = new Spring(0, 160, 15);
   held = false;
+  /** Your hand in the air: he sees a fist, holds on to it, or is losing it */
+  private lock: 'none' | 'aim' | 'held' | 'lost' = 'none';
+  private flash = 0;
+  private warn = 0;
+  /** Returns true at the moment he gets hold of your hand. */
+  catch_(state: 'none' | 'aim' | 'held' | 'lost') {
+    const caught = state === 'held' && this.lock !== 'held' && this.lock !== 'lost';
+    this.lock = state;
+    if (caught) this.flash = 1;
+    return caught;
+  }
   private hand = { x: 0, y: 0, glow: 0, until: 0 };
   private ripples: { x: number; y: number; at: number }[] = [];
   private mist = 1;
@@ -133,6 +144,13 @@ export class Face {
     const speed = Math.hypot(vx, vy), k = speed ? TOW * Math.tanh(speed * .8) / speed : 0;
     this.tow = { x: vx * k, y: -vy * k, at: performance.now() };
   }
+  /** Thrown: he turns over once or twice, always ending upright. */
+  tumble(speed: number) {
+    if (this.still) return;
+    const turns = Math.min(2, Math.max(1, Math.round(Math.abs(speed) * .55)));
+    this.roll360 = { turns: turns * Math.sign(speed), at: performance.now(), ms: 520 + turns * 330 };
+  }
+  private roll360 = { turns: 0, at: -Infinity, ms: 1 };
   /** Your hand leaves a glow next to him, from -1 to 1 in both directions. */
   touch(x: number, y: number) {
     if (!Number.isFinite(x + y)) return;
@@ -223,15 +241,20 @@ export class Face {
     const waves = this.still ? [] : this.ripples.filter((r) => t >= r.at).map((r) => ({ x: r.x, y: r.y, age: (t - r.at) / 1000 }));
 
     // What the thread is showing now
-    const shown: Figure = sign ?? (this.phase === 'speaking' ? 'wave' : thinking ? 'loop' : asleep ? 'rest' : this.phase === 'listening' ? 'ring' : 'coil');
+    const lock = this.lock === 'none' ? null : this.lock === 'aim' ? 'aim' : 'lock';
+    this.flash *= Math.exp(-dt / 230);
+    this.warn += ((this.lock === 'lost' ? 1 : 0) - this.warn) * (1 - Math.exp(-dt / 60));
+    // Losing your hand, his ring flickers and fades, so you know before he lets go.
+    const firm = this.lock === 'lost' ? .42 + .3 * Math.sin(t / 38) : lock === 'lock' ? 1.25 : 1;
+    const shown: Figure = lock ?? sign ?? (this.phase === 'speaking' ? 'wave' : thinking ? 'loop' : asleep ? 'rest' : this.phase === 'listening' ? 'ring' : 'coil');
     // Its own changing colours at ease and at work, his mood's colour when he speaks or signals
-    this.own += ((shown === 'coil' ? .62 : shown === 'loop' ? .85 : .12) - this.own) * ease;
+    this.own += ((shown === 'coil' ? .62 : shown === 'loop' ? .85 : lock === 'lock' ? 0 : .12) - this.own) * ease;
     this.open += ((CLOSED[shown] ? 0 : 1) - this.open) * ease;
     const shift = { x: gx * .05 + shake * .06, y: -gy * .035 - nod * .03 };
     for (let i = 0; i < POINTS; i++) {
       const u = i / (POINTS - 1), [fx, fy, fz] = waking && age < LINE ? birth(u, age) : figure(shown, u, this.still ? 0 : seconds, loud, this.bars), at = this.points[i]!;
       // One end follows the other, so it seems to pour from one figure into the next.
-      const k = 1 - Math.exp(-dt / (waking && age < LINE ? 60 : shown === 'wave' ? 45 + u * 40 : 90 + u * 190));
+      const k = 1 - Math.exp(-dt / (waking && age < LINE ? 60 : lock === 'lock' ? 26 : shown === 'wave' ? 45 + u * 40 : 90 + u * 190));
       at[0] += (fx - at[0]) * k; at[1] += (fy - at[1]) * k; at[2] += (fz - at[2]) * k;
       // Carried, he draws himself together, and the part behind him trails like the tail of a comet.
       const snug = 1 - grip * .2, behind = strain > .02 ? Math.max(0, -(at[0] * tug.x + at[1] * tug.y) / (strain * TOW)) : 0, trail = -.35 + .9 * u * u + behind * 2.6;
@@ -252,9 +275,11 @@ export class Face {
       const rainbow = (c: number) => .56 + .44 * Math.cos(TAU * (hue + c));
       const o = i * STRIDE;
       this.data[o] = x; this.data[o + 1] = y;
-      this.data[o + 2] = (.0088 + beat * .002 + loud * .003) * (.45 + .55 * end) * depth;
-      this.data[o + 3] = end * (.62 + at[2] * .34) * (1 - this.mist * .72) * 1.15;
+      this.data[o + 2] = (.0088 + beat * .002 + loud * .003 + this.flash * .0045) * (.45 + .55 * end) * depth;
+      this.data[o + 3] = end * (.62 + at[2] * .34) * (1 - this.mist * .72) * 1.15 * firm * (1 + this.flash * .8);
       [0, .33, .67].forEach((c, j) => (this.data[o + 4 + j] = (mood[j]! + (this.top[j]! - mood[j]!) * .5) * (1 - this.own) + rainbow(c) * this.own));
+      // Orange means: I am losing your hand.
+      if (this.warn > .01) [1, .62, .25].forEach((v, j) => { this.data[o + 4 + j]! += (v - this.data[o + 4 + j]!) * this.warn; });
     }
 
     // While he thinks his eyes run along the loop. In a sign they step aside, or become the dot of the question mark.
@@ -279,7 +304,8 @@ export class Face {
       mist: this.mist, hand: this.hand, ripples: waves, lean: { x: gx, y: gy },
     }, seconds, this.view.devicePixelRatio || 1);
 
+    const over = Math.min(1, (t - this.roll360.at) / this.roll360.ms), tumbling = over < 1 ? this.roll360.turns * 360 * (1 - (1 - over) ** 2.4) : 0;
     const breath = this.still ? 0 : Math.sin(t / 1700);
-    this.glass.canvas.style.transform = `translate3d(${gx * 5 + shake * 14}px, ${breath * 3 + nod * 8}px, 0) rotate(${(roll + sway * 9 - tug.x * 48).toFixed(2)}deg) scale(${(1 + near * 1.3).toFixed(3)})`;
+    this.glass.canvas.style.transform = `translate3d(${gx * 5 + shake * 14}px, ${breath * 3 + nod * 8}px, 0) rotate(${(tumbling + roll + sway * 9 - tug.x * 48).toFixed(2)}deg) scale(${(1 + near * 1.3).toFixed(3)})`;
   }
 }

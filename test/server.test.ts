@@ -1,7 +1,10 @@
 import { expect, test } from 'vitest';
 import { buildGlance, isGlanceRequest, parseGlance, type GlanceRequest } from '../server/glance.ts';
 import { claudeContent, claudeOptions } from '../server/claude.ts';
-import { jobPrompt, parseStep } from '../server/job.ts';
+import type { Computer } from '../server/computer.ts';
+import { Job, jobPrompt, parseStep } from '../server/job.ts';
+import type { Provider } from '../server/types.ts';
+import { search } from '../server/search.ts';
 import { nebiusBody, readEvents } from '../server/nebius.ts';
 import { buildPrompt, isChatRequest } from '../server/prompt.ts';
 import { wav } from '../server/voice.ts';
@@ -80,7 +83,7 @@ test('starts jobs only when his computer is on', () => {
   expect(buildPrompt(ask({ computer: { job: 'fix the totals', doing: 'opening the file', files: [] } }), 'B').system).toContain('[stop]');
 });
 test('reads one action, whatever surrounds it', () => {
-  expect(parseStep('NOTE: Open the file\nDO: {"action":"open","app":"sheet","file":"a.csv"}')).toEqual({ note: 'Open the file', act: { action: 'open', app: 'sheet', file: 'a.csv' } });
+  expect(parseStep('NOTE: Open the file\nDO: {"action":"open","app":"sheet","file":"a.csv"}')).toMatchObject({ note: 'Open the file', act: { action: 'open', app: 'sheet', file: 'a.csv' } });
   expect(parseStep('**NOTE:** Type\n**DO:** ```json\n{"action":"type","text":"a } b \\" c"}\n```\nThen more {')?.act).toEqual({ action: 'type', text: 'a } b " c' });
   expect(parseStep('NOTE: Click\nDO: {"action":"click","x":"left"}')).toBeNull();
   expect(parseStep('I would click the button.')).toBeNull();
@@ -89,4 +92,62 @@ test('a job prompt carries the screen and what was done', () => {
   const p = jobPrompt('sum it', [{ note: 'Opened', action: '{}' }], 'AAAA', 'fr', 'B');
   expect(p.images[0]?.base64).toBe('AAAA');
   expect(p.message).toContain('1. Opened');
+});
+
+test('several certain actions can come in one answer', () => {
+  const s = parseStep('NOTE: Fill in the field\nDO: [{"action":"click","x":5,"y":6},{"action":"type","text":"a ] b"},{"action":"key","keys":"Return"}] and then?');
+  expect(s?.acts.map((a) => a.action)).toEqual(['click', 'type', 'key']);
+  expect(parseStep('NOTE: x\nDO: [{"action":"click"}]')).toBeNull();
+  expect(parseStep('NOTE: x\nDO: []')).toBeNull();
+  expect(parseStep('NOTE: read [draft]\nDO: {"action":"wait"}')?.act.action).toBe('wait');
+});
+test('he knows the date, and searches directly only when there is a key', () => {
+  expect(jobPrompt('x', [], '', 'en', 'B').message).toContain(String(new Date().getFullYear()));
+  expect(jobPrompt('x', [], '', 'en', 'B').system).not.toContain('"action":"search"');
+  expect(jobPrompt('x', [], '', 'en', 'B', 2, true).system).toContain('"action":"search"');
+});
+test('search results become short text, and problems are named', async () => {
+  const answer = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch, signal = new AbortController().signal;
+  expect(await search('q', 'k', signal, answer(200, { results: [{ title: 'T', url: 'https://a.fr', content: 'C'.repeat(2000) }] }))).toMatch(/^1\. T\nhttps:\/\/a\.fr\nC{700}$/);
+  await expect(search('q', 'k', signal, answer(401, {}))).rejects.toThrow('key was refused');
+});
+
+test('the weather of a town as a PDF takes three thoughts', async () => {
+  const answers = [
+    'NOTE: Get the forecast\nDO: {"action":"weather","place":"Cholet"}',
+    'NOTE: Write it down\nDO: [{"action":"save","file":"meteo.html","text":"<h1>Cholet</h1>"},{"action":"make","file":"meteo.html","as":"pdf"},{"action":"open","app":"browser","file":"meteo.pdf"}]',
+    'NOTE: All there\nDO: {"action":"done","text":"Voila.","files":["meteo.pdf"]}',
+  ];
+  const seen: string[] = [], did: string[] = [];
+  const thinks = async function* (p: { message: string }) { seen.push(p.message); yield answers[seen.length - 1]!; };
+  const machine = {
+    picture: async () => '', files: async () => (did.includes('make') ? [{ name: 'meteo.pdf', size: 1, at: 2 }] : []),
+    act: async (a: { action: string }) => { did.push(a.action); return { problem: null, text: a.action === 'weather' ? 'Friday: overcast' : null }; },
+  };
+  const job = new Job('meteo');
+  await job.run(machine as unknown as Computer, thinks as unknown as Provider, 'fr', 'B');
+  expect(did).toEqual(['weather', 'save', 'make', 'open']);
+  expect(seen).toHaveLength(3);
+  expect(seen[1]).toContain('Friday: overcast');
+  expect(job.events.at(-1)).toEqual({ kind: 'done', text: 'Voila.', files: ['meteo.pdf'] });
+});
+
+test('in his browser he works from the text of the page, and needs no picture', async () => {
+  const answers = ['NOTE: a\nDO: {"action":"go","url":"https://a.fr"}', 'NOTE: b\nDO: [{"action":"fill","on":1,"text":"Cholet"},{"action":"tap","on":2}]', 'NOTE: c\nDO: {"action":"look"}', 'NOTE: d\nDO: {"action":"done","text":"ok"}'];
+  const seen: { message: string; images: unknown[] }[] = [], did: { action: string; more?: boolean }[] = [];
+  let pictures = 0;
+  const thinks = async function* (p: { message: string; images: unknown[] }) { seen.push(p); yield answers[seen.length - 1]!; };
+  const machine = {
+    picture: async () => { pictures++; return ''; }, files: async () => [],
+    act: async (a: { action: string; more?: boolean }) => { did.push(a); return { problem: null, text: a.more ? null : `PAGE after ${a.action}`, ...(a.action === 'tap' ? { point: { x: 1, y: 2 } } : {}) }; },
+  };
+  const job = new Job('x');
+  await job.run(machine as unknown as Computer, thinks as unknown as Provider, 'en', 'B');
+  expect(did.map((a) => [a.action, !!a.more])).toEqual([['go', false], ['fill', true], ['tap', false]]);
+  expect(seen[1]!.message).toContain('PAGE after go');
+  expect(seen[2]!.message).toContain('PAGE after tap');
+  expect(seen[2]!.message).not.toContain('PAGE after go');
+  expect(seen.map((p) => p.images.length)).toEqual([1, 0, 0, 1]);
+  expect(pictures).toBe(2);
+  expect(job.events).toContainEqual({ kind: 'step', note: 'b', point: { x: 1, y: 2 } });
 });

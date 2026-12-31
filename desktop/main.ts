@@ -2,6 +2,7 @@ import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Menu, nat
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Handover } from './files.ts';
+import { Motion, type Limits } from './motion.ts';
 
 /** The desktop app: one window that is either just him, floating above everything, or the full view. */
 const ROOT = resolve(__dirname, '..'), PORT = 5180, HOME = `http://localhost:${PORT}`, SUMMON = 'CommandOrControl+Shift+Space', ICON = join(ROOT, 'desktop', 'icon.png');
@@ -27,17 +28,45 @@ const remember = () => { try { writeFileSync(file(), JSON.stringify(memory)); } 
 /** A saved place may be on a screen that is no longer there. */
 const visible = (b: Box) => screen.getAllDisplays().some(({ workArea: w }) => b.x + b.width > w.x + 60 && b.x < w.x + w.width - 60 && b.y >= w.y - 10 && b.y < w.y + w.height - 60);
 
+/** How far his middle may go. A side that leads to another screen stays open. */
+function limits(cx: number, cy: number, margin: number): Limits {
+  const { workArea: w } = screen.getDisplayNearestPoint({ x: Math.round(cx), y: Math.round(cy) }), all = screen.getAllDisplays();
+  const leads = (x: number, y: number) => all.some(({ bounds: b }) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height);
+  return {
+    left: leads(w.x - margin, cy) ? -Infinity : w.x + margin, right: leads(w.x + w.width + margin, cy) ? Infinity : w.x + w.width - margin,
+    top: leads(cx, w.y - margin) ? -Infinity : w.y + margin, bottom: leads(cx, w.y + w.height + margin) ? Infinity : w.y + w.height - margin,
+  };
+}
+const middle = (s: { x: number; y: number }) => ({ x: s.x + HIM.width / 2, y: s.y + HIM.height / 2 });
 /** Puts him somewhere, never off the screen. Words and buttons go above him when there is no room below. */
 function putHim(x: number, y: number) {
   if (!win) return;
-  const { workArea: w } = screen.getDisplayNearestPoint({ x: Math.round(x + HIM.width / 2), y: Math.round(y + HIM.height / 2) });
-  const keep = (v: number, size: number, from: number, room: number) => Math.round(Math.max(from + 90 - size / 2, Math.min(from + room - 90 - size / 2, v)));
-  const asked = { x: Math.round(x), y: Math.round(y) }, spot = (memory.spot = { x: keep(x, HIM.width, w.x, w.width), y: keep(y, HIM.height, w.y, w.height) });
+  const m = middle({ x, y }), l = limits(m.x, m.y, 90);
+  const spot = { x: Math.round(Math.max(l.left, Math.min(l.right, m.x)) - HIM.width / 2), y: Math.round(Math.max(l.top, Math.min(l.bottom, m.y)) - HIM.height / 2) };
+  memory.spot = spot;
+  // Compare with where the window really is. The remembered place says nothing about that when the app has just started.
+  const b = win.getBounds();
+  if (b.x === spot.x && b.y === spot.y - SIDE && b.width === SMALL.width && b.height === SMALL.height) return;
   win.setBounds({ x: spot.x, y: spot.y - SIDE, ...SMALL });
-  // He tells the page when he met the edge, so he can bounce.
-  if (spot.x !== asked.x || spot.y !== asked.y) win.webContents.send('edge', spot.x !== asked.x, spot.y !== asked.y);
-  const now = spot.y + HIM.height + SIDE > w.y + w.height;
+  const { workArea: w } = screen.getDisplayNearestPoint({ x: Math.round(m.x), y: Math.round(m.y) }), now = spot.y + HIM.height + SIDE > w.y + w.height;
   if (now !== up) { up = now; win.webContents.send('side', up); }
+}
+const part = { x: 0, y: 0 };
+/** Carried or thrown by hand, he moves here, on a clock of its own. */
+const motion = new Motion();
+let clock: NodeJS.Timeout | null = null, ticked = 0, told = 0;
+function still() { motion.stop(); if (clock) clearInterval(clock); clock = null; }
+function run() {
+  ticked = performance.now();
+  clock ??= setInterval(() => {
+    if (!win || !compact || motion.mode === 'still') return still();
+    const now = performance.now(), m = motion.step(now - ticked, limits(motion.x, motion.y, motion.mode === 'flying' ? 128 : 90));
+    ticked = now;
+    putHim(m.x - HIM.width / 2, m.y - HIM.height / 2);
+    // The page only draws the effect, so half as often is enough.
+    if (m.hitX || m.hitY || m.landed || now - told > 28) { told = now; win.webContents.send('motion', m); }
+    if (m.landed) { still(); keepPlace(); }
+  }, 8);
 }
 function place() {
   if (!win) return;
@@ -152,14 +181,30 @@ function listen() {
     if (!fromHim(e) || on === compact) return;
     keepPlace();
     fill(false);
+    still();
     compact = on === true;
     place();
     remember();
   });
+  const numbers = (...n: unknown[]) => n.every(Number.isFinite);
   ipcMain.on('move', (e, dx: unknown, dy: unknown) => {
-    if (!fromHim(e) || !compact || !memory.spot || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
-    putHim(memory.spot.x + (dx as number), memory.spot.y + (dy as number));
+    if (!fromHim(e) || !compact || !memory.spot || !numbers(dx, dy)) return;
+    still();
+    // On a scaled screen the mouse moves by parts of a pixel. They add up, or slow movements would be lost.
+    part.x += dx as number; part.y += dy as number;
+    const x = Math.trunc(part.x), y = Math.trunc(part.y);
+    part.x -= x; part.y -= y;
+    if (x || y) putHim(memory.spot.x + x, memory.spot.y + y);
   });
+  ipcMain.on('take', (e) => { if (fromHim(e) && compact && memory.spot) { const m = middle(memory.spot); motion.take(m.x, m.y); run(); } });
+  ipcMain.on('pull', (e, dx: unknown, dy: unknown) => { if (fromHim(e) && numbers(dx, dy)) motion.pull(dx as number, dy as number); });
+  ipcMain.on('toss', (e, vx: unknown, vy: unknown) => {
+    if (!fromHim(e) || !compact || !memory.spot || !numbers(vx, vy)) return;
+    const m = middle(memory.spot), most = (v: number) => Math.max(-8, Math.min(8, v));
+    motion.toss(m.x, m.y, most(vx as number), most(vy as number));
+    run();
+  });
+  ipcMain.on('still', (e) => { if (fromHim(e)) still(); });
   ipcMain.on('zones', (e, list: unknown) => {
     if (!fromHim(e) || !Array.isArray(list)) return;
     zones = list.slice(0, 12).filter((z: Zone) => z && [z.x, z.y, z.width, z.height].every(Number.isFinite));

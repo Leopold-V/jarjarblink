@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { FEEL } from '../src/settings.ts';
+import { carry, toss } from './hands.ts';
 import { kindOf } from '../src/files.ts';
 import { Grab, HeldSign, Manners, Presence, Showing, Swing } from '../src/presence.ts';
 
@@ -71,21 +73,88 @@ test('talks about a gesture, but not again and again', () => {
   expect(m.mayTalk('wave', 26_000)).toBe(true);
 });
 
-test('a fist grabs him, blur does not drop him, an open hand lets go', () => {
-  const g = new Grab(), at = (x: number) => ({ x, y: 0 });
-  expect(g.update(at(0), 'Closed_Fist', 0).event).toBeNull();
-  expect(g.update(at(0), 'Closed_Fist', 250).event).toBe('grab');
-  expect(g.update(at(.05), 'Closed_Fist', 320).event).toBeNull();
-  expect(g.update(at(.2), 'Closed_Fist', 390)).toMatchObject({ event: 'move' });
-  expect(g.update(null, '', 500).event).toBeNull();
-  expect(g.update(at(.5), '', 600).event).toBe('move');
-  expect(g.update(at(.5), 'Open_Palm', 700).event).toBe('release');
-  expect(g.carried).toBe(true);
+const at = (x: number, y = 0) => ({ x, y });
+/** Closes a fist and moves it, one picture every 33 ms */
+function carrying(g: Grab, speed = .02) {
+  let t = 0, x = 0;
+  for (; t < 240; t += 33) g.update(at(0), 'Closed_Fist', t, 0);
+  for (let i = 0; i < 8; i++, t += 33) g.update(at((x += speed)), 'Closed_Fist', t, 0);
+  return { t, x };
+}
+test('he stays in the hand when the fist is not recognised for a long time', () => {
+  const g = new Grab();
+  let { t, x } = carrying(g);
+  for (let i = 0; i < 60; i++, t += 33) expect(g.update(at((x += .01)), '', t, i % 7 === 0 ? 2 : 1).event).toBe('move');
+  for (let i = 0; i < 14; i++, t += 33) expect(g.update(null, '', t, 0).event).not.toBe('release');
+  expect(g.update(at(x + .1), '', t, 0).event).toBe('move');
 });
-test('a fist held still is only a fist bump, and a lost hand lets go', () => {
-  const g = new Grab(), h = { x: 0, y: 0 };
-  g.update(h, 'Closed_Fist', 0); g.update(h, 'Closed_Fist', 300);
-  expect(g.update(null, '', 700).event).toBeNull();
-  expect(g.update(null, '', 1000).event).toBe('release');
-  expect(g.carried).toBe(false);
+/** The hand stays open for a while. Returns what happened and when. */
+function opening(g: Grab, x: number, t: number, before = 0) {
+  for (let i = 0; i < 12; i++, t += 33) { const e = g.update(at(x), i < before ? '' : 'Open_Palm', t, i < before ? 2 : 4); if (e.event === 'release') return { ...e, pictures: i + 1 }; }
+  return null;
+}
+test('an open hand lets go quickly, and one doubtful picture does not', () => {
+  const g = new Grab(), { t, x } = carrying(g);
+  expect(g.update(at(x), '', t, 4).event).toBe('move');
+  expect(g.update(at(x), '', t + 33, 1).event).toBe('move');
+  expect(opening(g, x, t + 66)!.pictures).toBeLessThanOrEqual(3);
+});
+test('a throw keeps the speed the hand had before it opened', () => {
+  const fast = new Grab(), f = carrying(fast, .12);
+  expect(opening(fast, f.x + .04, f.t, 3)!.vx * 33).toBeGreaterThan(.1);
+  const slow = new Grab(), s = carrying(slow, .012);
+  expect(opening(slow, s.x, s.t)!.vx * 33).toBeLessThan(.02);
+});
+test('with a camera that is often wrong, fast moves are no throws, and throws are', () => {
+  let mistakes = 0, throws = 0, n = 0;
+  for (const fps of [15, 30, 60]) for (let seed = 0; seed < 60; seed++) {
+    n++;
+    if (carry(new Grab(), seed * 77 + fps, fps, .5 + (seed % 3) * .5) !== null) mistakes++;
+    const r = toss(new Grab(), seed * 91 + fps, fps, 300 + (seed % 3) * 150);
+    if (r && r.late >= 0 && r.speed * 1536 * 1.3 > FEEL.byHand[2]!) throws++;
+  }
+  expect(mistakes / n).toBeLessThan(.03);
+  expect(throws / n).toBeGreaterThan(.95);
+});
+test('one blurred picture in full swing does not make him fly away', () => {
+  const g = new Grab();
+  let { t, x } = carrying(g, .12);
+  expect(g.update(at((x += .1)), '', t, 3).event).toBe('move');
+  expect(g.update(at((x += .1)), '', t + 33, 0).event).toBe('move');
+  expect(g.holding).toBe(true);
+});
+test('swung out of the picture is a throw', () => {
+  const g = new Grab();
+  let t = 0, x = 0;
+  for (; t < 240; t += 33) g.update(at(0), 'Closed_Fist', t, 0);
+  for (let i = 0; i < 8; i++, t += 33) g.update(at((x += .115)), '', t, 0);
+  let thrown = null;
+  for (let i = 0; i < 20 && !thrown; i++, t += 33) { const e = g.update(null, '', t, 0); if (e.event === 'release') thrown = e; }
+  expect(thrown!.vx * 33).toBeCloseTo(.115, 2);
+});
+test('lost in the middle he goes on for a moment, waits, and catches up without a jump', () => {
+  const g = new Grab();
+  let t = 0, x = -.5, moved = 0;
+  for (; t < 240; t += 33) g.update(at(x), 'Closed_Fist', t, 0);
+  for (let i = 0; i < 4; i++, t += 33) moved += g.update(at((x += .1)), '', t, 0).dx;
+  const steps: number[] = [];
+  for (let i = 0; i < 5; i++, t += 33) { x += .1; const s = g.update(null, '', t, 0); steps.push(s.dx); moved += s.dx; }
+  expect(steps[0]).toBeGreaterThan(.05);
+  expect(steps.every((s, i) => i === 0 || s <= steps[i - 1]!)).toBe(true);
+  const back = g.update(at((x += .1)), '', t, 0);
+  moved += back.dx;
+  expect(back.event).toBe('move');
+  expect(moved).toBeCloseTo(x + .5, 5);
+  const calm = new Grab(), c = carrying(calm, .012);
+  calm.update(null, '', c.t + 600, 0);
+  expect(calm.holding).toBe(true);
+  expect(calm.update(null, '', c.t + 1200, 0)).toMatchObject({ event: 'release', vx: 0 });
+});
+test('a fist held still is only a fist bump, and a thumb does not grab him', () => {
+  const g = new Grab();
+  for (let t = 0; t < 600; t += 33) g.update(at(0), 'Closed_Fist', t, 0);
+  opening(g, 0, 600);
+  expect([g.holding, g.carried]).toEqual([false, false]);
+  const thumb = new Grab();
+  for (let t = 0; t < 900; t += 33) expect(thumb.update(at(0), 'Thumb_Up', t, 0).event).toBeNull();
 });

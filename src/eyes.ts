@@ -5,7 +5,7 @@ const MODELS = 'https://storage.googleapis.com/mediapipe-models';
 /** Faces and hands are checked in turn, so each sight carries only one of them. */
 export type Sight =
   | { kind: 'face'; face: { x: number; y: number; facing: boolean; turn: number; pitch: number; tilt: number; size: number } | null }
-  | { kind: 'hand'; hand: { x: number; y: number; size: number } | null; sign: string }
+  | { kind: 'hand'; hand: { x: number; y: number; size: number } | null; sign: string; /** Fingers stretched out, without the thumb */ fingers: number }
   | { kind: 'motion'; x: number; y: number };
 export type Tracking = { face: boolean; hands: boolean };
 
@@ -18,9 +18,17 @@ async function open(stream: MediaStream): Promise<HTMLVideoElement> {
 }
 const still = (v: HTMLVideoElement | null, max: number) => (v?.videoWidth ? toJpeg(v, v.videoWidth, v.videoHeight, max) : null);
 
+/** A finger is stretched when its tip is further from the wrist than its middle joint, whichever way the hand is turned. */
+function stretched(p: { x: number; y: number }[]) {
+  const far = (i: number) => Math.hypot(p[i]!.x - p[0]!.x, (p[i]!.y - p[0]!.y) * .75);
+  return [8, 12, 16, 20].filter((tip) => far(tip) > far(tip - 2) * 1.12).length;
+}
+
 /** His reflexes: finds your face and hand signs inside this browser. No picture leaves it. */
 export class Camera {
   on = false;
+  /** While your hand carries him, only the hand matters: it is followed twice as often. */
+  follow = false;
   private video: HTMLVideoElement | null = null;
   private view: Window = window;
   private timer = 0;
@@ -30,27 +38,32 @@ export class Camera {
 
   /** Resolves with what he can follow. Pictures still work when tracking could not load. */
   async start(onSight: (s: Sight) => void): Promise<Tracking> {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, frameRate: { ideal: 30 }, facingMode: 'user' } });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, frameRate: { ideal: 60 }, facingMode: 'user' } });
     this.video = await open(stream);
     this.on = true;
     await this.load();
     if (!this.on) return { face: false, hands: false };
-    let handsNext = false, frame = -1, count = 0;
+    let handsNext = false, ran = 0, frame = -1, count = 0;
     this.found = false;
     this.since = performance.now();
     this.tick = () => {
-      if (!this.video?.videoWidth || this.video.currentTime === frame) return;
+      // Every new picture counts while he is carried. Otherwise 30 a second are plenty, and leave the computer in peace.
+      const wait = this.follow ? 0 : 30;
+      if (!this.video?.videoWidth || this.video.currentTime === frame || performance.now() - ran < wait) return;
+      ran = performance.now();
       frame = this.video.currentTime;
-      if (++count % 3 === 0) { const m = this.motion(this.video); if (m) onSight(m); }
+      if (!this.follow && ++count % 3 === 0) { const m = this.motion(this.video); if (m) onSight(m); }
       this.checkCard();
-      handsNext = this.faces ? !handsNext && !!this.hands : true;
+      handsNext = this.follow && this.hands ? true : this.faces ? !handsNext && !!this.hands : true;
       if (this.busy || (!this.faces && !this.hands)) return;
       const now = performance.now();
       if (handsNext) {
         const r = this.hands!.recognizeForVideo(this.video, now), g = r.gestures[0]?.[0], points = r.landmarks[0], palm = points?.[9];
         if (palm) this.found = true;
+        // The middle of the palm moves less than any single point when the hand closes or turns.
+        const middle = points && [0, 5, 9, 13, 17].map((i) => points[i]!).reduce((a, p) => ({ x: a.x + p.x / 5, y: a.y + p.y / 5 }), { x: 0, y: 0 });
         const xs = points?.map((p) => p.x) ?? [], ys = points?.map((p) => p.y) ?? [];
-        onSight({ kind: 'hand', hand: palm ? { x: -(palm.x * 2 - 1), y: palm.y * 2 - 1, size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) } : null, sign: points && this.hush(points, now) ? 'Hush' : g && g.score > 0.5 && g.categoryName !== 'None' ? g.categoryName : '' });
+        onSight({ kind: 'hand', fingers: points ? stretched(points) : 0, hand: middle ? { x: -(middle.x * 2 - 1), y: middle.y * 2 - 1, size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) } : null, sign: points && this.hush(points, now) ? 'Hush' : g && g.score > 0.5 && g.categoryName !== 'None' ? g.categoryName : '' });
       } else {
         const p = this.faces!.detectForVideo(this.video, now).faceLandmarks[0];
         if (!p) return onSight({ kind: 'face', face: null });
@@ -108,7 +121,7 @@ export class Camera {
       }));
       this.hands ??= await attempt('Hand', (delegate) => GestureRecognizer.createFromOptions(files, {
         baseOptions: { modelAssetPath: `${MODELS}/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task`, delegate },
-        runningMode: 'VIDEO', numHands: 1, minHandDetectionConfidence: .4, minTrackingConfidence: .4,
+        runningMode: 'VIDEO', numHands: 1, minHandDetectionConfidence: .35, minHandPresenceConfidence: .35, minTrackingConfidence: .3,
       }));
       // The first picture takes seconds while the graphics card prepares. Better now than once he looks awake.
       const blank = Object.assign(document.createElement('canvas'), { width: 64, height: 48 });
@@ -143,7 +156,7 @@ export class Camera {
   moveTo(view: Window) {
     this.view.clearInterval(this.timer);
     this.view = view;
-    if (this.on && this.tick) this.timer = view.setInterval(this.tick, 33);
+    if (this.on && this.tick) this.timer = view.setInterval(this.tick, 8);
   }
 
   stop() {

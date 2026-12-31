@@ -4,11 +4,16 @@ interface BuddyApp {
   ready(): Promise<{ compact: boolean; up: boolean } | null>;
   compact(on: boolean): void;
   move(dx: number, dy: number): void;
+  /** Carried by hand: the app moves him smoothly. pull is in pixels, toss in pixels per ms. */
+  hold(): void;
+  pull(dx: number, dy: number): void;
+  toss(vx: number, vy: number): void;
+  still(): void;
   /** The places that react to the mouse. Everywhere else, clicks go to what is behind him. */
   zones(list: { x: number; y: number; width: number; height: number; round: boolean }[]): void;
   onSide(f: (up: boolean) => void): void;
   onOver(f: (over: boolean) => void): void;
-  onEdge(f: (x: boolean, y: boolean) => void): void;
+  onMotion(f: (m: { vx: number; vy: number; hitX: boolean; hitY: boolean; landed: boolean }) => void): void;
   moved(): void;
   hide(): void;
   /** Saves one of his files in your Downloads, then opens it, or shows it if it is not a plain document. */
