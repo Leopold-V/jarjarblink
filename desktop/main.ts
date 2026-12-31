@@ -281,7 +281,13 @@ app.on('before-quit', (e) => {
   if (!server) return;
   // Give the helper time to switch off his computer.
   e.preventDefault();
-  const force = setTimeout(() => server?.kill(), 8000);
-  server.once('exit', () => { clearTimeout(force); server = null; app.exit(0); });
+  const leave = () => {
+    server = null;
+    // He must never stay behind unseen: he would block the next start.
+    setTimeout(() => process.kill(process.pid, 'SIGKILL'), 2000);
+    app.exit(0);
+  };
+  const force = setTimeout(() => { server?.kill(); leave(); }, 8000);
+  server.once('exit', () => { clearTimeout(force); leave(); });
   server.postMessage('stop');
 });

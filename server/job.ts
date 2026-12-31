@@ -1,7 +1,8 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Action, Computer } from './computer.ts';
 import { search } from './search.ts';
 import { NORMAL, tuned } from './tune.ts';
-import type { Prompt, Provider } from './types.ts';
+import { ProviderError, type Prompt, type Provider } from './types.ts';
 
 export type JobEvent =
   | { kind: 'step'; note: string; point?: { x: number; y: number } }
@@ -11,13 +12,19 @@ export type JobEvent =
   | { kind: 'stopped' };
 type Step = { note: string; action: string };
 const MAX_STEPS = 60;
+/** How long he waits before thinking again after a failed answer, in ms */
+const AGAIN = [2000, 8000, 20_000];
+const FAILED = {
+  en: { lost: 'I lost the thread on that one, so I stopped.', refuses: 'My computer keeps refusing. I had to stop.', long: 'That took too many steps, so I stopped.', busy: 'I reached the usage limit, so I had to stop. Give me a while, then ask again.', key: 'I cannot reach my own thoughts: there is a problem with the AI account.', broke: 'Something broke on my side, and trying again did not help.' },
+  fr: { lost: "J'ai perdu le fil sur ce coup-là, alors je me suis arrêté.", refuses: "Mon ordinateur refuse tout ce que je lui demande. J'ai dû m'arrêter.", long: "Ça demandait trop d'étapes, alors je me suis arrêté.", busy: "J'ai atteint la limite d'utilisation, alors j'ai dû m'arrêter. Laisse-moi un moment, puis redemande-moi.", key: "Je n'arrive plus à réfléchir : il y a un problème avec le compte de l'IA.", broke: "Quelque chose a cassé de mon côté, et réessayer n'a rien changé." },
+};
 /** These change nothing on the screen, so there is nothing to wait for. */
 const QUIET = new Set(['search', 'page', 'weather', 'read', 'save', 'make', 'look']);
 /** These answer with the page in his browser, so no picture is needed after them. */
 const PAGE = new Set(['go', 'tap', 'fill', 'down', 'up', 'back', 'see']);
 const POINTS = new Set(['click', 'double_click', 'right_click', 'move', 'drag', 'scroll']);
 
-export function jobPrompt(task: string, steps: Step[], picture: string, language: 'en' | 'fr', name: string, freedom = NORMAL.freedom, searches = false, page: string | null = null): Prompt {
+export function jobPrompt(task: string, steps: Step[], picture: string, language: 'en' | 'fr', name: string, freedom = NORMAL.freedom, searches = false, page: string | null = null, added: string[] = []): Prompt {
   const system = `You are ${name}, working on your own computer on a side job for the colleague next to you. You see your screen, or the page in your browser as text, and choose what to do next.
 
 Answer in exactly two lines:
@@ -71,11 +78,14 @@ ${tuned('freedom', { ...NORMAL, freedom }) && `- ${tuned('freedom', { ...NORMAL,
   const history = steps.slice(-14).map((s, i, a) => `${steps.length - a.length + i + 1}. ${s.note} -> ${a.length - i > 4 && s.action.length > 2500 ? `${s.action.slice(0, 2500)}\n(shortened: read it again if you need the rest)` : s.action}`).join('\n');
   return {
     system, history: [],
-    message: `Now: ${new Date().toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}\nThe job: ${task}\n\n${history ? `What you did so far:\n${history}` : 'You have not started yet.'}\n\n${page === null ? 'This is your screen now.' : `This is the page in your browser now:\n${page}\n(end of the page)\n\n`}What is your next action?`,
+    message: `Now: ${new Date().toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}\nThe job: ${task}\n${added.length ? `Your colleague added since, and this counts more than the first request:\n${added.map((a) => `- ${a}`).join('\n')}\n` : ''}\n${history ? `What you did so far:\n${history}` : 'You have not started yet.'}\n\n${page === null ? 'This is your screen now.' : `This is the page in your browser now:\n${page}\n(end of the page)\n\n`}What is your next action?`,
     images: page === null ? [{ label: 'your screen', mediaType: 'image/jpeg', base64: picture }] : [],
     series: true,
   };
 }
+
+/** Long texts often come with real line breaks inside the quotes, which JSON does not allow. */
+const tidy = (json: string) => json.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (s) => s.replace(/\r?\n/g, '\\n').replace(/\t/g, '\\t'));
 
 export function parseStep(raw: string): { note: string; act: Action; acts: Action[] } | null {
   const text = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
@@ -90,7 +100,7 @@ export function parseStep(raw: string): { note: string; act: Action; acts: Actio
     else if (c === '{' || c === '[') depth++;
     else if ((c === '}' || c === ']') && --depth === 0) {
       try {
-        const found = JSON.parse(text.slice(from, i + 1)) as Action | Action[], acts = (Array.isArray(found) ? found : [found]).slice(0, 4);
+        const found = JSON.parse(tidy(text.slice(from, i + 1))) as Action | Action[], acts = (Array.isArray(found) ? found : [found]).slice(0, 4);
         const valid = (a: Action) => typeof a?.action === 'string' && !(POINTS.has(a.action) && a.action !== 'scroll' && !(Number.isFinite(a.x) && Number.isFinite(a.y)));
         if (!acts.length || !acts.every(valid)) return null;
         return { note: (text.match(/NOTE\W*:\s*(.+)/i)?.[1] ?? '').replace(/\*+/g, '').trim().slice(0, 200), act: acts[0]!, acts };
@@ -114,6 +124,7 @@ export class Job {
   over = false;
   events: JobEvent[] = [];
   private steps: Step[] = [];
+  private added: string[] = [];
   private abort = new AbortController();
   private listeners = new Set<() => void>();
   private answerTo: ((text: string) => void) | null = null;
@@ -134,6 +145,8 @@ export class Job {
     });
   }
   answer(text: string) { this.answerTo?.(text); }
+  /** Something you want on top, while he is working. */
+  tell(text: string) { if (!this.over) this.added.push(text); }
   /** While the user has the mouse, he waits. */
   pause(on: boolean) {
     if (this.paused && !on) this.steps.push({ note: 'My colleague used the computer and gave it back', action: 'look at the screen again' });
@@ -146,6 +159,21 @@ export class Job {
     if (!key || !query.trim()) return { problem: 'no search here: use the browser', text: null };
     return search(query, key, signal).then((text) => ({ problem: null, text }), (e: unknown) => ({ problem: e instanceof Error ? e.message : 'the search failed', text: null }));
   }
+  /** One thought. A slow or missing answer is no reason to throw the work away. */
+  private async think(provider: Provider, prompt: Prompt, signal: AbortSignal): Promise<string> {
+    for (let n = 0; ; n++) {
+      try {
+        let raw = '';
+        for await (const piece of provider(prompt, AbortSignal.any([signal, AbortSignal.timeout(180_000)]))) raw += piece;
+        return raw;
+      } catch (e) {
+        const hopeless = e instanceof ProviderError && ['no_key', 'bad_key', 'no_credit', 'not_logged_in'].includes(e.code);
+        if (signal.aborted || hopeless || n >= AGAIN.length) throw e;
+        console.error('Job, trying again:', e instanceof Error ? e.message : e);
+        await sleep(AGAIN[n]!, undefined, { signal });
+      }
+    }
+  }
   /** If his computer stopped by itself, he starts it again and carries on. */
   private async look(computer: Computer) {
     try { return await computer.picture(); } catch { /* try once more after a restart */ }
@@ -156,20 +184,20 @@ export class Job {
 
   async run(computer: Computer, provider: Provider, language: 'en' | 'fr', name: string, freedom = NORMAL.freedom, searchKey = '') {
     const signal = this.abort.signal, before = await computer.files().catch(() => []);
+    const why = FAILED[language];
     let wrong = 0, page: string | null = null;
     try {
       for (let i = 0; i < MAX_STEPS && !this.over; i++) {
         while (this.paused && !this.over) await this.change(signal);
         if (this.over) return;
-        const prompt = jobPrompt(this.task, this.steps, page === null ? await this.look(computer) : '', language, name, freedom, !!searchKey, page);
-        let raw = '';
-        for await (const piece of provider(prompt, AbortSignal.any([signal, AbortSignal.timeout(90_000)]))) raw += piece;
+        const prompt = jobPrompt(this.task, this.steps, page === null ? await this.look(computer) : '', language, name, freedom, !!searchKey, page, this.added);
+        const known = this.added.length, raw = await this.think(provider, prompt, signal);
         if (this.over) return;
         // The user took over while he was thinking: his plan is for an old screen.
         if (this.paused) { page = null; continue; }
         const step = parseStep(raw);
         if (!step) {
-          if (++wrong > 3) return this.emit({ kind: 'failed', text: 'I lost the thread on that one.' });
+          if (++wrong > 3) return this.emit({ kind: 'failed', text: why.lost });
           this.steps.push({ note: 'My answer was not a valid action', action: 'answer with NOTE and DO' });
           continue;
         }
@@ -177,6 +205,8 @@ export class Job {
         for (const [n, act] of step.acts.entries()) {
           // Opening the browser gives a page too, whichever way he says it.
           const browsing = PAGE.has(act.action) || (act.action === 'open' && act.app === 'browser' && !!(act.url || act.file));
+          // You asked for more while he was finishing: he goes on.
+          if (act.action === 'done' && this.added.length > known) { this.steps.push({ note, action: 'I was about to finish, but my colleague added something' }); break; }
           if (act.action === 'done') return this.emit({ kind: 'done', text: String(act.text ?? note).slice(0, 800), files: handover(await computer.files().catch(() => []), act.files, before) });
           if (act.action === 'ask') {
             this.waiting = true;
@@ -202,18 +232,18 @@ export class Job {
           if (browsing && text !== null) page = text;
           else if (!QUIET.has(act.action) || act.action === 'look' || (browsing && problem)) page = null;
           wrong = problem ? wrong + 1 : 0;
-          if (wrong > 5) return this.emit({ kind: 'failed', text: 'My computer keeps refusing. I had to stop.' });
+          if (wrong > 5) return this.emit({ kind: 'failed', text: why.refuses });
           this.steps.push({ note, action: JSON.stringify(act).slice(0, 300) + (problem ? ` (did not work: ${problem})` : text !== null && !browsing ? `\nIt says:\n${text}\n(end)` : '') });
           await new Promise((r) => setTimeout(r, act.action === 'wait' ? 2500 : QUIET.has(act.action) || browsing ? 0 : 700));
           // The plan was made for a screen that did not come, or he must read something before going on.
           if (problem || (text !== null && !(browsing && PAGE.has(next?.action ?? '')))) break;
         }
       }
-      if (!this.over) this.emit({ kind: 'failed', text: 'That took too many steps, so I stopped.' });
+      if (!this.over) this.emit({ kind: 'failed', text: why.long });
     } catch (e) {
       if (this.over) return;
       console.error('Job:', e instanceof Error ? e.message : e);
-      this.emit({ kind: 'failed', text: 'Something broke on my side. The terminal shows what.' });
+      this.emit({ kind: 'failed', text: e instanceof ProviderError && e.code === 'busy' ? why.busy : e instanceof ProviderError && e.code !== 'failed' ? why.key : why.broke });
     }
   }
 }

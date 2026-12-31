@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ProviderError, type Prompt, type Provider } from './types.ts';
 
 type Env = Record<string, string | undefined>;
@@ -15,7 +16,8 @@ export function nebiusBody(p: Prompt, model: string) {
   return {
     model,
     stream: true,
-    max_tokens: p.quick ? 220 : 700,
+    // A step of a job may hold a whole report. A spoken answer stays short.
+    max_tokens: p.quick ? 220 : p.series ? 8000 : 700,
     messages: [
       { role: 'system', content: p.system },
       ...p.history.map((t) => ({ role: t.role, content: t.text })),
@@ -62,6 +64,12 @@ export function nebius(env: Env): Provider {
     if (res.status === 400 || res.status === 422) {
       // Some models refuse the thinking switch: ask again without it.
       delete body.chat_template_kwargs;
+      res = await send();
+    }
+    if (res.status === 429 || res.status >= 500) {
+      // Often over in a moment, so he tries once more before saying anything.
+      await res.body?.cancel();
+      await sleep(1200, undefined, { signal });
       res = await send();
     }
     if (!res.ok || !res.body) {

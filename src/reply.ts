@@ -5,21 +5,22 @@ export const DRAWINGS = ['heart', 'star', 'bang', 'spiral', 'note', 'cup', 'chec
 export type Drawing = (typeof DRAWINGS)[number];
 
 /** Splits what the model wrote so far into his mood, a request to look, and the words to say. */
-export function parseReply(raw: string): { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; stop: boolean; body: string; waiting: boolean } {
+export function parseReply(raw: string): { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; tell: string | null; stop: boolean; body: string; waiting: boolean } {
   const s = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trimStart();
   const look = s.match(/^(?:\[\w+\]\s*)?\[look:(camera|screen|computer)\]/);
-  if (look) return { mood: null, look: look[1] as Look, draw: null, job: null, stop: false, body: '', waiting: false };
+  if (look) return { mood: null, look: look[1] as Look, draw: null, job: null, tell: null, stop: false, body: '', waiting: false };
   // The opening tag may arrive in pieces: say nothing until it is complete.
-  if (/^(\[\w+\]\s*)?(\[[^\]]{0,20})?$/.test(s)) return { mood: null, look: null, draw: null, job: null, stop: false, body: '', waiting: true };
+  if (/^(\[\w+\]\s*)?(\[[^\]]{0,20})?$/.test(s)) return { mood: null, look: null, draw: null, job: null, tell: null, stop: false, body: '', waiting: true };
   const tag = s.match(/^\[(\w+)\]\s*/);
   const mood = tag && (MOODS as readonly string[]).includes(tag[1]!.toLowerCase()) ? (tag[1]!.toLowerCase() as Mood) : null;
   const rest = tag ? s.slice(tag[0].length) : s, drawing = rest.match(/^\[draw:\s*(\w+)\]\s*/i);
   const draw = DRAWINGS.find((d) => d === drawing?.[1]?.toLowerCase()) ?? null;
   const words = drawing ? rest.slice(drawing[0].length) : rest;
   const job = words.match(/\[job:\s*([\s\S]+?)\]\s*$/i)?.[1]?.trim() ?? null;
+  const tell = words.match(/\[tell:\s*([\s\S]+?)\]\s*$/i)?.[1]?.trim() ?? null;
   // Instructions in brackets are for the app: never read them aloud, not even half written.
-  const body = words.replace(/\s*\[job:[\s\S]*$/i, '').replace(/\s*\[(draw:[^\]]*|stop)\]/gi, '').replace(/\s*\[[^\]]*$/, '');
-  return { mood, look: null, draw, job, stop: /\[stop\]/i.test(words), body, waiting: false };
+  const body = words.replace(/\s*\[(job|tell):[\s\S]*$/i, '').replace(/\s*\[(draw:[^\]]*|stop)\]/gi, '').replace(/\s*\[[^\]]*$/, '');
+  return { mood, look: null, draw, job, tell, stop: /\[stop\]/i.test(words), body, waiting: false };
 }
 
 /** Takes the complete sentences after `from`, so he can start talking before the reply is finished. */

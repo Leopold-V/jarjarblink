@@ -16,8 +16,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
-  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', yes: 'Yes', no: 'No', sample: 'This is how I sound now.', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', yes: 'Oui', no: 'Non', sample: 'Voilà comment je parle maintenant.', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', yes: 'Yes', no: 'No', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', yes: 'Oui', no: 'Non', sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -100,6 +100,29 @@ async function say(text: string, mood: Mood | null) {
   });
 }
 
+/** A job that waits for his computer to switch on */
+let queued: string | null = null, whyOff = '';
+/** Starts a job, or adds to the one he is doing. His computer switches on by itself. */
+async function begin(job: string | null, extra: string | null) {
+  const more = extra ?? job!;
+  if (queued) { queued += `\nAlso: ${more}`; log('event', `He took note: ${more}`); return; }
+  if (desk.job && (await desk.tell(more))) { log('event', `He took note: ${more}`); return; }
+  // The job ended just before your words arrived: they become the next one.
+  let task = job ?? `${more} (this adds to the job you have just finished: its files are in the Shared folder)`;
+  if (!desk.ready) {
+    queued = task;
+    startDesk();
+    await desk.open();
+    if (!queued) return;
+    task = queued;
+    queued = null;
+    if (!desk.ready) { log('event', 'He could not start the job'); desk.onEvent({ kind: 'failed', text: /^Docker/.test(whyOff) ? LINES[lang].docker : LINES[lang].off }); return; }
+  }
+  const ok = await desk.start(task, lang, tuneOf(settings));
+  sounds.play(ok ? 'start' : 'trouble');
+  log('event', ok ? `He started a job: ${task}` : 'He could not start the job');
+}
+
 async function turn(text: string, shown = text, { look = false, light = false } = {}) {
   // Saying yes after he asked to look is enough.
   if (!look && camera.on && performance.now() - offeredAt < 20_000 && /^\W*(oui|ouais|ok|okay|vas-y|d.accord|bien s.r|yes|yeah|yep|sure|go ahead|please)\b/i.test(text)) { text = `${text} ${LINES[lang].show}`; look = true; }
@@ -142,7 +165,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
       const raw = await think({
         language: lang, tune: tuneOf(settings), turns, senses, noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
-        computer: desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name) } : null,
+        computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name) } : null,
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
         images: [...pictures, ...extra],
       }, mine.signal, (soFar) => hear(soFar, false));
@@ -157,8 +180,8 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       }
       hear(raw, true);
       reply = p.body.trim();
-      if (p.stop) void desk.stopJob();
-      if (p.job && desk.ready && !desk.job) { const task = p.job; void desk.start(task, lang, tuneOf(settings)).then((ok) => { sounds.play(ok ? 'start' : 'trouble'); log('event', ok ? `He started a job: ${task}` : 'He could not start the job'); }); }
+      if (p.stop) { queued = null; void desk.stopJob(); }
+      if (p.job || p.tell) void begin(p.job, p.tell);
       await Promise.all(talks);
       break;
     }
@@ -733,7 +756,7 @@ desk.onChange = () => {
   // Answered, by voice, by hand or in the other box
   if (news?.kind === 'ask' && !desk.waiting) heardNews();
 };
-desk.onStatus = (s) => { $('doing').textContent = s.detail; if (s.state === 'ready') sounds.play('on'); if (s.state === 'failed') { sounds.play('trouble'); note(s.detail); deskView(false); } };
+desk.onStatus = (s) => { $('doing').textContent = s.detail; if (s.state === 'ready') sounds.play('on'); if (s.state === 'failed') { whyOff = s.detail; sounds.play('trouble'); note(s.detail); deskView(false); } };
 desk.onEvent = (e) => {
   if (e.kind === 'step') { face.lookAt(e.point ? e.point.x / 500 - 1 : 0, -.9, 1600); return; }
   if (e.kind === 'stopped') { heardNews(); return void log('event', 'The job was stopped'); }
@@ -754,7 +777,7 @@ desk.onEvent = (e) => {
   void speakUp();
 };
 $('computer').addEventListener('click', () => {
-  if (document.body.classList.contains('computer')) { deskView(false); sounds.play('off'); void desk.close(); return; }
+  if (document.body.classList.contains('computer')) { queued = null; deskView(false); sounds.play('off'); void desk.close(); return; }
   if (window.buddyApp && page.contains('simple')) simple(false);
   startDesk();
   void desk.open();
