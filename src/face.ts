@@ -1,77 +1,122 @@
+import { Glass, HALF, STRIDE, type EyeShape } from './glass.ts';
 import type { Mood } from './reply.ts';
+import { CLOSED, figure, POINTS, type Figure } from './thread.ts';
 
-type Look = { color: string; lid: number; low: number; tilt: number; pupil: number; curve: number; wide: number; open: number; brow: number; browTilt: number; odd: number };
-/** Every mood is one set of numbers. The face eases from one to the next. */
+type Look = { top: string; bottom: string; w: number; h: number; arch: number; tilt: number; odd: number; head: number; lean: number };
+/** Every mood is one shape of light. arch: bends the eyes up, tilt: leans them, odd: makes one larger, head: turns him. */
 export const LOOKS: Record<Mood, Look> = {
-  calm:      { color: '#f4b942', lid: .16, low: .02, tilt: 0,   pupil: 1,    curve: 26,  wide: 90,  open: 0,  brow: 0,   browTilt: 0,   odd: 0 },
-  happy:     { color: '#ff8f66', lid: .06, low: .2,  tilt: 0,   pupil: 1.15, curve: 62,  wide: 130, open: 14, brow: -22, browTilt: 0,   odd: 0 },
-  curious:   { color: '#74c7b5', lid: .02, low: 0,   tilt: -4,  pupil: 1.2,  curve: 14,  wide: 60,  open: 0,  brow: -26, browTilt: -10, odd: 1 },
-  thinking:  { color: '#a7b7ec', lid: .3,  low: .12, tilt: -6,  pupil: .88,  curve: -4,  wide: 58,  open: 0,  brow: -4,  browTilt: 8,   odd: 1 },
-  surprised: { color: '#ff9dc0', lid: -.1, low: 0,   tilt: 0,   pupil: .66,  curve: 0,   wide: 40,  open: 46, brow: -52, browTilt: 0,   odd: 0 },
-  worried:   { color: '#a3b8c6', lid: .2,  low: .06, tilt: 13,  pupil: 1.08, curve: -34, wide: 78,  open: 0,  brow: -14, browTilt: -20, odd: 0 },
-  focused:   { color: '#e9a23b', lid: .32, low: .16, tilt: -11, pupil: .92,  curve: 4,   wide: 70,  open: 0,  brow: 16,  browTilt: 16,  odd: 0 },
-  sleepy:    { color: '#a29dd0', lid: .7,  low: .05, tilt: 4,   pupil: 1,    curve: 10,  wide: 56,  open: 0,  brow: 12,  browTilt: -6,  odd: 0 },
+  calm:      { top: '#b4f0ff', bottom: '#6ea6ff', w: .105, h: .165, arch: 0,    tilt: 0,    odd: 0,   head: 0,  lean: 0 },
+  happy:     { top: '#ffe6b0', bottom: '#ff9a86', w: .165, h: .05,  arch: .085, tilt: 0,    odd: 0,   head: 2,  lean: .03 },
+  curious:   { top: '#c2ffe6', bottom: '#46d2c4', w: .115, h: .165, arch: 0,    tilt: .06,  odd: .28, head: -6, lean: .05 },
+  thinking:  { top: '#e0d2ff', bottom: '#8580ff', w: .052, h: .052, arch: 0,    tilt: 0,    odd: 0,   head: 3,  lean: -.02 },
+  surprised: { top: '#ffffff', bottom: '#a9dcff', w: .15,  h: .2,   arch: 0,    tilt: 0,    odd: 0,   head: 0,  lean: -.05 },
+  worried:   { top: '#ffd0b0', bottom: '#ff7482', w: .13,  h: .085, arch: .02,  tilt: -.32, odd: 0,   head: -3, lean: 0 },
+  focused:   { top: '#fff3b4', bottom: '#f5b146', w: .145, h: .062, arch: 0,    tilt: .16,  odd: 0,   head: 0,  lean: .06 },
+  sleepy:    { top: '#9db0d2', bottom: '#5c6c96', w: .15,  h: .011, arch: -.04, tilt: 0,    odd: 0,   head: 4,  lean: -.04 },
 };
-const darker = (c: string) => '#' + c.slice(1).match(/../g)!.map((h) => Math.round(parseInt(h, 16) * .8).toString(16).padStart(2, '0')).join('');
-const SVG = `<svg viewBox="0 0 1000 600" aria-hidden="true"><defs>
-<clipPath id="eye0"><ellipse cx="320" cy="270" rx="128" ry="150"/></clipPath><clipPath id="eye1"><ellipse cx="680" cy="270" rx="128" ry="150"/></clipPath></defs>
-<g class="head">${[0, 1].map((i) => `<g clip-path="url(#eye${i})"><ellipse cx="${320 + i * 360}" cy="270" rx="128" ry="150" fill="#fff"/>
-<g class="iris"><circle r="68" fill="#3b2f63"/><circle class="pupil" r="42" fill="#120e1c"/><circle cx="-24" cy="-27" r="16" fill="#fff"/><circle cx="22" cy="24" r="7" fill="#fff" opacity=".8"/></g>
-<rect class="lid up" width="400" height="400"/><ellipse class="lid low" cx="${320 + i * 360}" rx="210" ry="200"/></g>`).join('')}
-<path class="brow" fill="none" stroke="#1d1a26" stroke-width="20" stroke-linecap="round"/><path class="brow" fill="none" stroke="#1d1a26" stroke-width="20" stroke-linecap="round"/>
-<path class="mouth" fill="#1d1a26" stroke="#1d1a26" stroke-width="16" stroke-linejoin="round"/></g></svg>`;
-
+const VOICE = 8, SMALL = .56;
 export type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
+type Move = { kind: 'nod' | 'shake' | 'sway' | 'wink' | 'flinch'; at: number };
+const LENGTH: Record<Move['kind'], number> = { nod: 700, shake: 850, sway: 1500, wink: 460, flinch: 650 };
+const TAU = Math.PI * 2;
+/** In these signs his eyes stay, or become the dot. In the others they step aside. */
+const WITH_EYES: Figure[] = ['ask', 'bang', 'lens', 'coil'];
+const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+
+/** Moves like something with weight: quick, with a slight overshoot. */
+class Spring {
+  value: number;
+  private speed = 0;
+  private k: number;
+  private damping: number;
+  constructor(value: number, k: number, damping: number) { this.value = value; this.k = k; this.damping = damping; }
+  to(goal: number, dt: number) {
+    for (let left = dt / 1000; left > 0; left -= .008) {
+      const s = Math.min(.008, left);
+      this.speed += ((goal - this.value) * this.k - this.speed * this.damping) * s;
+      this.value += this.speed * s;
+    }
+    return this.value;
+  }
+}
 
 export class Face {
   mood: Mood = 'calm';
   phase: Phase = 'idle';
   /** The window that draws him. It changes when he floats, because hidden tabs stop drawing. */
   view: Window = window;
-  private el: HTMLElement;
-  private parts: Record<'iris' | 'pupil' | 'up' | 'low' | 'brow', SVGElement[]> & { head: SVGElement; mouth: SVGElement; lids: SVGElement[] };
-  private now = { ...LOOKS.calm };
-  private gaze = { x: 0, y: 0 };
+  /** Reads how loud each part of his voice is right now, from 0 to 1. Empty when he makes no sound. */
+  voice: (() => number[]) | null = null;
+  private glass = new Glass();
+  private shape = Object.fromEntries((['w', 'h', 'arch', 'tilt', 'odd'] as const).map((k) => [k, new Spring(LOOKS.sleepy[k], 190, 17)])) as Record<'w' | 'h' | 'arch' | 'tilt' | 'odd', Spring>;
+  private top = rgb(LOOKS.sleepy.top);
+  private bottom = rgb(LOOKS.sleepy.bottom);
+  private gx = new Spring(0, 260, 25);
+  private gy = new Spring(0, 260, 25);
+  private roll = new Spring(0, 90, 13);
+  private near = new Spring(0, 60, 12);
+  private apart = new Spring(0, 70, 11);
   private target = { x: 0, y: 0, until: 0 };
   private wander = { x: 0, y: 0, next: 0 };
+  private you = { tilt: 0, lean: 0, until: 0 };
+  private hand = { x: 0, y: 0, glow: 0, until: 0 };
+  private ripples: { x: number; y: number; at: number }[] = [];
+  private mist = 1;
+  private points = Array.from({ length: POINTS }, (_, i) => figure('rest', i / (POINTS - 1), 0, 0, []));
+  private data = new Float32Array(POINTS * STRIDE);
+  private open = 1;
+  private own = .3;
+  private signal: { figure: Figure; until: number } | null = null;
+  private spots = [-1, 1].map(() => ({ x: 0, y: 0, w: .01, h: .01 }));
+  private hide = new Spring(1, 120, 20);
   private blink = 0;
-  private nextBlink = 1500;
+  private nextBlink = 2500;
   private level = 0;
-  private nod = 0;
   private word = 0;
-  private wordOpen = 1;
-  private prev = performance.now();
-  private calmMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private bars = new Array<number>(VOICE).fill(0);
+  private moves: Move[] = [];
+  private start = performance.now();
+  private prev = this.start;
+  private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(el: HTMLElement) {
-    this.el = el;
-    el.innerHTML = SVG;
-    const all = (s: string) => [...el.querySelectorAll<SVGElement>(s)];
-    this.parts = { iris: all('.iris'), pupil: all('.pupil'), up: all('.up'), low: all('.low'), brow: all('.brow'), lids: all('.lid'), head: all('.head')[0]!, mouth: all('.mouth')[0]! };
+    el.append(this.glass.canvas);
     this.set('calm');
-    this.loop(this.prev);
+    this.loop();
   }
 
   set(mood: Mood) {
     this.mood = mood;
-    const c = LOOKS[mood].color;
-    for (const l of this.parts.lids) l.style.fill = darker(c);
-    for (const d of new Set([document, this.el.ownerDocument])) d.documentElement.style.setProperty('--skin', c);
+    document.documentElement.style.setProperty('--light', LOOKS[mood].top);
   }
   lookAt(x: number, y: number, ms = 1500) {
     const f = (v: number) => Math.max(-1, Math.min(1, v));
     this.target = { x: f(x), y: f(y), until: performance.now() + ms };
   }
+  /** Follows the tilt of your head and leans in when you do. */
+  mirror(tilt: number, lean: number) { this.you = { tilt, lean, until: performance.now() + 700 }; }
+  /** Your hand leaves a glow next to him, from -1 to 1 in both directions. */
+  touch(x: number, y: number) {
+    const fresh = performance.now() > this.hand.until + 500;
+    const goal = { x: x * HALF.x, y: -y * HALF.y };
+    this.hand.x = fresh ? goal.x : this.hand.x + (goal.x - this.hand.x) * .55;
+    this.hand.y = fresh ? goal.y : this.hand.y + (goal.y - this.hand.y) * .55;
+    this.hand.until = performance.now() + 260;
+    if (fresh) this.ripple(x, y);
+  }
+  ripple(x: number, y: number) { this.ripples.push({ x: x * HALF.x, y: -y * HALF.y, at: performance.now() }); }
   hear(level: number) { this.level = Math.max(this.level, level); }
-  nodOnce() { this.nod = 1; }
-  sayWord() { this.word = 1; this.wordOpen = .65 + Math.random() * .5; }
+  sayWord() { this.word = .6 + Math.random() * .4; }
+  play(kind: Move['kind']) { if (!this.moves.some((m) => m.kind === kind)) this.moves.push({ kind, at: performance.now() }); }
+  /** Draws a sign with his thread for a moment: a check, a question mark, or a lens while he looks. */
+  sign(figure: Figure, ms: number) { this.signal = { figure, until: performance.now() + ms }; }
   /** Moves the drawing loop to another window. */
-  moveTo(view: Window) { this.view = view; this.set(this.mood); this.loop(performance.now()); }
+  moveTo(view: Window) { this.view = view; this.set(this.mood); this.ripple(0, 0); this.loop(); }
 
   private token = 0;
-  private loop(start: number) {
+  private loop() {
     const token = ++this.token;
-    this.prev = start;
+    this.prev = performance.now();
     const step = () => { if (token !== this.token) return; this.draw(performance.now()); this.view.requestAnimationFrame(step); };
     step();
   }
@@ -79,46 +124,116 @@ export class Face {
   private draw(t: number) {
     const dt = Math.min(120, t - this.prev);
     this.prev = t;
-    const n = this.now, goal = LOOKS[this.mood], k = 1 - Math.exp(-dt / 110);
-    for (const p of ['lid', 'low', 'tilt', 'pupil', 'curve', 'wide', 'open', 'brow', 'browTilt', 'odd'] as const) n[p] += (goal[p] - n[p]) * k;
+    const age = t - this.start, goal = LOOKS[age < 900 ? 'sleepy' : this.mood], ease = 1 - Math.exp(-dt / 200);
+    const w = this.shape.w.to(goal.w, dt), h = this.shape.h.to(goal.h, dt), arch = this.shape.arch.to(goal.arch, dt), tilt = this.shape.tilt.to(goal.tilt, dt), odd = this.shape.odd.to(goal.odd, dt);
+    rgb(goal.top).forEach((v, i) => (this.top[i]! += (v - this.top[i]!) * ease));
+    rgb(goal.bottom).forEach((v, i) => (this.bottom[i]! += (v - this.bottom[i]!) * ease));
 
+    // Asleep, he turns to mist.
+    const asleep = goal === LOOKS.sleepy;
+    this.mist += ((asleep ? 1 : 0) - this.mist) * (1 - Math.exp(-dt / (asleep ? 1400 : 380)));
+    if (this.signal && t > this.signal.until) this.signal = null;
+    const sign = this.signal?.figure ?? null, seconds = t / 1000;
+
+    const thinking = this.phase === 'thinking';
     let aim: { x: number; y: number };
-    if (this.phase === 'thinking') aim = { x: .5, y: -.7 };
+    if (thinking) aim = { x: 0, y: 0 };
     else if (t < this.target.until) aim = this.target;
     else {
       if (t > this.wander.next) {
-        const straight = Math.random() < .6;
-        this.wander = { x: straight ? 0 : Math.random() * 1.4 - .7, y: straight ? 0 : Math.random() * .8 - .4, next: t + 900 + Math.random() * 2600 };
+        const straight = Math.random() < .65;
+        this.wander = { x: straight ? 0 : Math.random() * 1.2 - .6, y: straight ? 0 : Math.random() * .7 - .35, next: t + 1300 + Math.random() * 3000 };
       }
-      aim = this.wander;
+      aim = asleep ? { x: 0, y: .2 } : this.wander;
     }
-    const g = 1 - Math.exp(-dt / 65);
-    this.gaze.x += (aim.x - this.gaze.x) * g;
-    this.gaze.y += (aim.y - this.gaze.y) * g;
+    const gx = this.gx.to(aim.x, dt), gy = this.gy.to(aim.y, dt);
 
-    if (t > this.nextBlink) { this.blink = 1; this.nextBlink = t + (Math.random() < .15 ? 230 : 2200 + Math.random() * 3600); }
-    this.blink = Math.max(0, this.blink - dt / 170);
-    const b = this.calmMotion ? 0 : Math.sin(this.blink * Math.PI);
+    let nod = 0, shake = 0, sway = 0, wink = 0, flinch = 0;
+    this.moves = this.moves.filter((m) => {
+      const p = (t - m.at) / LENGTH[m.kind];
+      if (p >= 1) return false;
+      const fade = Math.sin(p * Math.PI);
+      if (m.kind === 'nod') nod = Math.sin(p * Math.PI * 3) * fade;
+      if (m.kind === 'shake') shake = Math.sin(p * Math.PI * 4) * fade;
+      if (m.kind === 'sway') sway = Math.sin(p * Math.PI * 5) * fade;
+      if (m.kind === 'wink') wink = fade;
+      if (m.kind === 'flinch') flinch = fade;
+      return true;
+    });
+    const you = t < this.you.until ? this.you : { tilt: 0, lean: 0 };
+    const roll = this.roll.to(goal.head + you.tilt * .7, dt), near = this.near.to(goal.lean + you.lean * .1 - flinch * .06, dt);
+
+    if (t > this.nextBlink) { this.blink = 1; this.nextBlink = t + (Math.random() < .12 ? 240 : 2600 + Math.random() * 4200); }
+    this.blink = Math.max(0, this.blink - dt / 190);
+    const b = this.still || thinking ? 0 : Math.sin(this.blink * Math.PI);
     this.level *= Math.exp(-dt / 160);
-    this.nod *= Math.exp(-dt / 240);
-    // The mouth opens on each spoken word and flutters while it closes.
-    this.word *= Math.exp(-dt / 190);
-    const talk = this.phase === 'speaking' ? this.word * this.wordOpen * (.72 + .28 * Math.sin(t / 38)) : 0;
-    const listen = this.phase === 'listening' ? 1 : 0, loud = this.level * listen;
+    this.word *= Math.exp(-dt / 170);
+    const loud = this.phase === 'listening' ? this.level : 0;
 
-    for (const i of [0, 1]) {
-      const x = 320 + i * 360, side = i ? -1 : 1, odd = i ? n.odd * .16 : 0;
-      const lid = Math.max(n.lid + odd - listen * .08 - loud * .12, b * 1.02);
-      this.parts.iris[i]!.setAttribute('transform', `translate(${x + this.gaze.x * 50 + side * 4} ${274 + this.gaze.y * 62})`);
-      this.parts.pupil[i]!.setAttribute('r', String(42 * n.pupil * (1 + loud * .28 + listen * .06)));
-      this.parts.up[i]!.setAttribute('transform', `translate(${x - 200} ${120 + lid * 300 - 400}) rotate(${side * -n.tilt} 200 400)`);
-      this.parts.low[i]!.setAttribute('cy', String(620 - n.low * 300 - b * 30));
-      const y = 78 + n.brow - (i ? n.odd * 22 : 0) - listen * 8 - loud * 16 - talk * 5, bt = n.browTilt * side;
-      this.parts.brow[i]!.setAttribute('d', `M${x - 78} ${y - bt + 8} Q${x} ${y - 20} ${x + 78} ${y + bt + 8}`);
+    const heard = this.phase === 'speaking' ? (this.voice?.() ?? []) : [];
+    const beat = heard.length ? Math.max(...heard) : 0;
+    this.bars = this.bars.map((v, i) => {
+      const to = this.phase === 'speaking' ? (heard.length ? heard[Math.round(i / (VOICE - 1) * (heard.length - 1))]! : this.word * (1 - i / VOICE)) : 0;
+      return v + (to - v) * (1 - Math.exp(-dt / 45));
+    });
+    this.hand.glow += ((t < this.hand.until ? 1 : 0) - this.hand.glow) * (1 - Math.exp(-dt / 130));
+    this.ripples = this.ripples.filter((r) => t - r.at < 2200);
+    const waves = this.still ? [] : this.ripples.map((r) => ({ x: r.x, y: r.y, age: (t - r.at) / 1000 }));
+
+    // What the thread is showing now
+    const shown: Figure = sign ?? (this.phase === 'speaking' ? 'wave' : thinking ? 'loop' : asleep ? 'rest' : this.phase === 'listening' ? 'ring' : 'coil');
+    // Its own changing colours at ease and at work, his mood's colour when he speaks or signals
+    this.own += ((shown === 'coil' ? .62 : shown === 'loop' ? .85 : .12) - this.own) * ease;
+    this.open += ((CLOSED[shown] ? 0 : 1) - this.open) * ease;
+    const shift = { x: gx * .05 + shake * .06, y: -gy * .035 - nod * .03 };
+    for (let i = 0; i < POINTS; i++) {
+      const u = i / (POINTS - 1), [fx, fy, fz] = figure(shown, u, this.still ? 0 : seconds, loud, this.bars), at = this.points[i]!;
+      // One end follows the other, so it seems to pour from one figure into the next.
+      const k = 1 - Math.exp(-dt / (shown === 'wave' ? 45 + u * 40 : 90 + u * 190));
+      at[0] += (fx - at[0]) * k; at[1] += (fy - at[1]) * k; at[2] += (fz - at[2]) * k;
+      let x = at[0] + shift.x * (1 + at[2] * .6), y = at[1] + shift.y * (1 + at[2] * .6);
+      // It reaches for your hand
+      const hx = this.hand.x - x, hy = this.hand.y - y, pull = Math.exp(-(hx * hx + hy * hy) * 9) * this.hand.glow * .55;
+      x += hx * pull; y += hy * pull;
+      for (const r of waves) {
+        const vx = x - r.x, vy = y - r.y, l = Math.hypot(vx, vy) + 1e-4, front = l - r.age * .8;
+        const w = Math.sin(front * 20) * Math.exp(-front * front * 60) * Math.exp(-r.age * 1.8) * .05;
+        x += vx / l * w; y += vy / l * w;
+      }
+      const end = 1 - this.open * (1 - Math.min(1, Math.sin(u * Math.PI) * 5)), depth = 1 + at[2] * .38;
+      const hue = u * 1.25 + (this.still ? 0 : seconds * .07);
+      const mood = i % 2 ? this.top : this.bottom;
+      const rainbow = (c: number) => .56 + .44 * Math.cos(TAU * (hue + c));
+      const o = i * STRIDE;
+      this.data[o] = x; this.data[o + 1] = y;
+      this.data[o + 2] = (.0088 + beat * .002 + loud * .003) * (.45 + .55 * end) * depth;
+      this.data[o + 3] = end * (.62 + at[2] * .34) * (1 - this.mist * .72) * 1.15;
+      [0, .33, .67].forEach((c, j) => (this.data[o + 4 + j] = (mood[j]! + (this.top[j]! - mood[j]!) * .5) * (1 - this.own) + rainbow(c) * this.own));
     }
-    const w = n.wide * (1 - talk * .22), o = n.open + talk * 52, c = n.curve, y = 492 - c * .3;
-    this.parts.mouth.setAttribute('d', `M${500 - w} ${y} Q500 ${y + c * 1.5 - o * .35} ${500 + w} ${y} Q500 ${y + c * 1.5 + o * 1.9} ${500 - w} ${y}Z`);
-    const breath = this.calmMotion ? 0 : Math.sin(t / 1300) * 5, sway = this.phase === 'speaking' && !this.calmMotion ? Math.sin(t / 420) * 1.2 : 0;
-    this.parts.head.setAttribute('transform', `translate(${this.gaze.x * 13} ${breath + this.gaze.y * 9 + this.nod * 18}) rotate(${this.gaze.x * 1.6 - n.odd * 3 + sway} 500 320)`);
+
+    // While he thinks his eyes run along the loop. In a sign they step aside, or become the dot of the question mark.
+    const hidden = this.hide.to(sign && !WITH_EYES.includes(sign) ? 0 : age < 700 ? 0 : 1, dt), apart = this.apart.to(age < 700 ? 0 : 1, dt);
+    const eyes = [-1, 1].map((side) => {
+      const big = 1 + (side > 0 ? odd : -odd * .55), shut = side < 0 ? Math.max(b, wink) : b, squeeze = 1 - shut * .92;
+      const run = figure('loop', (seconds * .16 + (side > 0 ? .5 : 0)) % 1, 0, 0, []);
+      const spot = sign === 'ask' || sign === 'bang' ? { x: 0, y: -.2 } : thinking ? { x: run[0], y: run[1] } : { x: side * .155 * apart, y: this.phase === 'speaking' ? .06 : 0 };
+      const go = this.spots[side < 0 ? 0 : 1]!, k = 1 - Math.exp(-dt / (thinking ? 110 : 130));
+      go.x += (spot.x - go.x) * k; go.y += (spot.y - go.y) * k;
+      const free = thinking || sign === 'ask' || sign === 'bang' ? 0 : 1, round = 1 - free;
+      const ew = round ? .024 : w * SMALL * big * (1 + shut * .22 + loud * .1), eh = round ? .024 : h * SMALL * big * squeeze * (1 - flinch * .6) * (1 + loud * .14 + beat * .05);
+      go.w += (ew - go.w) * (1 - Math.exp(-dt / 60)); go.h += (eh - go.h) * (1 - Math.exp(-dt / (shut > .02 ? 18 : 60)));
+      return {
+        x: go.x + (gx * .1 + shake * .07) * free, y: go.y + (-gy * .07 - nod * .05) * free,
+        w: go.w * hidden, h: go.h * hidden, arch: arch * SMALL * free, tilt: tilt * side * free, round: 1,
+      } satisfies EyeShape;
+    }) as [EyeShape, EyeShape];
+
+    this.glass.draw({
+      eyes, thread: this.data, top: this.top, bottom: this.bottom, merge: Math.max(0, 1 - apart), power: (asleep ? .6 : 1) * Math.max(0, Math.min(1, hidden * 1.4)),
+      mist: this.mist, hand: this.hand, ripples: waves, lean: { x: gx, y: gy },
+    }, seconds, this.view.devicePixelRatio || 1);
+
+    const breath = this.still ? 0 : Math.sin(t / 1700);
+    this.glass.canvas.style.transform = `translate3d(${gx * 5 + shake * 14}px, ${breath * 3 + nod * 8}px, 0) rotate(${(roll + sway * 9).toFixed(2)}deg) scale(${(1 + near * 1.3).toFixed(3)})`;
   }
 }

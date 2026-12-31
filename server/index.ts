@@ -3,9 +3,11 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { buildPrompt, isChatRequest } from './prompt.ts';
+import { buildGlance, isGlanceRequest, parseGlance } from './glance.ts';
 import { claude } from './claude.ts';
 import { nebius } from './nebius.ts';
 import { ProviderError } from './types.ts';
+import { speak, voiceState } from './voice.ts';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const env = process.env;
@@ -52,6 +54,37 @@ async function chat(req: IncomingMessage, res: ServerResponse) {
   res.end();
 }
 
+/** One look at the camera or the screen: he decides if it deserves a reaction. */
+async function glance(req: IncomingMessage, res: ServerResponse) {
+  const body: unknown = await readBody(req, 6_000_000).catch(() => null);
+  if (!isGlanceRequest(body)) return json(res, 400, { code: 'bad_request' });
+  const abort = new AbortController();
+  res.on('close', () => abort.abort());
+  try {
+    let text = '';
+    for await (const piece of provider(buildGlance(body, name), AbortSignal.any([abort.signal, AbortSignal.timeout(25_000)]))) text += piece;
+    json(res, 200, parseGlance(text));
+  } catch (e) {
+    if (abort.signal.aborted) return;
+    console.error('Look failed:', e instanceof Error ? e.message : e);
+    json(res, 502, { code: e instanceof ProviderError ? e.code : 'failed' });
+  }
+}
+
+async function say(req: IncomingMessage, res: ServerResponse) {
+  const body = await readBody(req, 20_000).catch(() => null);
+  const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 1500) : '';
+  if (!text || (body.language !== 'en' && body.language !== 'fr')) return json(res, 400, { code: 'bad_request' });
+  try {
+    const audio = await speak(text, body.language);
+    if (res.destroyed) return;
+    res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length, 'Cache-Control': 'no-store' });
+    res.end(audio);
+  } catch {
+    json(res, 503, { code: 'no_voice' });
+  }
+}
+
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
 async function serveBuilt(req: IncomingMessage, res: ServerResponse) {
   const path = normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname));
@@ -67,7 +100,7 @@ async function serveBuilt(req: IncomingMessage, res: ServerResponse) {
 }
 
 const server = createServer();
-const vite = dev ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server } } }) : null;
+const vite = dev ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server }, watch: { ignored: ['**/voices/**'] } } }) : null;
 
 server.on('request', (req, res) => {
   const host = (req.headers.host ?? '').split(':')[0];
@@ -77,6 +110,9 @@ server.on('request', (req, res) => {
     if (req.headers['x-buddy'] !== '1') return json(res, 403, { code: 'forbidden' });
     if (req.url === '/api/info') return json(res, 200, { name, provider: which, ready: which === 'claude' || !!env.NEBIUS_API_KEY });
     if (req.url === '/api/chat' && req.method === 'POST') return void chat(req, res);
+    if (req.url === '/api/glance' && req.method === 'POST') return void glance(req, res);
+    if (req.url === '/api/speak' && req.method === 'POST') return void say(req, res);
+    if (req.url === '/api/voice/en' || req.url === '/api/voice/fr') return json(res, 200, voiceState(req.url.slice(-2) as 'en' | 'fr'));
     return json(res, 404, { code: 'not_found' });
   }
   if (vite) return vite.middlewares(req, res);

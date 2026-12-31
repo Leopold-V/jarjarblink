@@ -14,12 +14,12 @@ export function claudeContent(p: Prompt) {
   ];
 }
 
-export function claudeOptions(system: string, env: Env, abort: AbortController) {
+export function claudeOptions(system: string, env: Env, abort: AbortController, quick = false) {
   // Without this, a key in the environment would be billed instead of your plan.
   const { ANTHROPIC_API_KEY: _unused, ...rest } = env;
   return {
     systemPrompt: system,
-    model: env.CLAUDE_MODEL || 'sonnet',
+    model: quick ? env.CLAUDE_QUICK_MODEL || 'haiku' : env.CLAUDE_MODEL || 'sonnet',
     // He must not act on your real computer: no built-in tools, no MCP servers, no settings from your machine.
     tools: [] as string[],
     mcpServers: {},
@@ -47,7 +47,7 @@ export function claude(env: Env): Provider {
     async function* input() {
       yield { type: 'user' as const, parent_tool_use_id: null, message: { role: 'user' as const, content: claudeContent(prompt) } };
     }
-    for await (const m of query({ prompt: input(), options: claudeOptions(prompt.system, env, abort) })) {
+    for await (const m of query({ prompt: input(), options: claudeOptions(prompt.system, env, abort, prompt.quick) })) {
       if (m.type === 'stream_event' && m.event.type === 'content_block_delta' && m.event.delta.type === 'text_delta') yield m.event.delta.text;
       if (m.type === 'result' && m.is_error) {
         const text = 'result' in m ? String(m.result) : m.subtype;

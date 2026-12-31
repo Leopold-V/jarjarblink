@@ -27,3 +27,9 @@ test('does not cut numbers or short abbreviations', () => {
 test('keeps French punctuation together', () => {
   expect(takeSentences('Ça te va ? On continue.', 0, true).sentences).toEqual(['Ça te va ?', 'On continue.']);
 });
+test('draws only what it knows, and never reads a drawing aloud', () => {
+  expect(parseReply('[happy] [draw:heart] Well done.')).toMatchObject({ mood: 'happy', draw: 'heart', body: 'Well done.' });
+  expect(parseReply('[happy] [draw:zebra] Well done.')).toMatchObject({ draw: null, body: 'Well done.' });
+  expect(parseReply('[happy] Well done. [draw:star]').body).toBe('Well done.');
+  expect(parseReply('[happy] [draw:he').waiting).toBe(true);
+});

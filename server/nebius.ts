@@ -15,7 +15,7 @@ export function nebiusBody(p: Prompt, model: string) {
   return {
     model,
     stream: true,
-    max_tokens: 700,
+    max_tokens: p.quick ? 220 : 700,
     messages: [
       { role: 'system', content: p.system },
       ...p.history.map((t) => ({ role: t.role, content: t.text })),
