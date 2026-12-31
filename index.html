@@ -26,7 +26,7 @@
   <aside>
     <figure id="view" hidden>
       <video id="preview" muted autoplay playsinline></video>
-      <figcaption><strong id="sees"></strong><label><input id="curious" type="checkbox"> Let him look when I hold something up</label></figcaption>
+      <figcaption><strong id="sees"></strong><span id="live" class="hint"></span></figcaption>
     </figure>
     <section id="table">
       <div class="row"><h2>On the table</h2><button id="add">Add file</button><input id="picker" type="file" multiple hidden></div>
@@ -44,6 +44,7 @@
   <div class="senses">
     <button id="mic" aria-pressed="false">Microphone off</button>
     <button id="cam" aria-pressed="false">Camera off</button>
+    <button id="watch" aria-pressed="false">Live vision off</button>
     <button id="screen" aria-pressed="false">Share screen</button>
   </div>
   <p class="hint" id="note" role="status"></p>

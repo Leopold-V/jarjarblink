@@ -1,14 +1,16 @@
+import type { Glance, GlanceRequest } from '../server/glance.ts';
 import type { ChatRequest, Turn } from '../server/types.ts';
 import { think, BrainError } from './brain.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
 import { HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
-import { parseReply, takeSentences, type Mood } from './reply.ts';
+import { parseReply, takeSentences, type Drawing, type Mood } from './reply.ts';
+import { sketch, Watcher } from './watch.ts';
 import { Ears, loudness, Mouth, type Lang } from './voice.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), curious: $<HTMLInputElement>('curious') };
+const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
   en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', yes: 'Yes', no: 'No', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
@@ -35,6 +37,9 @@ let spoken: string[] = [];
 let askedAt = -Infinity;
 let offeredAt = -Infinity;
 let lastActive = performance.now();
+let live = false;
+let spokeAt = -Infinity;
+const noticed: { text: string; at: number }[] = [];
 
 const note = (t: string) => { ui.note.textContent = t; };
 const press = (b: HTMLElement, on: boolean, label: string) => { b.setAttribute('aria-pressed', String(on)); b.textContent = label; };
@@ -73,6 +78,7 @@ async function say(text: string, mood: Mood | null) {
     ears.pause();
     if (mood) face.set(mood);
     face.phase = 'speaking';
+    spokeAt = performance.now();
     ui.say.textContent = text;
     spoken.push(text);
   });
@@ -98,15 +104,18 @@ async function turn(text: string, shown = text, { look = false, light = false } 
     senses.camera = false;
     if (shot) { extra.push({ label: 'camera', dataUrl: shot }); log('event', 'He looked through the camera', shot); face.sign('lens', 1600); }
   }
+  // With live vision he already sees, so he doesn't have to ask for a picture first.
+  if (live && camera.on && !look) { const shot = camera.glimpse(); if (shot) { senses.camera = false; extra.push({ label: 'camera', dataUrl: shot }); } }
   let reply = '';
   try {
     // He may ask to look once at the camera and once at the screen before answering.
     for (let looks = 0; looks < 3; looks++) {
-      let next = 0, talks: Promise<void>[] = [], bubble: HTMLElement | null = null;
+      let drawn = false, next = 0, talks: Promise<void>[] = [], bubble: HTMLElement | null = null;
       const hear = (raw: string, final: boolean) => {
         if (mine !== current) return;
         const p = parseReply(raw);
         if (p.waiting || p.look) return;
+        if (p.draw && !drawn) { drawn = true; face.sign(p.draw, 1900); }
         const got = takeSentences(p.body, next, final);
         next = got.next;
         bubble ??= log('him', '');
@@ -116,7 +125,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       };
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
       const raw = await think({
-        language: lang, turns, senses,
+        language: lang, turns, senses, noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
         images: [...pictures, ...extra],
       }, mine.signal, (soFar) => hear(soFar, false));
@@ -151,6 +160,8 @@ async function turn(text: string, shown = text, { look = false, light = false } 
   ears.resume();
   rest();
 }
+
+const ago = (at: number) => { const s = (performance.now() - at) / 1000; return s < 90 ? `${Math.round(s)} s ago` : `${Math.round(s / 60)} min ago`; };
 
 /** A short line of his own that costs no AI call. */
 async function quip(text: string, mood: Mood) {
@@ -280,7 +291,8 @@ ui.mic.addEventListener('click', async () => {
   if (!current) rest();
 });
 function earsOff() { stopLevel?.(); stopLevel = null; press(ui.mic, false, 'Microphone off'); note(''); if (!current) rest(); }
-ears.onPartial = (t) => { lastActive = performance.now(); ui.say.textContent = t; if (!current && face.mood !== 'curious') face.set('curious'); };
+let heardAt = -Infinity;
+ears.onPartial = (t) => { heardAt = performance.now(); lastActive = performance.now(); ui.say.textContent = t; if (!current && face.mood !== 'curious') face.set('curious'); };
 ears.onSentence = (t) => void turn(t);
 ears.onProblem = (code) => { earsOff(); note(code === 'denied' ? 'The microphone is blocked. Allow it from the icon in the address bar.' : code === 'offline' ? 'Speech recognition needs an internet connection, and works best in Chrome.' : 'Speech recognition stopped. Turn the microphone on again.'); };
 mouth.onWord = () => face.sayWord();
@@ -310,7 +322,7 @@ function show(mood: Mood, ms = 1800) {
 const manners = new Manners(), offers = new Manners(0, 60_000);
 function remark(about: string, what: string, shown: string) {
   if (current || !manners.mayTalk(about, performance.now())) return;
-  void turn(`(No words from me, just a gesture: ${what}. Answer it out loud in one short, natural sentence, the way a colleague at the next desk would, linked to what we were doing if there is something. Do not describe or name the gesture, do not greet me again, and do not repeat an earlier line.)`, shown, { light: true });
+  void turn(`(No words from me, just a gesture: ${what}. Answer it out loud in one short, natural sentence, the way a colleague at the next desk would, linked to what we were doing if there is something. If you see me, use what you see. Do not describe or name the gesture, do not greet me again, and do not repeat an earlier line.)`, shown, { light: true });
 }
 /** A nod, a shake or a thumb answers the question he has just asked. */
 function answer(yes: boolean, how: string) {
@@ -374,7 +386,7 @@ function onSight(s: Sight) {
   }
   if (!sign) {
     if (!current && showing.update(s.hand, s.sign, now)) {
-      if (ui.curious.checked) void turn(LINES[lang].show, 'You showed him something', { look: true });
+      if (live) watchers.camera.now();
       else if (offers.mayTalk('look', now)) void quip(LINES[lang].may, 'curious').then(() => { offeredAt = performance.now(); face.sign('ask', 6000); });
     }
     return;
@@ -397,7 +409,7 @@ function cameraOff() {
   press(ui.cam, false, 'Camera off');
 }
 ui.cam.addEventListener('click', async () => {
-  if (camera.on) { cameraOff(); note(''); return; }
+  if (camera.on) { cameraOff(); note(''); if (!screen.on) setLive(false); return; }
   press(ui.cam, true, 'Starting');
   note('Waking up his eyes. The first time can take a few seconds.');
   await new Promise((r) => setTimeout(r, 60));
@@ -419,9 +431,85 @@ ui.cam.addEventListener('click', async () => {
 });
 ui.screen.addEventListener('click', async () => {
   const off = () => press(ui.screen, false, 'Share screen');
-  if (screen.on) { screen.stop(); off(); return; }
-  try { await screen.start(off); press(ui.screen, true, 'Sharing screen'); note('Ask him about what is on your screen. He gets a picture only when he looks.'); } catch { off(); }
+  if (screen.on) { screen.stop(); off(); if (!camera.on) setLive(false); return; }
+  try { await screen.start(() => { off(); if (!camera.on) setLive(false); }); watchers.screen.now(); press(ui.screen, true, 'Sharing screen'); note('Ask him about what is on your screen. He gets a picture only when he looks.'); } catch { off(); }
 });
+
+/* ---------- live vision: the AI itself looks when something changes ---------- */
+const watchers = { camera: new Watcher(5000, 7), screen: new Watcher(8000, 2.2) };
+const before: Record<'camera' | 'screen', string | null> = { camera: null, screen: null };
+let looking = false, looks = 0, troubles = 0, typedAt = -Infinity;
+ui.text.addEventListener('input', () => { typedAt = performance.now(); });
+
+function setLive(on: boolean) {
+  live = on;
+  press(ui.watch, on, on ? 'Live vision on' : 'Live vision off');
+  ui.live.textContent = '';
+  before.camera = before.screen = null;
+  troubles = 0;
+  if (on) { watchers.camera.now(); watchers.screen.now(); note('He now looks by himself when something changes. Each look sends a small picture to the AI.'); }
+}
+ui.watch.addEventListener('click', () => {
+  if (live) { setLive(false); note(''); return; }
+  if (!camera.on && !screen.on) ui.cam.click();
+  setLive(true);
+});
+
+setInterval(() => {
+  if (!live) return;
+  const now = performance.now();
+  for (const source of ['camera', 'screen'] as const) {
+    const video = (source === 'camera' ? camera : screen).picture;
+    if (!video?.videoWidth) continue;
+    const due = watchers[source].update(sketch(video), now);
+    if (due && !looking && !current && now - typedAt > 2500) { void glance(source); break; }
+  }
+}, 300);
+
+async function glance(source: 'camera' | 'screen') {
+  const shot = (source === 'camera' ? camera : screen).glimpse(), now = performance.now(), watcher = watchers[source];
+  if (!shot) return;
+  looking = true;
+  watcher.looked(now);
+  const body: GlanceRequest = {
+    language: lang, source, now: shot, before: before[source], turns: turns.slice(-6),
+    noticed: noticed.map((n) => ({ text: n.text, ago: (now - n.at) / 1000 })), sinceSpoke: Math.min(1e6, (now - spokeAt) / 1000),
+  };
+  before[source] = shot;
+  try {
+    const res = await fetch('/api/glance', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Buddy': '1' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new BrainError((await res.json().catch(() => ({ code: 'failed' }))).code);
+    const g = (await res.json()) as Glance;
+    troubles = 0;
+    if (!live) return;
+    ui.live.textContent = `${++looks} ${looks === 1 ? 'look' : 'looks'}${g.see ? `. Last: ${g.see}` : ''}`;
+    if (g.see) { noticed.push({ text: `${source === 'screen' ? 'on their screen: ' : ''}${g.see}`, at: now }); if (noticed.length > 8) noticed.shift(); }
+    // You started talking while he was looking: that comes first.
+    if (current || performance.now() - typedAt < 2500 || performance.now() - heardAt < 2500) return;
+    const talk = g.say && performance.now() - spokeAt > 9000;
+    watcher.result(!!(talk || g.move || g.draw));
+    if (g.move) face.play(g.move as Parameters<typeof face.play>[0]);
+    if (g.draw) face.sign(g.draw as Drawing, talk ? 1500 : 2200);
+    if (talk) void remarkAloud(g.say!, (g.mood ?? 'calm') as Mood);
+    else if (g.mood && g.mood !== 'calm') show(g.mood as Mood, 2200);
+  } catch (e) {
+    const code = e instanceof BrainError ? e.code : 'failed';
+    if (++troubles >= 3 || code !== 'failed') { setLive(false); note(`Live vision stopped. ${PROBLEMS[code] ?? PROBLEMS.failed}`); }
+  } finally { looking = false; }
+}
+/** Something he says by himself. It becomes part of the conversation, so you can answer it. */
+async function remarkAloud(text: string, mood: Mood) {
+  const mine = (current = new AbortController());
+  log('him', text);
+  for (const s of takeSentences(text, 0, true).sentences) await say(s, mood);
+  if (mine !== current) return;
+  remember('assistant', text);
+  if (/\?["»”)]*$/.test(text)) askedAt = performance.now();
+  spoken = [];
+  current = null;
+  ears.resume();
+  rest();
+}
 
 /* ---------- simple view: only him ---------- */
 const page = document.body.classList;

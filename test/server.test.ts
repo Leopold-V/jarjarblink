@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
+import { buildGlance, isGlanceRequest, parseGlance, type GlanceRequest } from '../server/glance.ts';
 import { claudeContent, claudeOptions } from '../server/claude.ts';
 import { nebiusBody, readEvents } from '../server/nebius.ts';
 import { buildPrompt, isChatRequest } from '../server/prompt.ts';
 import { wav } from '../server/voice.ts';
 import type { ChatRequest } from '../server/types.ts';
 
-const ask = (x: Partial<ChatRequest> = {}): ChatRequest => ({ language: 'en', turns: [{ role: 'user', text: 'Hi' }], files: [], images: [], senses: { camera: false, screen: false }, ...x });
+const ask = (x: Partial<ChatRequest> = {}): ChatRequest => ({ language: 'en', turns: [{ role: 'user', text: 'Hi' }], files: [], images: [], senses: { camera: false, screen: false }, noticed: [], ...x });
 
 test('refuses malformed requests', () => {
   expect(isChatRequest(ask())).toBe(true);
@@ -19,9 +20,9 @@ test('offers to look only when that sense is on', () => {
   const seen = buildPrompt(ask({ senses: { camera: false, screen: false }, images: [{ label: 'camera', dataUrl: 'data:image/jpeg;base64,AA' }] }), 'B').system;
   expect(seen).toContain('A fresh camera picture is attached');
 });
-test('history starts with the user and leaves out the current message', () => {
+test('history keeps what he said first, starts with the user and leaves out the current message', () => {
   const p = buildPrompt(ask({ turns: [{ role: 'assistant', text: 'a' }, { role: 'user', text: 'b' }, { role: 'assistant', text: 'c' }, { role: 'user', text: 'd' }] }), 'B');
-  expect(p.history.map((t) => t.text)).toEqual(['b', 'c']);
+  expect(p.history.map((t) => t.text)).toEqual(['(I am working next to you.)', 'a', 'b', 'c']);
   expect(p.message).toBe('d');
 });
 test('says so when a file is cut', () => {
@@ -50,4 +51,19 @@ test('writes sound that a browser can play', () => {
   const b = wav({ samples: new Float32Array([0, 1, -2]), sampleRate: 22050 });
   expect(b.toString('latin1', 0, 4) + b.toString('latin1', 8, 12)).toBe('RIFFWAVE');
   expect([b.readUInt32LE(24), b.length, b.readInt16LE(46), b.readInt16LE(48)]).toEqual([22050, 50, 32767, -32767]);
+});
+test('understands his reaction to a look', () => {
+  expect(parseGlance('SEE: the user holds a red mug\nMOOD: happy\nMOVE: none\nDRAW: cup\nSAY: "Second coffee, or a new record?"')).toEqual({ see: 'the user holds a red mug', mood: 'happy', move: null, draw: 'cup', say: 'Second coffee, or a new record?' });
+  expect(parseGlance('**SEE:** working\n**MOOD:** calm\n**MOVE:** nod\n**DRAW:** none\n**SAY:** nothing')).toEqual({ see: 'working', mood: 'calm', move: 'nod', draw: null, say: null });
+  expect(parseGlance('SAY: Rien.').say).toBeNull();
+  expect(parseGlance('I cannot help.')).toEqual({ see: '', mood: null, move: null, draw: null, say: null });
+});
+test('a look carries both pictures and his earlier notes', () => {
+  const r: GlanceRequest = { language: 'fr', source: 'camera', now: 'data:image/jpeg;base64,NOW', before: 'data:image/jpeg;base64,OLD', noticed: [{ text: 'a mug', ago: 12 }], turns: [], sinceSpoke: 40 };
+  expect(isGlanceRequest(r)).toBe(true);
+  expect(isGlanceRequest({ ...r, now: 'http://x/a.jpg' })).toBe(false);
+  const p = buildGlance(r, 'B');
+  expect(p.images.map((i) => i.base64)).toEqual(['OLD', 'NOW']);
+  expect(p.message).toContain('12 s ago: a mug');
+  expect(p.quick).toBe(true);
 });

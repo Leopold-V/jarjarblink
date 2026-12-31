@@ -19,6 +19,8 @@ export type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Move = { kind: 'nod' | 'shake' | 'sway' | 'wink' | 'flinch'; at: number };
 const LENGTH: Record<Move['kind'], number> = { nod: 700, shake: 850, sway: 1500, wink: 460, flinch: 650 };
 const TAU = Math.PI * 2;
+/** In these signs his eyes stay, or become the dot. In the others they step aside. */
+const WITH_EYES: Figure[] = ['ask', 'bang', 'lens', 'coil'];
 const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
 
 /** Moves like something with weight: quick, with a slight overshoot. */
@@ -210,14 +212,14 @@ export class Face {
     }
 
     // While he thinks his eyes run along the loop. In a sign they step aside, or become the dot of the question mark.
-    const hidden = this.hide.to(sign === 'check' ? 0 : age < 700 ? 0 : 1, dt), apart = this.apart.to(age < 700 ? 0 : 1, dt);
+    const hidden = this.hide.to(sign && !WITH_EYES.includes(sign) ? 0 : age < 700 ? 0 : 1, dt), apart = this.apart.to(age < 700 ? 0 : 1, dt);
     const eyes = [-1, 1].map((side) => {
       const big = 1 + (side > 0 ? odd : -odd * .55), shut = side < 0 ? Math.max(b, wink) : b, squeeze = 1 - shut * .92;
       const run = figure('loop', (seconds * .16 + (side > 0 ? .5 : 0)) % 1, 0, 0, []);
-      const spot = sign === 'ask' ? { x: 0, y: -.2 } : thinking ? { x: run[0], y: run[1] } : { x: side * .155 * apart, y: this.phase === 'speaking' ? .06 : 0 };
+      const spot = sign === 'ask' || sign === 'bang' ? { x: 0, y: -.2 } : thinking ? { x: run[0], y: run[1] } : { x: side * .155 * apart, y: this.phase === 'speaking' ? .06 : 0 };
       const go = this.spots[side < 0 ? 0 : 1]!, k = 1 - Math.exp(-dt / (thinking ? 110 : 130));
       go.x += (spot.x - go.x) * k; go.y += (spot.y - go.y) * k;
-      const free = thinking || sign === 'ask' ? 0 : 1, round = 1 - free;
+      const free = thinking || sign === 'ask' || sign === 'bang' ? 0 : 1, round = 1 - free;
       const ew = round ? .024 : w * SMALL * big * (1 + shut * .22 + loud * .1), eh = round ? .024 : h * SMALL * big * squeeze * (1 - flinch * .6) * (1 + loud * .14 + beat * .05);
       go.w += (ew - go.w) * (1 - Math.exp(-dt / 60)); go.h += (eh - go.h) * (1 - Math.exp(-dt / (shut > .02 ? 18 : 60)));
       return {

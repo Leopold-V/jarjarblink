@@ -1,6 +1,6 @@
 /** His thread of light: one line that changes shape to show what he is doing. */
 export const POINTS = 220;
-export type Figure = 'coil' | 'ring' | 'lens' | 'loop' | 'wave' | 'rest' | 'check' | 'ask';
+export type Figure = 'coil' | 'ring' | 'lens' | 'loop' | 'wave' | 'rest' | 'check' | 'ask' | 'heart' | 'star' | 'bang' | 'spiral' | 'note' | 'cup';
 export type Point = [x: number, y: number, z: number];
 const TAU = Math.PI * 2;
 
@@ -21,6 +21,11 @@ const QUESTION: [number, number][] = [
   ...Array.from({ length: 19 }, (_, i): [number, number] => { const a = Math.PI * (1.05 - i / 18 * 1.45); return [Math.cos(a) * .125, .15 + Math.sin(a) * .125]; }),
   [.02, .0], [0, -.04], [0, -.1],
 ];
+
+const STAR = Array.from({ length: 11 }, (_, i): [number, number] => { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? .115 : .27; return [Math.cos(a) * r, Math.sin(a) * r]; });
+const round = (x: number, y: number, rx: number, ry: number, from: number, to: number, n = 16) => Array.from({ length: n + 1 }, (_, i): [number, number] => { const a = from + (to - from) * i / n; return [x + Math.cos(a) * rx, y + Math.sin(a) * ry]; });
+const NOTE: [number, number][] = [...round(-.075, -.15, .075, .055, 0, TAU), [0, .2], [.05, .15], [.13, .1], [.14, .02]];
+const CUP: [number, number][] = [[-.17, .1], [-.16, -.08], ...round(-.09, -.09, .07, .07, Math.PI, Math.PI * 1.5, 6), ...round(.05, -.09, .07, .07, -Math.PI / 2, 0, 6), [.13, .06], ...round(.13, 0, .085, .06, Math.PI / 2, -Math.PI / 2, 10), [.13, .1], [-.17, .1]];
 
 /** Where the point u (0 to 1) of a figure is at time t, in seconds. z is towards you. */
 export function figure(name: Figure, u: number, t: number, loud: number, voice: number[]): Point {
@@ -51,7 +56,13 @@ export function figure(name: Figure, u: number, t: number, loud: number, voice: 
     case 'rest': return [(u - .5) * .56, -.19 + Math.sin(u * 5 + t * .9) * .012, 0];
     case 'check': return path([[-.19, .0], [-.062, -.132], [-.045, -.142], [-.028, -.132], [.23, .18]], u);
     case 'ask': return path(QUESTION, u);
+    case 'heart': { const a = TAU * u + Math.PI, s = .0165 * (1 + Math.max(0, Math.sin(t * 6)) * .07); return [16 * Math.sin(a) ** 3 * s, (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * s + .02, 0]; }
+    case 'star': { const p = path(STAR, u), a = Math.sin(t * 2.2) * .16; return [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a), 0]; }
+    case 'bang': return [0, .27 - u * .32, 0];
+    case 'spiral': { const a = TAU * 3.2 * u - t * 3, r = .03 + u * .26; return [Math.cos(a) * r, Math.sin(a) * r, 0]; }
+    case 'note': return path(NOTE, u);
+    case 'cup': return path(CUP, u);
   }
 }
 /** In these figures the line closes on itself, so its ends don't fade. */
-export const CLOSED: Partial<Record<Figure, boolean>> = { ring: true, loop: true };
+export const CLOSED: Partial<Record<Figure, boolean>> = { ring: true, loop: true, heart: true, star: true, cup: true };

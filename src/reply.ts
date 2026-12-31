@@ -1,17 +1,22 @@
 export const MOODS = ['calm', 'happy', 'curious', 'thinking', 'surprised', 'worried', 'focused', 'sleepy'] as const;
 export type Mood = (typeof MOODS)[number];
 export type Look = 'camera' | 'screen';
+export const DRAWINGS = ['heart', 'star', 'bang', 'spiral', 'note', 'cup', 'check', 'ask'] as const;
+export type Drawing = (typeof DRAWINGS)[number];
 
 /** Splits what the model wrote so far into his mood, a request to look, and the words to say. */
-export function parseReply(raw: string): { mood: Mood | null; look: Look | null; body: string; waiting: boolean } {
+export function parseReply(raw: string): { mood: Mood | null; look: Look | null; draw: Drawing | null; body: string; waiting: boolean } {
   const s = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trimStart();
   const look = s.match(/^(?:\[\w+\]\s*)?\[look:(camera|screen)\]/);
-  if (look) return { mood: null, look: look[1] as Look, body: '', waiting: false };
+  if (look) return { mood: null, look: look[1] as Look, draw: null, body: '', waiting: false };
   // The opening tag may arrive in pieces: say nothing until it is complete.
-  if (/^\[[^\]]{0,20}$/.test(s) || s === '') return { mood: null, look: null, body: '', waiting: true };
+  if (/^(\[\w+\]\s*)?(\[[^\]]{0,20})?$/.test(s)) return { mood: null, look: null, draw: null, body: '', waiting: true };
   const tag = s.match(/^\[(\w+)\]\s*/);
   const mood = tag && (MOODS as readonly string[]).includes(tag[1]!.toLowerCase()) ? (tag[1]!.toLowerCase() as Mood) : null;
-  return { mood, look: null, body: tag ? s.slice(tag[0].length) : s, waiting: false };
+  const rest = tag ? s.slice(tag[0].length) : s, drawing = rest.match(/^\[draw:\s*(\w+)\]\s*/i);
+  const draw = DRAWINGS.find((d) => d === drawing?.[1]?.toLowerCase()) ?? null;
+  // A drawing written later in the text must never be read aloud.
+  return { mood, look: null, draw, body: (drawing ? rest.slice(drawing[0].length) : rest).replace(/\s*\[draw:[^\]]*(\]|$)/gi, ''), waiting: false };
 }
 
 /** Takes the complete sentences after `from`, so he can start talking before the reply is finished. */

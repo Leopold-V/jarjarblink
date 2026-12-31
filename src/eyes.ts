@@ -143,6 +143,9 @@ export class Camera {
     (this.video?.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
     this.video = null;
   }
+  get picture() { return this.video; }
+  /** A smaller picture for his own quick looks */
+  glimpse() { return still(this.video, 512); }
   get stream() { return this.video?.srcObject as MediaStream | null; }
   snapshot() { return still(this.video, 768); }
 }
@@ -159,5 +162,7 @@ export class SharedScreen {
     (this.video?.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
     this.video = null;
   }
+  get picture() { return this.video; }
+  glimpse() { return still(this.video, 1280); }
   snapshot() { return still(this.video, 1568); }
 }
