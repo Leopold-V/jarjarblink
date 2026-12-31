@@ -20,7 +20,7 @@ Copy `.env.example` to `.env` (Windows: `copy .env.example .env`), add your Nebi
 npm run app
 ```
 
-He floats in the corner of your screen, above your other windows. Drag him where you like, start typing to talk to him, or choose "Show everything" for the full view. **Ctrl+Shift+Space** calls him from anywhere. Closing the window hides him: quit from his icon near the clock.
+He wakes up in the corner of your screen, above your other windows, with nothing around him. Drag him where you like. Point at him to see his buttons: they and his words appear on the side where there is room, and clicks next to him go to whatever is behind. The arrows open the full view. **Ctrl+Shift+Space** calls him from anywhere. Closing the window hides him: quit from his icon near the clock.
 
 To use him as a web page instead, run `npm run dev` and open http://localhost:5173 in Chrome or Edge.
 

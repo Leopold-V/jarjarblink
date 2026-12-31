@@ -14,6 +14,8 @@ export const LOOKS: Record<Mood, Look> = {
   focused:   { top: '#fff3b4', bottom: '#f5b146', w: .145, h: .062, arch: 0,    tilt: .16,  odd: 0,   head: 0,  lean: .06 },
   sleepy:    { top: '#9db0d2', bottom: '#5c6c96', w: .15,  h: .011, arch: -.04, tilt: 0,    odd: 0,   head: 4,  lean: -.04 },
 };
+/** How he wakes up, in ms: a spark, a line that stretches out, then he winds up and opens his eyes. */
+const SPARK = 420, LINE = 1050, WAKE = 1750;
 const VOICE = 8, SMALL = .56;
 export type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Move = { kind: 'nod' | 'shake' | 'sway' | 'wink' | 'flinch'; at: number };
@@ -22,6 +24,14 @@ const TAU = Math.PI * 2;
 /** In these signs his eyes stay, or become the dot. In the others they step aside. */
 const WITH_EYES: Figure[] = ['ask', 'bang', 'lens', 'coil'];
 const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+
+/** The first second of his thread: a point of light that grows, then stretches into a trembling line. */
+function birth(u: number, age: number): [number, number, number] {
+  const a = u * TAU * 3, r = .004 + .022 * Math.min(1, age / SPARK);
+  if (age < SPARK) return [Math.cos(a) * r, Math.sin(a) * r, 0];
+  const p = Math.min(1, (age - SPARK) / (LINE - SPARK) * 1.5);
+  return [(u - .5) * 1.1 * p, Math.sin(u * 22 - age / 45) * .035 * (1 - p) * Math.sin(u * Math.PI), 0];
+}
 
 /** Moves like something with weight: quick, with a slight overshoot. */
 class Spring {
@@ -85,6 +95,18 @@ export class Face {
     this.loop();
   }
 
+  /** Plays his awakening. Returns how long it takes. */
+  wake() {
+    if (this.still) { this.start = -Infinity; return 0; }
+    this.start = this.prev = performance.now();
+    this.mist = 0;
+    this.hide = new Spring(0, 120, 20);
+    this.apart = new Spring(0, 70, 11);
+    this.nextBlink = this.start + WAKE + 550;
+    this.points.forEach((p, i) => { const [x, y, z] = birth(i / (POINTS - 1), 0); p[0] = x; p[1] = y; p[2] = z; });
+    this.ripples = [{ x: 0, y: 0, at: this.start + LINE }];
+    return WAKE;
+  }
   set(mood: Mood) {
     this.mood = mood;
     document.documentElement.style.setProperty('--light', LOOKS[mood].top);
@@ -124,13 +146,13 @@ export class Face {
   private draw(t: number) {
     const dt = Math.min(120, t - this.prev);
     this.prev = t;
-    const age = t - this.start, goal = LOOKS[age < 900 ? 'sleepy' : this.mood], ease = 1 - Math.exp(-dt / 200);
+    const age = t - this.start, waking = age < WAKE, goal = LOOKS[waking ? 'sleepy' : this.mood], ease = 1 - Math.exp(-dt / 200);
     const w = this.shape.w.to(goal.w, dt), h = this.shape.h.to(goal.h, dt), arch = this.shape.arch.to(goal.arch, dt), tilt = this.shape.tilt.to(goal.tilt, dt), odd = this.shape.odd.to(goal.odd, dt);
     rgb(goal.top).forEach((v, i) => (this.top[i]! += (v - this.top[i]!) * ease));
     rgb(goal.bottom).forEach((v, i) => (this.bottom[i]! += (v - this.bottom[i]!) * ease));
 
     // Asleep, he turns to mist.
-    const asleep = goal === LOOKS.sleepy;
+    const asleep = !waking && goal === LOOKS.sleepy;
     this.mist += ((asleep ? 1 : 0) - this.mist) * (1 - Math.exp(-dt / (asleep ? 1400 : 380)));
     if (this.signal && t > this.signal.until) this.signal = null;
     const sign = this.signal?.figure ?? null, seconds = t / 1000;
@@ -144,7 +166,7 @@ export class Face {
         const straight = Math.random() < .65;
         this.wander = { x: straight ? 0 : Math.random() * 1.2 - .6, y: straight ? 0 : Math.random() * .7 - .35, next: t + 1300 + Math.random() * 3000 };
       }
-      aim = asleep ? { x: 0, y: .2 } : this.wander;
+      aim = waking ? { x: 0, y: 0 } : asleep ? { x: 0, y: .2 } : this.wander;
     }
     const gx = this.gx.to(aim.x, dt), gy = this.gy.to(aim.y, dt);
 
@@ -178,7 +200,7 @@ export class Face {
     });
     this.hand.glow += ((t < this.hand.until ? 1 : 0) - this.hand.glow) * (1 - Math.exp(-dt / 130));
     this.ripples = this.ripples.filter((r) => t - r.at < 2200);
-    const waves = this.still ? [] : this.ripples.map((r) => ({ x: r.x, y: r.y, age: (t - r.at) / 1000 }));
+    const waves = this.still ? [] : this.ripples.filter((r) => t >= r.at).map((r) => ({ x: r.x, y: r.y, age: (t - r.at) / 1000 }));
 
     // What the thread is showing now
     const shown: Figure = sign ?? (this.phase === 'speaking' ? 'wave' : thinking ? 'loop' : asleep ? 'rest' : this.phase === 'listening' ? 'ring' : 'coil');
@@ -187,9 +209,9 @@ export class Face {
     this.open += ((CLOSED[shown] ? 0 : 1) - this.open) * ease;
     const shift = { x: gx * .05 + shake * .06, y: -gy * .035 - nod * .03 };
     for (let i = 0; i < POINTS; i++) {
-      const u = i / (POINTS - 1), [fx, fy, fz] = figure(shown, u, this.still ? 0 : seconds, loud, this.bars), at = this.points[i]!;
+      const u = i / (POINTS - 1), [fx, fy, fz] = waking && age < LINE ? birth(u, age) : figure(shown, u, this.still ? 0 : seconds, loud, this.bars), at = this.points[i]!;
       // One end follows the other, so it seems to pour from one figure into the next.
-      const k = 1 - Math.exp(-dt / (shown === 'wave' ? 45 + u * 40 : 90 + u * 190));
+      const k = 1 - Math.exp(-dt / (waking && age < LINE ? 60 : shown === 'wave' ? 45 + u * 40 : 90 + u * 190));
       at[0] += (fx - at[0]) * k; at[1] += (fy - at[1]) * k; at[2] += (fz - at[2]) * k;
       let x = at[0] + shift.x * (1 + at[2] * .6), y = at[1] + shift.y * (1 + at[2] * .6);
       // It reaches for your hand
@@ -212,7 +234,7 @@ export class Face {
     }
 
     // While he thinks his eyes run along the loop. In a sign they step aside, or become the dot of the question mark.
-    const hidden = this.hide.to(sign && !WITH_EYES.includes(sign) ? 0 : age < 700 ? 0 : 1, dt), apart = this.apart.to(age < 700 ? 0 : 1, dt);
+    const hidden = this.hide.to(waking || (sign && !WITH_EYES.includes(sign)) ? 0 : 1, dt), apart = this.apart.to(waking ? 0 : 1, dt);
     const eyes = [-1, 1].map((side) => {
       const big = 1 + (side > 0 ? odd : -odd * .55), shut = side < 0 ? Math.max(b, wink) : b, squeeze = 1 - shut * .92;
       const run = figure('loop', (seconds * .16 + (side > 0 ? .5 : 0)) % 1, 0, 0, []);

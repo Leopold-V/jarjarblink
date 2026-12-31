@@ -601,13 +601,18 @@ let quietTimer = 0;
 function stir() {
   page.remove('quiet');
   clearTimeout(quietTimer);
-  quietTimer = window.setTimeout(() => page.toggle('quiet', page.contains('simple')), 2600);
+  quietTimer = window.setTimeout(() => { if (page.contains('simple') && document.querySelector('.senses:hover, header:hover')) stir(); else page.toggle('quiet', page.contains('simple')); }, 2600);
 }
 function simple(on: boolean) {
   page.toggle('simple', on);
   page.remove('typing');
   $('simple').setAttribute('aria-pressed', 'false');
   $('simple').textContent = $('simple').title = on ? 'Show everything' : 'Simple view';
+  if (window.buddyApp) {
+    // In the app's small view all buttons sit in one row.
+    if (on) document.querySelector('.senses')!.append($('simple'), $('hide'));
+    else document.querySelector('header')!.append($('simple'), $('minimize'), $('hide'));
+  }
   // His screen has no place in the app's small view. He keeps working, and it is there again in the full one.
   if (on && window.buddyApp && desk.yours) void desk.control(false);
   window.buddyApp?.compact(on);
@@ -672,10 +677,44 @@ if (window.buddyApp) {
   $('minimize').onclick = () => host.minimize();
   $('hide').onclick = () => host.hide();
   host.onSummon(() => { lastActive = performance.now(); if (face.mood === 'sleepy') face.set('calm'); face.ripple(0, 0); face.play('nod'); if (page.contains('simple')) page.add('typing'); ui.text.focus(); });
-  void host.isCompact().then((on) => simple(on));
-  // Drag him anywhere on your desktop. A short press is still a click.
+  const side = (up: boolean) => page.toggle('up', up);
+  host.onSide(side);
+  host.onOver((over) => {
+    if (!page.contains('simple')) return;
+    if (over) return stir();
+    clearTimeout(quietTimer);
+    quietTimer = window.setTimeout(() => page.add('quiet'), 700);
+  });
+  // Everything is in place before the window shows, so nothing flashes.
+  page.add('simple', 'quiet', 'waking', 'asleep');
+  void new Promise((r) => setTimeout(r, 80)).then(() => host.ready()).then((w) => {
+    simple(w?.compact ?? true);
+    page.add('quiet');
+    side(w?.up ?? false);
+    const ms = face.wake();
+    requestAnimationFrame(() => page.remove('asleep'));
+    setTimeout(() => { page.remove('waking'); wroteAt = performance.now(); }, ms + 500);
+  });
   let from: { x: number; y: number } | null = null, moving = false;
-  ui.face.addEventListener('pointerdown', (e) => { if (page.contains('simple') && e.button === 0) { from = { x: e.screenX, y: e.screenY }; moving = false; ui.face.setPointerCapture(e.pointerId); } });
+  // Tells the window which places are his. The rest of it is only air.
+  let sent = '';
+  const tellZones = () => {
+    if (!page.contains('simple')) return;
+    const at = (el: HTMLElement, round = false) => { const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height), round }; };
+    const quiet = page.contains('quiet'), typing = page.contains('typing'), senses = document.querySelector<HTMLElement>('.senses')!;
+    const list = from ? [{ x: -5000, y: -5000, width: 10_000, height: 10_000, round: false }] : [at(ui.face, quiet)];
+    if (!quiet) list.push(at(senses));
+    else for (const b of senses.querySelectorAll<HTMLElement>('[aria-pressed=true]')) list.push(at(b));
+    if (typing) list.push(at($('form')));
+    else if (page.contains('noted')) list.push(at(ui.note));
+    else if (!page.contains('hushed') && !page.contains('waking')) list.push(at(ui.say));
+    if ($<HTMLDialogElement>('pick').open) list.push(at($('pick')));
+    const text = JSON.stringify(list);
+    if (text !== sent) { sent = text; host.zones(list); }
+  };
+  setInterval(tellZones, 120);
+  // Drag him anywhere on your desktop. A short press is still a click.
+  ui.face.addEventListener('pointerdown', (e) => { if (page.contains('simple') && e.button === 0) { from = { x: e.screenX, y: e.screenY }; moving = false; ui.face.setPointerCapture(e.pointerId); tellZones(); } });
   ui.face.addEventListener('pointermove', (e) => {
     if (!from) return;
     const dx = e.screenX - from.x, dy = e.screenY - from.y;

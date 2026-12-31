@@ -125,34 +125,43 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 .app body:not(.simple) { border: 1px solid var(--line); }
 .app:has(body.simple), .app body.simple { background: transparent; }
 
-/* Small view, from top to bottom: window buttons, him, one place for words, controls. Nothing shares a row. */
-.app body.simple { display: grid; grid-template: 40px minmax(0, 1fr) 128px 52px / minmax(0, 1fr); cursor: default; }
+/* Small view: he stays where he is. Buttons and words unfold below him, or above (.up) when he is low on the screen. */
+.app { --side: 172px; --him: 272px; --edge: calc(var(--side) + var(--him)); }
+.app body.simple { display: block; cursor: default; }
 .app .simple :is(main, #home, #stage, footer) { display: contents; }
-.app .simple :is(#desk, aside, #computer, #minimize) { display: none; }
+.app .simple :is(#desk, aside, header) { display: none; }
 /* His light needs some darkness behind it, or it would vanish over a white document */
-.app .simple #home::before { content: ''; grid-area: 1 / 1 / 3 / 2; margin-top: 20px; background: radial-gradient(closest-side, #0a0b0ff0 38%, #0a0b0fc4 60%, #0a0b0f5c 80%, #0a0b0f1c 92%, transparent); }
-.app .simple #face { grid-area: 2 / 1; position: relative; height: 100%; cursor: grab; touch-action: none; }
+.app .simple #home::before { content: ''; position: fixed; inset: var(--side) 0; background: radial-gradient(closest-side, #0a0b0ff0 38%, #0a0b0fc4 60%, #0a0b0f5c 80%, #0a0b0f1c 92%, transparent); transition: opacity 1.2s .3s, scale 1.4s .3s cubic-bezier(.2, .8, .2, 1); }
+.app .simple.asleep #home::before { opacity: 0; scale: .2; }
+.app .simple #face { position: fixed; inset: var(--side) 0; width: 100%; height: var(--him); cursor: grab; touch-action: none; }
 .app .simple #face:active { cursor: grabbing; }
 
-.app .simple :is(#say, #note, form) { grid-area: 3 / 1; place-self: start center; position: relative; margin: 6px 12px 0; background: #14161cf5; border-radius: 12px; }
+.app .simple :is(#say, #note, form, .senses) { position: fixed; inset: var(--edge) 0 auto; margin: 0 auto; width: fit-content; border-radius: 12px; }
+.app .simple :is(#say, #note, form) { background: #14161cf5; }
+.app .simple.up :is(#say, #note, form, .senses) { inset: auto 0 var(--edge); }
+/* The words make room while the buttons are there */
+.app .simple :is(#say, #note, form) { translate: 0 0; transition: opacity .35s, translate .25s; }
+.app .simple:is(:not(.quiet), :has(.senses [aria-pressed=true])) :is(#say, #note, form) { translate: 0 50px; }
+.app .simple.up:is(:not(.quiet), :has(.senses [aria-pressed=true])) :is(#say, #note, form) { translate: 0 -50px; }
 .app .simple :is(#say, #note) { max-width: calc(100% - 24px); min-height: 0; max-height: 118px; overflow: auto; scrollbar-width: thin; padding: 8px 14px; font-size: 15px; line-height: 1.34; font-weight: 500; text-align: center; text-wrap: pretty; }
-.app .simple #note { font-size: 13px; font-weight: 400; color: var(--soft); transition: opacity .35s; }
+.app .simple #note { font-size: 13px; font-weight: 400; color: var(--soft); }
 .app .simple :is(#say, #note):empty { display: none; }
+.app .simple.waking :is(#say, #note) { opacity: 0; transition: none; }
+.app .simple.waking .senses, .app .simple.waking .senses button { transition: none; }
 .app .simple:is(.typing, .hushed) #say, .app .simple:not(.noted) #note { pointer-events: none; }
-.app .simple form { width: calc(100% - 24px); gap: 6px; padding: 6px; }
+.app .simple #pick::backdrop { background: none; }
+.app .simple #drop { inset: var(--side) 0; padding: 14px; font-size: 14px; box-shadow: none; text-shadow: 0 1px 6px #000; }
+.app .simple #form { width: calc(100% - 24px); gap: 6px; padding: 6px; }
 .app .simple #text { min-height: 40px; padding: 0 12px; border: 0; font-size: 15px; }
 .app .simple form button { min-height: 40px; padding: 0 14px; font-size: 14px; }
 
-.app .simple header { grid-area: 1 / 1; position: relative; place-self: start end; margin: 2px 4px; flex-wrap: nowrap; gap: 2px; padding: 3px; -webkit-app-region: no-drag; }
-.app .simple .senses { grid-area: 4 / 1; position: relative; place-self: center; flex-wrap: nowrap; gap: 4px; padding: 4px; }
-.app .simple :is(header, .senses) { background: #14161cf5; border-radius: 12px; transition: background .35s; }
+.app .simple .senses { background: #14161cf5; flex-wrap: nowrap; gap: 2px; padding: 4px; transition: background .35s; }
 /* Icons only. The words stay for screen readers, and show when you point at a button. */
-.app .simple :is(header, .senses) button { display: flex; align-items: center; justify-content: center; width: 36px; min-width: 0; min-height: 0; height: 36px; padding: 0; border-radius: 9px; background: none; font-size: 0; }
+.app .simple .senses button { display: flex; align-items: center; justify-content: center; width: 36px; min-width: 0; min-height: 0; height: 36px; padding: 0; border-radius: 9px; background: none; font-size: 0; }
 .app .simple #type { display: flex; }
-.app .simple header button { width: 30px; height: 30px; }
-.app .simple :is(header, .senses) button:hover { background: #2e323c; }
+.app .simple .senses button:hover { background: #2e323c; }
 .app .simple .senses button[aria-pressed=true] { background: var(--ink); }
-.app .simple :is(header, .senses) button::before { content: ''; width: 20px; height: 20px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
+.app .simple .senses button::before { content: ''; width: 20px; height: 20px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
 #type { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='5' width='20' height='14' rx='3'/%3E%3Cpath d='M6 9.5h.01M10 9.5h.01M14 9.5h.01M18 9.5h.01M8 15h8'/%3E%3C/svg%3E"); }
 #mic { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='2' width='6' height='12' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v4'/%3E%3C/svg%3E"); }
 #cam { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='6' width='14' height='12' rx='3'/%3E%3Cpath d='m16 11 6-4v10l-6-4'/%3E%3C/svg%3E"); }
@@ -160,6 +169,6 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 #screen { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='20' height='14' rx='3'/%3E%3Cpath d='M8 21h8M12 13V7M9 9.5 12 7l3 2.5'/%3E%3C/svg%3E"); }
 #simple { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'/%3E%3C/svg%3E"); }
 #hide { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 6 12 12M18 6 6 18'/%3E%3C/svg%3E"); }
-.app .simple.quiet :is(header, .senses):not(:focus-within) { background: transparent; }
+.app .simple.quiet .senses:not(:focus-within) { background: transparent; pointer-events: none; }
 .app .simple.quiet .senses:not(:focus-within) button[aria-pressed=true] { opacity: .85; background: #14161c; color: var(--ink); }
 @media (max-width: 1020px) { .app body:not(.simple) #lang { width: 130px; } .app body:not(.simple) header button { padding: 0 12px; } }
