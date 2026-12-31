@@ -44,7 +44,7 @@ export class Camera {
       if (++count % 3 === 0) { const m = this.motion(this.video); if (m) onSight(m); }
       this.checkCard();
       handsNext = this.faces ? !handsNext && !!this.hands : true;
-      if (!this.faces && !this.hands) return;
+      if (this.busy || (!this.faces && !this.hands)) return;
       const now = performance.now();
       if (handsNext) {
         const r = this.hands!.recognizeForVideo(this.video, now), g = r.gestures[0]?.[0], points = r.landmarks[0], palm = points?.[9];
@@ -100,6 +100,12 @@ export class Camera {
         baseOptions: { modelAssetPath: `${MODELS}/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task`, delegate },
         runningMode: 'VIDEO', numHands: 1, minHandDetectionConfidence: .4, minTrackingConfidence: .4,
       }));
+      // The first picture takes seconds while the graphics card prepares. Better now than once he looks awake.
+      const blank = Object.assign(document.createElement('canvas'), { width: 64, height: 48 });
+      blank.getContext('2d')!.fillRect(0, 0, 64, 48);
+      this.faces?.detectForVideo(blank, performance.now());
+      await new Promise((r) => setTimeout(r, 30));
+      this.hands?.recognizeForVideo(blank, performance.now());
     } catch (e) {
       console.warn('Tracking could not load', e);
     }

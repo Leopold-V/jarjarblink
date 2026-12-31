@@ -377,6 +377,8 @@ function cameraOff() {
 ui.cam.addEventListener('click', async () => {
   if (camera.on) { cameraOff(); note(''); return; }
   press(ui.cam, true, 'Starting');
+  note('Waking up his eyes. The first time can take a few seconds.');
+  await new Promise((r) => setTimeout(r, 60));
   try {
     const tracking = await camera.start(onSight);
     if (!camera.on) return;
