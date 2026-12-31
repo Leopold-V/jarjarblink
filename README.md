@@ -29,6 +29,7 @@ To use him as a web page instead, run `npm run dev` and open http://localhost:51
 - **Two eyes and one thread of light**, with no body or frame. The eyes are drops of glass that flow into eight moods. The thread shows what he is doing: it winds around him at ease, becomes a ring when he listens, a voice wave when he speaks, an endless loop when he thinks, a lens when he looks, a check or a question mark. It reaches for your hand, ripples when you click or drop a file, and rests when he sleeps.
 - **His own voice**, calm and unhurried, with a light robotic shimmer. He speaks English, also when you talk to him in French, and French if you choose it. It is made on your computer. The first use of each language downloads about 65 MB.
 - **Talking**: type, or turn on the microphone and just speak, in English or French. The first use downloads about 490 MB. He starts answering before the full reply is ready.
+- **Small sounds**, all made of the same glass and air: when he wakes up, starts or stops listening, gets a file, or finishes a job. "Mute him" silences them too.
 - **Interrupting**: press Escape, click his face, or raise a hand to the camera.
 - **Files**: drop or paste pictures, CSV, text and code.
 - **Reflexes**: with the camera on, he follows your face and hands, tilts his head and leans in when you do, and reacts to nods, head shakes, waves, thumbs, a fist, a victory sign and pointing. A nod or a thumb answers his question. Gestures also get a short spoken remark that fits the conversation.

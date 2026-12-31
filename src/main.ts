@@ -1,4 +1,4 @@
-import { playChime } from './chime.ts';
+import { Sounds } from './chime.ts';
 import type { Glance, GlanceRequest } from '../server/glance.ts';
 import type { ChatRequest, Turn } from '../server/types.ts';
 import { think, BrainError } from './brain.ts';
@@ -53,6 +53,7 @@ let live = false;
 let spokeAt = -Infinity;
 const noticed: { text: string; at: number }[] = [];
 
+const sounds = new Sounds();
 /** In the simple view a note is shown for a while, once he has finished talking. */
 let noteLeft = 0;
 const note = (t: string) => { ui.note.textContent = t; noteLeft = t ? 6500 : 0; };
@@ -156,7 +157,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       hear(raw, true);
       reply = p.body.trim();
       if (p.stop) void desk.stopJob();
-      if (p.job && desk.ready && !desk.job) { const task = p.job; void desk.start(task, lang).then((ok) => log('event', ok ? `He started a job: ${task}` : 'He could not start the job')); }
+      if (p.job && desk.ready && !desk.job) { const task = p.job; void desk.start(task, lang).then((ok) => { sounds.play(ok ? 'start' : 'trouble'); log('event', ok ? `He started a job: ${task}` : 'He could not start the job'); }); }
       await Promise.all(talks);
       break;
     }
@@ -170,6 +171,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
     const problem = PROBLEMS[e instanceof BrainError ? e.code : 'failed'] ?? PROBLEMS.failed!;
     face.set('worried');
     ui.say.textContent = problem;
+    sounds.play('trouble');
     log('event', problem);
   }
   spoken = [];
@@ -209,6 +211,7 @@ $('form').addEventListener('submit', (e) => {
   const t = ui.text.value.trim();
   if (!t) return;
   ui.text.value = '';
+  sounds.play('sent');
   hearYou(t);
 });
 /** Where a pointer is on his glass, from -1 to 1. */
@@ -218,6 +221,7 @@ function onGlass(e: { clientX: number; clientY: number }) {
 }
 ui.face.addEventListener('click', (e) => {
   face.ripple(...(e.detail ? onGlass(e) : ([0, 0] as const)));
+  sounds.play('touch');
   if (current) return interrupt();
   lastActive = performance.now();
   face.set('surprised');
@@ -243,7 +247,8 @@ function loadVoice() {
   });
 }
 $('mute').addEventListener('click', () => {
-  mouth.muted = !mouth.muted;
+  mouth.muted = sounds.muted = !mouth.muted;
+  sounds.play('on');
   press($('mute'), mouth.muted, mouth.muted ? 'Muted' : 'Mute him');
   if (mouth.muted) mouth.hush();
 });
@@ -269,6 +274,7 @@ function drawTable() {
   }));
 }
 async function take(files: File[]) {
+  if (files.length) sounds.play('drop');
   const names: string[] = [];
   let refused: string | null = null;
   for (const f of files.slice(0, 10)) {
@@ -311,13 +317,13 @@ picker.addEventListener('change', () => { void take([...picker.files!]); picker.
 /* ---------- hearing ---------- */
 let heardAt = -Infinity;
 ui.mic.addEventListener('click', () => {
-  if (ears.on) { ears.stop(); earsOff(''); return; }
+  if (ears.on) { ears.stop(); earsOff(''); sounds.play('off'); return; }
   press(ui.mic, true, 'Starting');
   void ears.start();
 });
 function earsOff(why: string) { press(ui.mic, false, 'Microphone off'); note(why); if (!current) rest(); }
 ears.onProgress = (p) => note(`Getting his hearing ready, once only: ${p}%`);
-ears.onReady = () => { press(ui.mic, true, 'Listening'); note('Just talk. Your voice is understood on this computer and is not sent anywhere.'); if (!current) rest(); };
+ears.onReady = () => { if (ui.mic.textContent !== 'Listening') sounds.play('on'); press(ui.mic, true, 'Listening'); note('Just talk. Your voice is understood on this computer and is not sent anywhere.'); if (!current) rest(); };
 ears.onLevel = (l) => face.hear(l);
 ears.onTalking = (talking) => {
   heardAt = lastActive = performance.now();
@@ -328,7 +334,7 @@ ears.onSentence = (t) => {
   // "Oui" alone is short enough to be heard as English.
   hearYou(yours === 'fr' && /^(we|wee|way)\W*$/i.test(t) ? 'Oui.' : t);
 };
-ears.onProblem = (code) => earsOff(code === 'denied' ? 'The microphone is blocked, missing or used by another app.' : 'His hearing could not load. The terminal shows why.');
+ears.onProblem = (code) => { sounds.play('trouble'); earsOff(code === 'denied' ? 'The microphone is blocked, missing or used by another app.' : 'His hearing could not load. The terminal shows why.'); };
 mouth.onWord = () => face.sayWord();
 face.voice = () => mouth.levels() ?? [];
 
@@ -443,7 +449,7 @@ function cameraOff() {
   press(ui.cam, false, 'Camera off');
 }
 ui.cam.addEventListener('click', async () => {
-  if (camera.on) { cameraOff(); note(''); if (!screen.on) setLive(false); return; }
+  if (camera.on) { cameraOff(); sounds.play('off'); note(''); if (!screen.on) setLive(false); return; }
   press(ui.cam, true, 'Starting');
   note('Waking up his eyes. The first time can take a few seconds.');
   await new Promise((r) => setTimeout(r, 60));
@@ -453,6 +459,7 @@ ui.cam.addEventListener('click', async () => {
     ui.preview.srcObject = camera.stream;
     ui.view.hidden = false;
     press(ui.cam, true, 'Camera on');
+    sounds.play('on');
     sees(tracking.face || tracking.hands ? 'He is looking for you' : 'Tracking is off');
     note(tracking.face && tracking.hands ? 'Nod, shake your head, lean in or use your hands. A picture leaves your computer only when he looks, and it shows in the conversation.'
       : tracking.face ? 'He can follow your face, but hand signs could not load.'
@@ -460,14 +467,15 @@ ui.cam.addEventListener('click', async () => {
       : 'He can look when you ask, but tracking could not load. Check your connection.');
   } catch {
     cameraOff();
+    sounds.play('trouble');
     note('The camera is blocked, missing or used by another app.');
   }
 });
 ui.screen.addEventListener('click', async () => {
   const off = () => press(ui.screen, false, 'Share screen');
-  if (screen.on) { screen.stop(); off(); if (!camera.on) setLive(false); return; }
+  if (screen.on) { screen.stop(); off(); sounds.play('off'); if (!camera.on) setLive(false); return; }
   if (window.buddyApp && !(await pickScreen(window.buddyApp))) return;
-  try { await screen.start(() => { off(); if (!camera.on) setLive(false); }); watchers.screen.now(); press(ui.screen, true, 'Sharing screen'); note('Ask him about what is on your screen. He gets a picture only when he looks.'); } catch { off(); }
+  try { await screen.start(() => { off(); if (!camera.on) setLive(false); }); watchers.screen.now(); press(ui.screen, true, 'Sharing screen'); sounds.play('on'); note('Ask him about what is on your screen. He gets a picture only when he looks.'); } catch { off(); }
 });
 
 /* ---------- live vision: the AI itself looks when something changes ---------- */
@@ -485,8 +493,10 @@ function setLive(on: boolean) {
   if (on) { watchers.camera.now(); watchers.screen.now(); note('He now looks by himself when something changes. Each look sends a small picture to the AI.'); }
 }
 ui.watch.addEventListener('click', () => {
-  if (live) { setLive(false); note(''); return; }
+  if (live) { setLive(false); sounds.play('off'); note(''); return; }
+  // Starting the camera makes its own sound.
   if (!camera.on && !screen.on) ui.cam.click();
+  else sounds.play('on');
   setLive(true);
 });
 
@@ -570,7 +580,7 @@ function deskView(on: boolean) {
   press($('computer'), on, 'His computer');
 }
 desk.onChange = drawDesk;
-desk.onStatus = (s) => { $('doing').textContent = s.detail; if (s.state === 'failed') { note(s.detail); deskView(false); } };
+desk.onStatus = (s) => { $('doing').textContent = s.detail; if (s.state === 'ready') sounds.play('on'); if (s.state === 'failed') { sounds.play('trouble'); note(s.detail); deskView(false); } };
 desk.onEvent = (e) => {
   if (e.kind === 'step') { face.lookAt(e.point ? e.point.x / 500 - 1 : 0, -.9, 1600); return; }
   if (e.kind === 'stopped') return void log('event', 'The job was stopped');
@@ -579,13 +589,14 @@ desk.onEvent = (e) => {
     while (current || performance.now() - typedAt < 2000 || performance.now() - heardAt < 2000) await new Promise((r) => setTimeout(r, 250));
     if (e.kind === 'ask' && !desk.waiting) return;
     if (e.kind === 'done') face.sign('check', 1500);
+    sounds.play(e.kind === 'failed' ? 'trouble' : e.kind);
     log('event', e.kind === 'done' ? 'He finished the job' : e.kind === 'ask' ? 'He has a question about the job' : 'The job did not work out');
     await remarkAloud(e.text, e.kind === 'done' ? 'happy' : e.kind === 'ask' ? 'curious' : 'worried');
   };
   void tell();
 };
 $('computer').addEventListener('click', () => {
-  if (document.body.classList.contains('computer')) { deskView(false); void desk.close(); return; }
+  if (document.body.classList.contains('computer')) { deskView(false); sounds.play('off'); void desk.close(); return; }
   if (window.buddyApp && page.contains('simple')) simple(false);
   deskView(true);
   $('control').hidden = true;
@@ -620,7 +631,7 @@ function simple(on: boolean) {
   try { localStorage.simple = on ? '1' : ''; } catch { /* storage may be off */ }
   stir();
 }
-$('simple').addEventListener('click', () => { simple(!page.contains('simple')); $('simple').blur(); });
+$('simple').addEventListener('click', () => { sounds.play(page.contains('simple') ? 'grow' : 'shrink'); simple(!page.contains('simple')); $('simple').blur(); });
 addEventListener('pointermove', stir);
 addEventListener('keydown', (e) => {
   if (!page.contains('simple') || desk.yours) return;
@@ -676,8 +687,8 @@ if (window.buddyApp) {
   $('float').hidden = true;
   $('minimize').hidden = $('hide').hidden = false;
   $('minimize').onclick = () => host.minimize();
-  $('hide').onclick = () => host.hide();
-  host.onSummon(() => { lastActive = performance.now(); if (face.mood === 'sleepy') face.set('calm'); face.ripple(0, 0); face.play('nod'); if (page.contains('simple')) page.add('typing'); ui.text.focus(); });
+  $('hide').onclick = () => { sounds.play('leave'); host.hide(); };
+  host.onSummon(() => { sounds.play('call'); lastActive = performance.now(); if (face.mood === 'sleepy') face.set('calm'); face.ripple(0, 0); face.play('nod'); if (page.contains('simple')) page.add('typing'); ui.text.focus(); });
   const side = (up: boolean) => page.toggle('up', up);
   host.onSide(side);
   host.onOver((over) => {
@@ -693,7 +704,7 @@ if (window.buddyApp) {
     page.add('quiet');
     side(w?.up ?? false);
     const ms = face.wake();
-    if (ms) playChime();
+    if (ms) sounds.play('wake');
     requestAnimationFrame(() => page.remove('asleep'));
     setTimeout(() => { page.remove('waking'); wroteAt = performance.now(); }, ms + 500);
   });
