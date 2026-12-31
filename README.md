@@ -25,7 +25,7 @@ Open http://localhost:5173.
 ## What works today
 
 - **Two eyes and one thread of light**, with no body or frame. The eyes are drops of glass that flow into eight moods. The thread shows what he is doing: it winds around him at ease, becomes a ring when he listens, a voice wave when he speaks, an endless loop when he thinks, a lens when he looks, a check or a question mark. It reaches for your hand, ripples when you click or drop a file, and rests when he sleeps.
-- **His own voice**, calm and male, in English and French. It is made on your computer. The first use of each language downloads about 65 MB.
+- **His own voice**, calm and unhurried, with a light robotic shimmer. He speaks English, also when you talk to him in French, and French if you choose it. It is made on your computer. The first use of each language downloads about 65 MB.
 - **Talking**: type, or turn on the microphone and just speak, in English or French. He starts answering before the full reply is ready.
 - **Interrupting**: press Escape, click his face, or raise a hand to the camera.
 - **Files**: drop or paste pictures, CSV, text and code.
@@ -62,6 +62,6 @@ Every answer comes from **Nemotron 3.5 Super VL**, called directly on the **Nebi
 
 ## Credits
 
-The voices come from the [Piper](https://github.com/rhasspy/piper) project (`en_GB-alan-medium`, `fr_FR-tom-medium`) and run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). They are downloaded, not included here, and have their own licenses: the French voice was trained on data under AGPLv3. Tracking uses [MediaPipe](https://ai.google.dev/edge/mediapipe).
+The voices come from the [Piper](https://github.com/rhasspy/piper) project (`en_US-norman-medium`, `fr_FR-tom-medium`) and run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). They are downloaded, not included here, and have their own licenses: the French voice was trained on data under AGPLv3. Tracking uses [MediaPipe](https://ai.google.dev/edge/mediapipe).
 
 MIT license

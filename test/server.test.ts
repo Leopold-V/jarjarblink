@@ -67,3 +67,7 @@ test('a look carries both pictures and his earlier notes', () => {
   expect(p.message).toContain('12 s ago: a mug');
   expect(p.quick).toBe(true);
 });
+test('speaks the chosen language, whatever the user writes', () => {
+  expect(buildPrompt(ask({ turns: [{ role: 'user', text: 'Salut' }] }), 'B').system).toContain('Always in English');
+  expect(buildPrompt(ask({ language: 'fr' }), 'B').system).toContain('Always in French');
+});
