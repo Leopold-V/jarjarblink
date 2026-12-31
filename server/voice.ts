@@ -6,8 +6,8 @@ import { join, resolve } from 'node:path';
 export type VoiceLang = 'en' | 'fr';
 /** Voices from the Piper project. They are downloaded once, on first use, and run on this computer. */
 const VOICES: Record<VoiceLang, { id: string; speed: number }> = {
-  en: { id: 'en_GB-alan-medium', speed: 1.02 },
-  fr: { id: 'fr_FR-tom-medium', speed: 1.02 },
+  en: { id: 'en_US-norman-medium', speed: .95 },
+  fr: { id: 'fr_FR-tom-medium', speed: .95 },
 };
 const ROOT = resolve('voices');
 const source = (id: string) => `https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-${id}.tar.bz2`;

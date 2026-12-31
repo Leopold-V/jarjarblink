@@ -25,9 +25,18 @@ const PROBLEMS: Record<string, string> = {
   failed: "I couldn't think just now. The terminal shows why.",
 };
 
-let lang: Lang = 'en';
-try { if (localStorage.lang === 'fr' || (!localStorage.lang && navigator.language.startsWith('fr'))) lang = 'fr'; } catch { /* storage may be off */ }
-ui.lang.value = lang;
+/** `lang` is what he speaks, `yours` what you speak. He answers in English unless you choose French. */
+let lang: Lang = 'en', yours: Lang = 'en';
+function languages(choice: string) {
+  lang = choice === 'fr' ? 'fr' : 'en';
+  yours = choice === 'en' ? 'en' : 'fr';
+  ui.lang.value = choice;
+}
+{
+  let kept: string | null = null;
+  try { kept = localStorage.getItem('languages'); } catch { /* storage may be off */ }
+  languages(kept === 'en' || kept === 'fr' || kept === 'fr-en' ? kept : navigator.language.startsWith('fr') ? 'fr-en' : 'en');
+}
 
 const face = new Face(ui.face), mouth = new Mouth(), ears = new Ears(), camera = new Camera(), screen = new SharedScreen();
 const turns: Turn[] = [];
@@ -203,9 +212,9 @@ addEventListener('pointermove', (e) => {
   face.lookAt((e.clientX - r.left - r.width / 2) / (innerWidth * .45), (e.clientY - r.top - r.height / 2) / (innerHeight * .45));
 });
 ui.lang.addEventListener('change', () => {
-  lang = ui.lang.value as Lang;
-  try { localStorage.lang = lang; } catch { /* storage may be off */ }
-  if (ears.on) { ears.stop(); ears.start(lang); }
+  languages(ui.lang.value);
+  try { localStorage.setItem('languages', ui.lang.value); } catch { /* storage may be off */ }
+  if (ears.on) { ears.stop(); ears.start(yours); }
   loadVoice();
 });
 function loadVoice() {
@@ -285,7 +294,7 @@ ui.mic.addEventListener('click', async () => {
   if (ears.on) { ears.stop(); earsOff(); return; }
   try { stopLevel = await loudness((l) => face.hear(l)); }
   catch { note('The microphone is blocked. Allow it from the icon in the address bar.'); return; }
-  ears.start(lang);
+  ears.start(yours);
   press(ui.mic, true, 'Listening');
   note('Just talk. Chrome turns your speech into text using Google’s service.');
   if (!current) rest();

@@ -66,18 +66,20 @@ export class Mouth {
   private open() {
     if (this.ctx) return this.ctx;
     const ctx = (this.ctx = new AudioContext());
-    // A little warmth and a small room, so he sounds like he is there and not like a recording.
-    const low = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 190, gain: 4 });
-    const high = new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 6500, gain: -3 });
-    const comp = new DynamicsCompressorNode(ctx, { threshold: -22, ratio: 3, attack: .004, release: .16 });
-    const room = new AudioBuffer({ length: Math.round(ctx.sampleRate * .22), numberOfChannels: 2, sampleRate: ctx.sampleRate });
-    for (let c = 0; c < 2; c++) { const d = room.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / d.length * 7); }
-    const wet = new GainNode(ctx, { gain: .07 }), echo = new ConvolverNode(ctx, { buffer: room });
+    // Two faint, slightly drifting copies of his voice and a short echo: calm, and not quite human.
+    const input = new GainNode(ctx), mix = new GainNode(ctx), comp = new DynamicsCompressorNode(ctx, { threshold: -22, ratio: 3, attack: .004, release: .16 }), out = new GainNode(ctx, { gain: 2.1 }), warm = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 210, gain: 2.5 });
+    input.connect(new GainNode(ctx, { gain: .72 })).connect(mix);
+    for (const [delay, gain, speed, depth] of [[.014, .24, .25, .0004], [.023, .17, .18, .00055]] as const) {
+      const copy = new DelayNode(ctx, { delayTime: delay, maxDelayTime: .05 }), drift = new OscillatorNode(ctx, { frequency: speed });
+      drift.connect(new GainNode(ctx, { gain: depth })).connect(copy.delayTime);
+      drift.start();
+      input.connect(copy).connect(new GainNode(ctx, { gain })).connect(mix);
+    }
+    for (const [delay, gain] of [[.06, .13], [.095, .075]] as const) mix.connect(new DelayNode(ctx, { delayTime: delay })).connect(new GainNode(ctx, { gain })).connect(comp);
     this.meter = new AnalyserNode(ctx, { fftSize: 512, smoothingTimeConstant: .45 });
-    low.connect(high).connect(comp).connect(ctx.destination);
-    comp.connect(echo).connect(wet).connect(ctx.destination);
+    mix.connect(comp).connect(warm).connect(out).connect(ctx.destination);
     comp.connect(this.meter);
-    this.input = low;
+    this.input = input;
     return ctx;
   }
   private async make(text: string, lang: Lang) {
@@ -88,8 +90,7 @@ export class Mouth {
   private async play(audio: AudioBuffer) {
     const ctx = this.open();
     if (ctx.state === 'suspended') await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 400))]);
-    // Slightly slower playback makes the voice a touch deeper.
-    const s = new AudioBufferSourceNode(ctx, { buffer: audio, playbackRate: .95 });
+    const s = new AudioBufferSourceNode(ctx, { buffer: audio });
     s.connect(this.input!);
     this.playing = s;
     await new Promise<void>((done) => {
@@ -110,7 +111,7 @@ export class Mouth {
     if (!voices.length) return this.silently(text);
     return new Promise((done) => {
       const u = new SpeechSynthesisUtterance(text);
-      u.voice = voices.find((v) => /\b(ryan|george|paul|henri|daniel|thomas)\b|uk english male/i.test(v.name)) ?? voices[0]!;
+      u.voice = voices.find((v) => /\b(guy|david|mark|ryan|george|paul|henri|daniel|thomas)\b|english male/i.test(v.name)) ?? voices[0]!;
       u.lang = u.voice.lang;
       u.pitch = .85;
       u.onboundary = () => this.onWord();
