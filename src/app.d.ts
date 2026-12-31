@@ -3,7 +3,7 @@ interface BuddyApp {
   /** Shows the window. up: his words and buttons go above him */
   ready(): Promise<{ compact: boolean; up: boolean } | null>;
   compact(on: boolean): void;
-  move(dx: number, dy: number): void;
+  move(dx: number, dy: number, flying: boolean): void;
   /** The places that react to the mouse. Everywhere else, clicks go to what is behind him. */
   zones(list: { x: number; y: number; width: number; height: number; round: boolean }[]): void;
   onSide(f: (up: boolean) => void): void;

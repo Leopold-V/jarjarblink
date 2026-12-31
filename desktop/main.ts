@@ -28,10 +28,10 @@ const remember = () => { try { writeFileSync(file(), JSON.stringify(memory)); } 
 const visible = (b: Box) => screen.getAllDisplays().some(({ workArea: w }) => b.x + b.width > w.x + 60 && b.x < w.x + w.width - 60 && b.y >= w.y - 10 && b.y < w.y + w.height - 60);
 
 /** Puts him somewhere, never off the screen. Words and buttons go above him when there is no room below. */
-function putHim(x: number, y: number) {
+function putHim(x: number, y: number, margin = 90) {
   if (!win) return;
   const { workArea: w } = screen.getDisplayNearestPoint({ x: Math.round(x + HIM.width / 2), y: Math.round(y + HIM.height / 2) });
-  const keep = (v: number, size: number, from: number, room: number) => Math.round(Math.max(from + 90 - size / 2, Math.min(from + room - 90 - size / 2, v)));
+  const keep = (v: number, size: number, from: number, room: number) => Math.round(Math.max(from + margin - size / 2, Math.min(from + room - margin - size / 2, v)));
   const asked = { x: Math.round(x), y: Math.round(y) }, spot = (memory.spot = { x: keep(x, HIM.width, w.x, w.width), y: keep(y, HIM.height, w.y, w.height) });
   win.setBounds({ x: spot.x, y: spot.y - SIDE, ...SMALL });
   // He tells the page when he met the edge, so he can bounce.
@@ -156,9 +156,10 @@ function listen() {
     place();
     remember();
   });
-  ipcMain.on('move', (e, dx: unknown, dy: unknown) => {
+  ipcMain.on('move', (e, dx: unknown, dy: unknown, flying: unknown) => {
     if (!fromHim(e) || !compact || !memory.spot || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
-    putHim(memory.spot.x + (dx as number), memory.spot.y + (dy as number));
+    // By hand he may hang half over the edge. Thrown, he stays whole.
+    putHim(memory.spot.x + (dx as number), memory.spot.y + (dy as number), flying === true ? 128 : 90);
   });
   ipcMain.on('zones', (e, list: unknown) => {
     if (!fromHim(e) || !Array.isArray(list)) return;

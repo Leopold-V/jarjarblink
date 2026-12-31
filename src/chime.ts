@@ -87,6 +87,8 @@ export const SOUNDS = {
   /** You take hold of him, let go, or he meets the edge of the screen */
   lift: ({ slide }: Instrument, t: number) => { slide(62, 76, t, .12, .07, -.1, 'sine', .25); },
   land: ({ slide, warm }: Instrument, t: number) => { slide(74, 60, t, .1, .07, .1, 'sine', .3); warm(45, t + .06, .08, .02, .5); },
+  /** Thrown across the screen */
+  throw: ({ air, slide }: Instrument, t: number) => { air(t, .38, 900, 3800, .13); slide(66, 83, t, .22, .06, -.3, 'sine', .3); slide(83, 71, t + .22, .4, .045, .3, 'sine', .4); },
   bump: ({ warm, glass }: Instrument, t: number) => { warm(43, t, .11, .01, .35); glass(83, t, .035, Math.random() - .5); },
   /** Shaken too much */
   dizzy: ({ slide }: Instrument, t: number) => { for (let i = 0; i < 6; i++) slide(76 - i * 2, 70 - i * 2, t + i * .13, .11, .05, Math.sin(i * 1.4) * .6, 'sine', .3); },

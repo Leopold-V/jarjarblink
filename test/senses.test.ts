@@ -71,21 +71,53 @@ test('talks about a gesture, but not again and again', () => {
   expect(m.mayTalk('wave', 26_000)).toBe(true);
 });
 
-test('a fist grabs him, blur does not drop him, an open hand lets go', () => {
-  const g = new Grab(), at = (x: number) => ({ x, y: 0 });
-  expect(g.update(at(0), 'Closed_Fist', 0).event).toBeNull();
-  expect(g.update(at(0), 'Closed_Fist', 250).event).toBe('grab');
-  expect(g.update(at(.05), 'Closed_Fist', 320).event).toBeNull();
-  expect(g.update(at(.2), 'Closed_Fist', 390)).toMatchObject({ event: 'move' });
-  expect(g.update(null, '', 500).event).toBeNull();
-  expect(g.update(at(.5), '', 600).event).toBe('move');
-  expect(g.update(at(.5), 'Open_Palm', 700).event).toBe('release');
-  expect(g.carried).toBe(true);
+const at = (x: number, y = 0) => ({ x, y });
+/** Closes a fist and moves it, one picture every 33 ms */
+function carrying(g: Grab, speed = .02) {
+  let t = 0, x = 0;
+  for (; t < 240; t += 33) g.update(at(0), 'Closed_Fist', t, 0);
+  for (let i = 0; i < 8; i++, t += 33) g.update(at((x += speed)), 'Closed_Fist', t, 0);
+  return { t, x };
+}
+test('he stays in the hand when the fist is not recognised for a long time', () => {
+  const g = new Grab();
+  let { t, x } = carrying(g);
+  for (let i = 0; i < 60; i++, t += 33) expect(g.update(at((x += .01)), '', t, i % 7 === 0 ? 2 : 1).event).toBe('move');
+  for (let i = 0; i < 20; i++, t += 33) expect(g.update(null, '', t, 0).event).toBeNull();
+  expect(g.update(at(x + .1), '', t, 0).event).toBe('move');
 });
-test('a fist held still is only a fist bump, and a lost hand lets go', () => {
-  const g = new Grab(), h = { x: 0, y: 0 };
-  g.update(h, 'Closed_Fist', 0); g.update(h, 'Closed_Fist', 300);
-  expect(g.update(null, '', 700).event).toBeNull();
-  expect(g.update(null, '', 1000).event).toBe('release');
-  expect(g.carried).toBe(false);
+test('an open hand lets go, and one doubtful picture does not', () => {
+  const g = new Grab(), { t, x } = carrying(g);
+  expect(g.update(at(x), '', t, 4).event).toBe('move');
+  expect(g.update(at(x), '', t + 33, 1).event).toBe('move');
+  g.update(at(x), 'Open_Palm', t + 66, 4);
+  expect(g.update(at(x), 'Open_Palm', t + 120, 4).event).toBe('release');
+});
+test('a throw keeps the speed the hand had before it opened', () => {
+  const g = new Grab();
+  let { t, x } = carrying(g, .12);
+  // The hand brakes while it opens.
+  g.update(at((x += .03)), '', t, 3); t += 33;
+  const r = g.update(at((x += .01)), 'Open_Palm', t + 20, 4);
+  expect(r.event).toBe('release');
+  expect(r.vx * 33).toBeCloseTo(.12, 2);
+  const slow = new Grab(), s = carrying(slow, .012);
+  slow.update(at(s.x), 'Open_Palm', s.t, 4);
+  expect(slow.update(at(s.x), 'Open_Palm', s.t + 60, 4).vx * 33).toBeLessThan(.02);
+});
+test('swung out of the picture is a throw, lost at rest is not', () => {
+  const g = new Grab(), { t } = carrying(g, .12);
+  expect(g.update(null, '', t + 200, 0).event).toBeNull();
+  expect(g.update(null, '', t + 300, 0)).toMatchObject({ event: 'release' });
+  const calm = new Grab(), c = carrying(calm, .012);
+  expect(calm.update(null, '', c.t + 600, 0).event).toBeNull();
+  expect(calm.update(null, '', c.t + 1200, 0)).toMatchObject({ event: 'release', vx: 0 });
+});
+test('a fist held still is only a fist bump, and a thumb does not grab him', () => {
+  const g = new Grab();
+  for (let t = 0; t < 600; t += 33) g.update(at(0), 'Closed_Fist', t, 0);
+  g.update(at(0), 'Open_Palm', 600, 4); g.update(at(0), 'Open_Palm', 660, 4);
+  expect([g.holding, g.carried]).toEqual([false, false]);
+  const thumb = new Grab();
+  for (let t = 0; t < 900; t += 33) expect(thumb.update(at(0), 'Thumb_Up', t, 0).event).toBeNull();
 });

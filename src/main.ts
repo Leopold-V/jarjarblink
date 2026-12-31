@@ -377,7 +377,7 @@ const presence = new Presence(), held = new HeldSign(), showing = new Showing();
 const wave = new Swing(0.08, 2, 1500), nodding = new Swing(0.035, 2, 1500), shaking = new Swing(0.09, 2, 1500);
 const grab = new Grab(), finger = new HeldSign();
 /** Set by the desktop app, the only place where he can really be carried */
-let body: { take(): void; pull(dx: number, dy: number): void; letGo(): void } | null = null;
+let body: { take(): void; pull(dx: number, dy: number): void; letGo(vx: number, vy: number): void } | null = null;
 let handAt = -Infinity, faceAt = -Infinity, usualSize = 0, greeted = false, moodUntil = 0;
 const sees = (t: string) => { if (ui.sees.textContent !== t) ui.sees.textContent = t; };
 
@@ -447,11 +447,12 @@ function onSight(s: Sight) {
     return;
   }
   if (body && settings.hands && page.contains('simple')) {
-    const g = grab.update(s.hand, s.sign, now);
+    const g = grab.update(s.hand, s.sign, now, s.fingers);
+    camera.follow = grab.holding;
     if (g.event === 'grab') { sees('You have him'); body.take(); }
     if (g.event === 'move') body.pull(g.dx, g.dy);
     if (g.event === 'release') {
-      body.letGo();
+      body.letGo(g.vx, g.vy);
       // A fist that went nowhere was a greeting.
       if (!grab.carried) { face.play('flinch'); show('focused', 1400); remark('fist', 'I held my fist out to you, like a fist bump', 'Fist bump'); }
       else remark('carried', 'I grabbed you with my hand in the air and carried you to another place on my screen', 'You carried him by hand');
@@ -528,7 +529,7 @@ function cameraOff() {
   press(ui.cam, false, 'Camera off');
 }
 ui.cam.addEventListener('click', async () => {
-  if (camera.on) { cameraOff(); if (grab.holding) { grab.update(null, 'Open_Palm', performance.now()); body?.letGo(); } sounds.play('off'); note(''); if (!screen.on) setLive(false); return; }
+  if (camera.on) { cameraOff(); if (grab.holding) { grab.holding = false; body?.letGo(0, 0); } camera.follow = false; sounds.play('off'); note(''); if (!screen.on) setLive(false); return; }
   press(ui.cam, true, 'Starting');
   note('Waking up his eyes. The first time can take a few seconds.');
   await new Promise((r) => setTimeout(r, 60));
@@ -882,7 +883,7 @@ if (window.buddyApp) {
     rest.x += dx; rest.y += dy;
     const x = Math.round(rest.x), y = Math.round(rest.y);
     rest.x -= x; rest.y -= y;
-    if (x || y) host.move(x, y);
+    if (x || y) host.move(x, y, flying);
   };
   function go(dx: number, dy: number) {
     const now = performance.now(), dt = Math.max(4, Math.min(80, now - speed.at)), k = 1 - Math.exp(-dt / 45);
@@ -906,10 +907,17 @@ if (window.buddyApp) {
   }
   function lift() { flying = false; speed.x = speed.y = 0; speed.at = performance.now(); lastWay = 0; face.held = true; sounds.play('lift'); if (!current) show('surprised', 700); }
   function letGo() {
+    if (performance.now() - speed.at > 90) speed.x = speed.y = 0;
+    toss(1);
+  }
+  /** Lets go of him. Fast enough, and he flies off, tumbling. from: the speed that counts as a throw, in pixels per ms. */
+  function toss(from: number) {
     face.held = false;
     const fast = Math.hypot(speed.x, speed.y);
-    if (performance.now() - speed.at < 90 && fast > 1 && settings.fly && !matchMedia('(prefers-reduced-motion: reduce)').matches) return fly(Math.min(1, 3.2 / fast));
-    land();
+    if (fast < from || !settings.fly || matchMedia('(prefers-reduced-motion: reduce)').matches) return land();
+    sounds.play('throw');
+    face.tumble(Math.min(fast, 5) * Math.sign(speed.x || 1));
+    fly(Math.min(1, 5 / fast));
   }
   function land() { flying = false; face.ripple(0, .4); sounds.play('land'); host.moved(); }
   function fly(k: number) {
@@ -918,7 +926,7 @@ if (window.buddyApp) {
     let last = performance.now();
     const on = () => {
       if (!flying) return;
-      const now = performance.now(), dt = Math.min(50, now - last), slow = Math.exp(-dt / 380);
+      const now = performance.now(), dt = Math.min(50, now - last), slow = Math.exp(-dt / 520);
       last = now;
       speed.x *= slow; speed.y *= slow;
       if (Math.hypot(speed.x, speed.y) < .05) return land();
@@ -943,7 +951,7 @@ if (window.buddyApp) {
       cancelAnimationFrame(frame);
       const glide = () => {
         if (!face.held) return;
-        const dx = owed.x * .22, dy = owed.y * .22;
+        const dx = owed.x * .3, dy = owed.y * .3;
         owed.x -= dx; owed.y -= dy;
         if (Math.hypot(dx, dy) > .05) go(dx, dy);
         frame = requestAnimationFrame(glide);
@@ -951,7 +959,12 @@ if (window.buddyApp) {
       glide();
     },
     pull(dx, dy) { owed.x += dx * window.screen.availWidth * .8; owed.y += dy * window.screen.availHeight * .85; },
-    letGo,
+    letGo(vx, vy) {
+      // Your hand's own speed, not his: he is always a little behind it. A bit of help makes the throw feel right.
+      speed.x = vx * window.screen.availWidth * .8 * 1.25;
+      speed.y = vy * window.screen.availHeight * .85 * 1.25;
+      toss(.8);
+    },
   };
   // Tells the window which places are his. The rest of it is only air.
   let sent = '';

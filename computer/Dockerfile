@@ -13,9 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends weasyprint popp
       libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 python3-openpyxl fonts-crosextra-carlito fonts-crosextra-caladea \
   && rm -rf /var/lib/apt/lists/*
 COPY policies.json /etc/firefox/policies/policies.json
-# Keeps Firefox's own protections on while he drives it.
-COPY browser.js /etc/firefox-esr/buddy.js
-COPY control.py browse.py start.sh openbox.xml menu.xml taskbar.tint2rc browser browser.desktop office.xcu /opt/buddy/
+COPY control.py browse.py start.sh openbox.xml menu.xml taskbar.tint2rc browser browser.desktop user.js office.xcu /opt/buddy/
 RUN chmod 755 /opt/buddy/start.sh /opt/buddy/browser && mkdir -p /home/buddy/Shared && chown buddy:buddy /home/buddy/Shared
 USER buddy
 WORKDIR /home/buddy

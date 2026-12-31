@@ -133,6 +133,13 @@ export class Face {
     const speed = Math.hypot(vx, vy), k = speed ? TOW * Math.tanh(speed * .8) / speed : 0;
     this.tow = { x: vx * k, y: -vy * k, at: performance.now() };
   }
+  /** Thrown: he turns over once or twice, always ending upright. */
+  tumble(speed: number) {
+    if (this.still) return;
+    const turns = Math.min(2, Math.max(1, Math.round(Math.abs(speed) * .55)));
+    this.roll360 = { turns: turns * Math.sign(speed), at: performance.now(), ms: 520 + turns * 330 };
+  }
+  private roll360 = { turns: 0, at: -Infinity, ms: 1 };
   /** Your hand leaves a glow next to him, from -1 to 1 in both directions. */
   touch(x: number, y: number) {
     if (!Number.isFinite(x + y)) return;
@@ -279,7 +286,8 @@ export class Face {
       mist: this.mist, hand: this.hand, ripples: waves, lean: { x: gx, y: gy },
     }, seconds, this.view.devicePixelRatio || 1);
 
+    const over = Math.min(1, (t - this.roll360.at) / this.roll360.ms), tumbling = over < 1 ? this.roll360.turns * 360 * (1 - (1 - over) ** 2.4) : 0;
     const breath = this.still ? 0 : Math.sin(t / 1700);
-    this.glass.canvas.style.transform = `translate3d(${gx * 5 + shake * 14}px, ${breath * 3 + nod * 8}px, 0) rotate(${(roll + sway * 9 - tug.x * 48).toFixed(2)}deg) scale(${(1 + near * 1.3).toFixed(3)})`;
+    this.glass.canvas.style.transform = `translate3d(${gx * 5 + shake * 14}px, ${breath * 3 + nod * 8}px, 0) rotate(${(tumbling + roll + sway * 9 - tug.x * 48).toFixed(2)}deg) scale(${(1 + near * 1.3).toFixed(3)})`;
   }
 }

@@ -4,7 +4,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 contextBridge.exposeInMainWorld('buddyApp', {
   ready: () => ipcRenderer.invoke('ready'),
   compact: (on: boolean) => ipcRenderer.send('compact', on),
-  move: (dx: number, dy: number) => ipcRenderer.send('move', dx, dy),
+  move: (dx: number, dy: number, flying: boolean) => ipcRenderer.send('move', dx, dy, flying),
   zones: (list: unknown[]) => ipcRenderer.send('zones', list),
   onSide: (f: (up: boolean) => void) => { ipcRenderer.on('side', (_e, up: boolean) => f(up)); },
   onOver: (f: (over: boolean) => void) => { ipcRenderer.on('over', (_e, over: boolean) => f(over)); },
