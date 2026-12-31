@@ -1,4 +1,5 @@
 import type { Found } from '../server/find.ts';
+import { fit, type Fitted } from './fit.ts';
 import { covered } from './steps.ts';
 import type { SharedScreen } from './eyes.ts';
 import type { Show } from './reply.ts';
@@ -22,14 +23,16 @@ export class Guide {
   private screen: SharedScreen;
   private turn = 0;
   private quietSince = 0;
-  private place: Found | null = null;
+  private place: Fitted | null = null;
   private seen: Uint8ClampedArray | null = null;
   private changes = 0;
 
   constructor(host: BuddyApp, screen: SharedScreen) { this.host = host; this.screen = screen; setInterval(() => this.watch(), 400); }
 
   /** Looks from close by. A second, wider look when it is not where he thought. */
-  async find(show: Show): Promise<Found | null> {
+  async find(show: Show): Promise<Fitted | null> {
+    // Before he flies there himself and covers part of it.
+    const whole = this.screen.copy();
     for (const part of [.36, .8]) {
       const crop = this.screen.closeUp(show.x, show.y, part);
       if (!crop) return null;
@@ -37,14 +40,19 @@ export class Guide {
         .then((r) => (r.ok ? (r.json() as Promise<{ found: Found | null }>) : null)).catch(() => null);
       if (!found) return null;
       const f = found.found;
-      if (f) return { x: crop.x + f.x * crop.width, y: crop.y + f.y * crop.height, width: f.width * crop.width, height: f.height * crop.height };
+      if (!f) continue;
+      const place = { x: crop.x + f.x * crop.width, y: crop.y + f.y * crop.height, width: f.width * crop.width, height: f.height * crop.height };
+      if (!whole) return place;
+      // Where it reaches the edge of the close-up, it goes on outside.
+      const cut = { left: f.x < .025 && crop.x > 0, top: f.y < .025 && crop.y > 0, right: f.x + f.width > .975 && crop.x + crop.width < .999, bottom: f.y + f.height > .975 && crop.y + crop.height < .999 };
+      return fit(whole.getContext('2d')!.getImageData(0, 0, whole.width, whole.height), place, cut);
     }
     return null;
   }
   /** Sets off towards the rough place. His thread waits until the exact one is found. */
   approach(at: { x: number; y: number }) { this.away = true; this.quietSince = performance.now(); this.host.approach(at.x, at.y); }
   /** Goes there, unless you or he moved on in the meantime. Showing the wrong place would be worse than showing none. */
-  async show(what: string, where: Promise<Found | null>, before: () => Promise<void>) {
+  async show(what: string, where: Promise<Fitted | null>, before: () => Promise<void>) {
     const mine = ++this.turn, place = await where;
     if (mine !== this.turn) return;
     if (!place) { this.onLost(what); return; }
@@ -78,11 +86,12 @@ export class Guide {
     const v = this.screen.picture;
     if (!this.at || !v?.videoWidth) return false;
     // If he stood there himself, or his thread did, it is compared with how it looked once he had arrived.
-    const before = covered(this.at, hidden) ? this.seen : this.sample(picture, picture.width, picture.height);
+    // Around a block of text his thread also runs inside this area, so only a larger change counts.
+    const block = !!this.place?.lines, before = block || covered(this.at, hidden) ? this.seen : this.sample(picture, picture.width, picture.height);
     if (!before) return false;
     const now = this.sample(v, v.videoWidth, v.videoHeight);
     // A short word in a wide field is only a few hundredths of it. A blinking cursor is less.
-    return share(before, now) > .015;
+    return share(before, now) > (block ? .12 : .015);
   }
   private watch() {
     const now = performance.now();
@@ -98,7 +107,7 @@ export class Guide {
     const look = this.sample(v, v.videoWidth, v.videoHeight);
     if (!this.seen) { if (now - this.arrived > 1300) this.seen = look; return; }
     if (this.patient) return;
-    this.changes = share(this.seen, look) > .08 ? this.changes + 1 : 0;
+    this.changes = share(this.seen, look) > (this.place.lines ? .15 : .08) ? this.changes + 1 : 0;
     if (this.changes >= 2) this.end();
   }
   private arrived = 0;
