@@ -131,3 +131,23 @@ test('the weather of a town as a PDF takes three thoughts', async () => {
   expect(seen[1]).toContain('Friday: overcast');
   expect(job.events.at(-1)).toEqual({ kind: 'done', text: 'Voila.', files: ['meteo.pdf'] });
 });
+
+test('in his browser he works from the text of the page, and needs no picture', async () => {
+  const answers = ['NOTE: a\nDO: {"action":"go","url":"https://a.fr"}', 'NOTE: b\nDO: [{"action":"fill","on":1,"text":"Cholet"},{"action":"tap","on":2}]', 'NOTE: c\nDO: {"action":"look"}', 'NOTE: d\nDO: {"action":"done","text":"ok"}'];
+  const seen: { message: string; images: unknown[] }[] = [], did: { action: string; more?: boolean }[] = [];
+  let pictures = 0;
+  const thinks = async function* (p: { message: string; images: unknown[] }) { seen.push(p); yield answers[seen.length - 1]!; };
+  const machine = {
+    picture: async () => { pictures++; return ''; }, files: async () => [],
+    act: async (a: { action: string; more?: boolean }) => { did.push(a); return { problem: null, text: a.more ? null : `PAGE after ${a.action}`, ...(a.action === 'tap' ? { point: { x: 1, y: 2 } } : {}) }; },
+  };
+  const job = new Job('x');
+  await job.run(machine as unknown as Computer, thinks as unknown as Provider, 'en', 'B');
+  expect(did.map((a) => [a.action, !!a.more])).toEqual([['go', false], ['fill', true], ['tap', false]]);
+  expect(seen[1]!.message).toContain('PAGE after go');
+  expect(seen[2]!.message).toContain('PAGE after tap');
+  expect(seen[2]!.message).not.toContain('PAGE after go');
+  expect(seen.map((p) => p.images.length)).toEqual([1, 0, 0, 1]);
+  expect(pictures).toBe(2);
+  expect(job.events).toContainEqual({ kind: 'step', note: 'b', point: { x: 1, y: 2 } });
+});

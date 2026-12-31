@@ -36,18 +36,39 @@ export function claudeOptions(system: string, env: Env, abort: AbortController, 
   };
 }
 
+type Warm = import('@anthropic-ai/claude-agent-sdk').WarmQuery;
+/** Starting Claude takes longer than a short answer. During a job, the next start is made in advance. */
+let ready: { system: string; warm: Promise<Warm | null>; abort: AbortController; timer: NodeJS.Timeout } | null = null;
+function discard() {
+  if (!ready) return;
+  clearTimeout(ready.timer);
+  void ready.warm.then((w) => w?.close());
+  ready = null;
+}
+function prepare(startup: typeof import('@anthropic-ai/claude-agent-sdk').startup, system: string, env: Env) {
+  discard();
+  const abort = new AbortController(), warm = startup({ options: claudeOptions(system, env, abort) }).catch(() => null);
+  ready = { system, warm, abort, timer: setTimeout(discard, 90_000) };
+  ready.timer.unref();
+}
+
 /** Local testing with your own Claude plan. The server refuses to use this outside development. */
 export function claude(env: Env): Provider {
   return async function* (prompt, signal) {
-    const { query } = await import('@anthropic-ai/claude-agent-sdk').catch(() => {
+    const { query, startup } = await import('@anthropic-ai/claude-agent-sdk').catch(() => {
       throw new ProviderError('failed', 'The Claude Agent SDK is not installed. Run npm install.');
     });
-    const abort = new AbortController();
+    const mine = prompt.series && ready?.system === prompt.system ? ready : null, warm = mine ? await mine.warm : null;
+    if (mine) { clearTimeout(mine.timer); ready = null; }
+    const abort = warm ? mine!.abort : new AbortController();
+    signal.throwIfAborted();
     signal.addEventListener('abort', () => abort.abort(), { once: true });
     async function* input() {
       yield { type: 'user' as const, parent_tool_use_id: null, message: { role: 'user' as const, content: claudeContent(prompt) } };
     }
-    for await (const m of query({ prompt: input(), options: claudeOptions(prompt.system, env, abort, prompt.quick) })) {
+    const answer = warm ? warm.query(input()) : query({ prompt: input(), options: claudeOptions(prompt.system, env, abort, prompt.quick) });
+    if (prompt.series) prepare(startup, prompt.system, env);
+    for await (const m of answer) {
       if (m.type === 'stream_event' && m.event.type === 'content_block_delta' && m.event.delta.type === 'text_delta') yield m.event.delta.text;
       if (m.type === 'result' && m.is_error) {
         const text = 'result' in m ? String(m.result) : m.subtype;

@@ -13,6 +13,8 @@ AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11
 - Hand commands: `Grab` in `src/presence.ts` turns a fist into a grip, `Hush` is a finger on the lips (`src/eyes.ts`). `body` in `src/main.ts` carries him, by mouse or by hand, and `Face.carry` shows the pull. All of it runs on this computer.
 - Live vision: `src/watch.ts` decides when to look (on this computer, free), `server/glance.ts` asks the AI how to react. It is always the user who turns it on.
 - His computer: `computer/` is the container, `server/computer.ts` starts it, `server/job.ts` is the loop (picture, one action, picture), `src/desk.ts` shows it. Actions go only to that container, never to the user's machine. Positions are thousandths of the screen.
+- His browser: `computer/browse.py` drives the visible Firefox through Marionette. He gets the page as text with a number for everything he can use, which is much faster than pictures. Pictures stay for other programs and for judging how something looks. It refuses to fill in passwords.
+- `computer/openbox.xml`: never bind a plain click to the `Frame` context, or no program receives clicks (a test checks it).
 - Finding facts: `page` and `weather` run in his container (`computer/control.py`), which refuses private addresses. `search` (`server/search.ts`, Tavily) runs in the server, so the key never enters the container.
 - `src/chime.ts` makes all his sounds with one instrument (no audio files). `wake` is timed with `SPARK`, `LINE` and `WAKE` in `src/face.ts`. Sounds answer something you did or tell news about a job: none for what he does by himself, such as a look or a gesture.
 - `src/face.ts` decides how he moves, `src/thread.ts` holds the figures of his thread, `src/glass.ts` draws on the graphics card.

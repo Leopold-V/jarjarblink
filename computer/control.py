@@ -9,12 +9,14 @@ from urllib.parse import quote, unquote, urlencode, urljoin, urlparse
 import openpyxl
 import openpyxl.styles
 
+from browse import Browser
+
 TOKEN = os.environ.pop("BUDDY_TOKEN")
 SHARED = Path.home() / "Shared"
 WIDTH, HEIGHT = 1280, 800
 LIMIT = 50_000_000
 APPS = {
-    "browser": [os.environ.get("BUDDY_BROWSER", "firefox-esr")],
+    "browser": ["/opt/buddy/browser"],
     "files": ["pcmanfm", str(SHARED)],
     "editor": ["mousepad"],
     "sheet": ["soffice", "--norestore", "--nologo", "--calc"],
@@ -22,6 +24,7 @@ APPS = {
     "slides": ["soffice", "--norestore", "--nologo", "--impress"],
     "terminal": ["xterm", "-fa", "DejaVu Sans Mono", "-fs", "11", "-geometry", "120x36"],
 }
+browser = Browser(APPS["browser"])
 KEYS = re.compile(r"^[A-Za-z0-9_]+(\+[A-Za-z0-9_]+){0,3}$")
 
 
@@ -267,16 +270,26 @@ def act(a):
         if not KEYS.match(keys):
             raise ValueError("bad keys")
         x("key", "--", keys)
+    elif kind == "open" and a["app"] == "browser" and (a.get("file") or a.get("url")) or kind == "go":
+        if a.get("file"):
+            return browser.go(existing(a["file"]).as_uri())
+        if urlparse(str(a["url"])).scheme not in ("http", "https"):
+            raise ValueError("bad address")
+        return browser.go(str(a["url"]))
+    elif kind in ("tap", "fill"):
+        text, spot = browser.tap(a["on"], a.get("more") is True) if kind == "tap" else browser.fill(a["on"], str(a["text"]), a.get("enter") is True, a.get("more") is True)
+        return {"text": text or None, "x": round(spot["x"] / WIDTH * 1000), "y": round(spot["y"] / HEIGHT * 1000)}
+    elif kind in ("down", "up"):
+        return browser.scroll(kind)
+    elif kind == "back":
+        return browser.back()
+    elif kind == "see":
+        return browser.see()
     elif kind == "open":
         command = list(APPS[a["app"]])
         if a.get("file"):
             file = existing(a["file"])
-            command.append(file.as_uri() if a["app"] == "browser" else str(file))
-        elif a["app"] == "browser" and a.get("url"):
-            url = urlparse(str(a["url"]))
-            if url.scheme not in ("http", "https"):
-                raise ValueError("bad address")
-            command.append(url.geturl())
+            command.append(str(file))
         subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         time.sleep(1.5)
     elif kind == "save":
@@ -333,7 +346,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(404, {"error": "file"})
                 return self.reply(200, file.read_bytes(), "application/octet-stream")
             if method == "POST" and path == "/act":
-                return self.reply(200, {"ok": True, "text": act(json.loads(self.rfile.read(size)))})
+                done = act(json.loads(self.rfile.read(size)))
+                return self.reply(200, {"ok": True, **(done if isinstance(done, dict) else {"text": done})})
             self.reply(404, {"error": "path"})
         except (KeyError, ValueError, TypeError) as e:
             self.reply(400, {"error": str(e)})

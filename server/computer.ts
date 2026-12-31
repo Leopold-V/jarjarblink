@@ -113,10 +113,10 @@ export class Computer {
     return Buffer.from(await r.arrayBuffer()).toString('base64');
   }
   /** Returns what went wrong, and the text if the action was to read something. */
-  async act(a: Action): Promise<{ problem: string | null; text: string | null }> {
+  async act(a: Action): Promise<{ problem: string | null; text: string | null; point?: { x: number; y: number } }> {
     const r = await this.request('POST', '/act', JSON.stringify(a));
-    const body = (await r.json().catch(() => ({}))) as { error?: string; text?: string | null };
-    return { problem: r.ok ? null : body.error ?? 'failed', text: body.text ?? null };
+    const body = (await r.json().catch(() => ({}))) as { error?: string; text?: string | null; x?: number; y?: number };
+    return { problem: r.ok ? null : body.error ?? 'failed', text: body.text ?? null, ...(Number.isFinite(body.x) && Number.isFinite(body.y) ? { point: { x: body.x!, y: body.y! } } : {}) };
   }
   screen(): Socket { return connect(this.ports.screen, this.host); }
 }

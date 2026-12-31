@@ -1,0 +1,3 @@
+#!/bin/sh
+# Firefox, always started so that he can drive it too
+exec "${BUDDY_BROWSER:-firefox-esr}" --marionette "$@"

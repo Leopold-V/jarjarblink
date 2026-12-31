@@ -22,6 +22,8 @@ export type Prompt = {
   images: { label: string; mediaType: string; base64: string }[];
   /** A short look, where speed matters more than depth */
   quick?: boolean;
+  /** One of many steps with the same instructions: worth getting ready for the next one */
+  series?: boolean;
 };
 /** Yields pieces of the reply as they are written. */
 export type Provider = (prompt: Prompt, signal: AbortSignal) => AsyncIterable<string>;

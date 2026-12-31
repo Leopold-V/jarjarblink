@@ -16,5 +16,5 @@ mkdir -p "$office"
 [ -f "$office/registrymodifications.xcu" ] || cp /opt/buddy/office.xcu "$office/registrymodifications.xcu"
 eval "$(dbus-launch --sh-syntax)"
 openbox --config-file /opt/buddy/openbox.xml >/tmp/wm.log 2>&1 &
-tint2 >/tmp/panel.log 2>&1 &
+tint2 -c /opt/buddy/taskbar.tint2rc >/tmp/panel.log 2>&1 &
 exec python3 /opt/buddy/control.py

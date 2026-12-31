@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="Programs">
+    <item label="Browser"><action name="Execute"><command>/opt/buddy/browser</command></action></item>
+    <item label="Shared folder"><action name="Execute"><command>pcmanfm /home/buddy/Shared</command></action></item>
+    <separator/>
+    <item label="Document"><action name="Execute"><command>soffice --norestore --nologo --writer</command></action></item>
+    <item label="Spreadsheet"><action name="Execute"><command>soffice --norestore --nologo --calc</command></action></item>
+    <item label="Slides"><action name="Execute"><command>soffice --norestore --nologo --impress</command></action></item>
+    <item label="Text editor"><action name="Execute"><command>mousepad</command></action></item>
+    <separator/>
+    <item label="Terminal"><action name="Execute"><command>xterm -fa "DejaVu Sans Mono" -fs 11 -geometry 120x36</command></action></item>
+  </menu>
+</openbox_menu>
