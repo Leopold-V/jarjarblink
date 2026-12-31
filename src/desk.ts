@@ -15,6 +15,8 @@ export class Desk {
   job: string | null = null;
   doing: string | null = null;
   waiting = false;
+  /** The card that needs your hand: a yes, or a sign-in */
+  needs: Extract<JobEvent, { kind: 'approve' | 'signin' }> | null = null;
   files: SharedFile[] = [];
   onChange: () => void = () => {};
   onEvent: (e: JobEvent) => void = () => {};
@@ -53,7 +55,7 @@ export class Desk {
   }
   async close() {
     this.on = this.ready = this.yours = this.waiting = false;
-    this.job = this.doing = null;
+    this.job = this.doing = this.needs = null;
     this.files = [];
     const old = this.rfb;
     this.rfb = null;
@@ -84,7 +86,8 @@ export class Desk {
       from += r.events.length;
       for (const e of r.events) {
         if (e.kind === 'step') this.doing = e.note;
-        this.waiting = e.kind === 'ask';
+        this.needs = e.kind === 'approve' || e.kind === 'signin' ? e : null;
+        this.waiting = e.kind === 'ask' || !!this.needs;
         const over = e.kind === 'done' || e.kind === 'failed' || e.kind === 'stopped';
         if (over) { this.job = this.doing = null; await this.refresh(); }
         this.onChange();
@@ -95,7 +98,14 @@ export class Desk {
   }
   /** Adds something to the job he is doing. False if it was already over. */
   async tell(text: string) { return call('/api/job/tell', { text }).then((r) => r.ok, () => false); }
-  async answer(text: string) { this.waiting = false; this.onChange(); await call('/api/job/answer', { text }); }
+  async answer(text: string) { this.waiting = false; this.needs = null; this.onChange(); await call('/api/job/answer', { text }); }
+  async decide(id: number, yes: boolean, values?: string[]) {
+    if (this.needs?.id !== id) return;
+    this.needs = null;
+    this.waiting = false;
+    this.onChange();
+    await call('/api/job/decide', { id, yes, ...(values ? { values } : {}) }).catch(() => {});
+  }
   async stopJob() { await call('/api/job/stop', {}); }
 
   /** What is on his screen now */

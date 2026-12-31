@@ -24,7 +24,7 @@ const walk = (node) => {
       const kind = tag === 'a' || node.getAttribute('role') === 'link' ? 'link' : tag === 'select' ? 'list' : tag === 'textarea' || node.isContentEditable || /^(text|search|email|url|tel|number|date|time|password|month|datetime-local)$/.test(type) || /^(textbox|combobox)$/.test(node.getAttribute('role') || '') ? 'field' : /^(checkbox|radio)$/.test(type) ? type : 'button';
       let line = `[${n}] ${kind} "${label(node)}"`;
       if (kind === 'field' && type !== 'password' && node.value) line += ` = "${tidy(node.value, 60)}"`;
-      if (type === 'password') line += ' (password: only your colleague may fill it)';
+      if (type === 'password') line += ' (secret: only "signin" can fill it)';
       if (kind === 'list') line += ` = "${tidy((node.selectedOptions[0] || {}).text)}" of: ${tidy([...node.options].map((o) => o.text.trim()).join(' / '), 260)}`;
       if (node.checked) line += ' (on)';
       if (node.disabled) line += ' (off limits now)';
@@ -55,6 +55,14 @@ for (const root of roots) for (const b of root.querySelectorAll('button,a,[role=
 return false;
 """
 WHERE = "const e = (window.__buddy || [])[arguments[0] - 1]; if (!e || !e.isConnected) return null; e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect(); return { e, type: e.type || '', tag: e.tagName, x: (mozInnerScreenX + r.left + r.width / 2), y: (mozInnerScreenY + r.top + r.height / 2) };"
+
+
+# Directly, not inside "alwaysMatch": Firefox ignores them there without a word.
+SETTINGS = {"pageLoadStrategy": "none", "unhandledPromptBehavior": "ignore", "timeouts": {"script": 8000, "pageLoad": 20000, "implicit": 0}}
+
+
+def popup(problem):
+    return "dialog" in str(problem).lower() or "alert" in str(problem).lower()
 
 
 class Browser:
@@ -101,7 +109,7 @@ class Browser:
             try:
                 self.socket = socket.create_connection(("127.0.0.1", self.port), timeout=5)
                 self.receive()
-                self.ask("WebDriver:NewSession", capabilities={"alwaysMatch": {"pageLoadStrategy": "none", "unhandledPromptBehavior": "ignore", "timeouts": {"script": 8000, "pageLoad": 20000, "implicit": 0}}})
+                self.ask("WebDriver:NewSession", **SETTINGS)
                 self.socket.settimeout(25)
                 self.windows = self.ask("WebDriver:GetWindowHandles")
                 return
@@ -132,7 +140,9 @@ class Browser:
         else:
             try:
                 self.ask("WebDriver:GetCurrentURL")
-            except ValueError:
+            except ValueError as e:
+                if popup(e):
+                    return
                 self.ask("WebDriver:SwitchToWindow", handle=now[-1], focus=True)
         self.windows = now
 
@@ -142,7 +152,9 @@ class Browser:
         while time.time() < end:
             try:
                 state = self.run("return [document.readyState, location.href, document.body ? document.body.innerText.length : 0, document.querySelectorAll('*').length]")
-            except ValueError:
+            except ValueError as e:
+                if popup(e):
+                    return
                 state = None
             calm = calm + 1 if state and state == last and state[0] != "loading" and state[1] != "about:blank" else 0
             if calm >= (1 if state and state[0] == "complete" else 4):
@@ -167,8 +179,12 @@ class Browser:
                 p = self.run(LOOK, 7000)
                 break
             except ValueError as e:
-                if "dialog" in str(e).lower() or "alert" in str(e).lower():
-                    return "A dialog of the page is open: use \"look\" to see it, then answer it with a click."
+                if popup(e):
+                    try:
+                        text = self.ask("WebDriver:GetAlertText")["value"]
+                    except ValueError:
+                        text = ""
+                    return f'The page asks in a window of its own: "{str(text)[:300]}". Answer with the key Return for yes or Escape for no.'
                 if attempt:
                     raise
                 self.settle()
@@ -179,6 +195,11 @@ class Browser:
     def go(self, url):
         self.connect()
         self.newest()
+        try:
+            # A question that is still open would block every other page. This answers no.
+            self.ask("WebDriver:DismissAlert")
+        except ValueError:
+            pass
         try:
             self.ask("WebDriver:Navigate", url=url)
         except ValueError as e:
@@ -207,7 +228,7 @@ class Browser:
     def fill(self, number, text, enter=False, more=False):
         found = self.find(number)
         if found["type"] == "password":
-            raise ValueError("a password is for your colleague: ask them to take control")
+            raise ValueError('a password is for your colleague: use "signin"')
         ident = found["e"][ELEMENT]
         if found["tag"] == "SELECT":
             if not self.run("const s = window.__buddy[arguments[0] - 1], t = arguments[1].toLowerCase(), o = [...s.options].find((o) => o.text.trim().toLowerCase() === t) || [...s.options].find((o) => o.text.toLowerCase().includes(t)); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return true;", int(number), text):
@@ -218,7 +239,10 @@ class Browser:
             except ValueError:
                 pass
             # Only real characters: codes for special keys would do more than writing.
-            self.ask("WebDriver:ElementSendKeys", id=ident, text=re.sub(r"[\ue000-\uf8ff]", "", text)[:4000] + ("\ue007" if enter else ""))
+            clean = re.sub(r"[\ue000-\uf8ff]", "", text)[:4000]
+            # A plain Enter would send the message in many programs. With Shift it is only a new line.
+            clean = re.sub(r"\r?\n|\r", " " if found["tag"] == "INPUT" else "\ue008\ue007\ue008", clean)
+            self.ask("WebDriver:ElementSendKeys", id=ident, text=clean + ("\ue007" if enter else ""))
         time.sleep(.25 if enter else .05)
         # In a series, the numbers he planned with must stay as they were.
         return ("" if more else self.look(refuse=enter)), found
