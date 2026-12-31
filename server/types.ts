@@ -7,6 +7,8 @@ export type ChatRequest = {
   files: { name: string; text: string }[];
   images: { label: string; dataUrl: string }[];
   senses: { camera: boolean; screen: boolean };
+  /** He can go to a place on their screen and put his thread around it */
+  canShow?: boolean;
   /** How he behaves. Without it, he is his normal self. */
   tune?: Tune;
   /** What he remembers from earlier days. Left out when remembering is switched off. */

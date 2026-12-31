@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Handover } from './files.ts';
 import { Motion, type Limits } from './motion.ts';
+import { beside, reach } from './point.ts';
 
 /** The desktop app: one window that is either just him, floating above everything, or the full view. */
 const ROOT = resolve(__dirname, '..'), PORT = 5180, HOME = `http://localhost:${PORT}`, SUMMON = 'CommandOrControl+Shift+Space', ICON = join(ROOT, 'desktop', 'icon.png');
@@ -48,9 +49,11 @@ function putHim(x: number, y: number) {
   const b = win.getBounds();
   if (b.x === spot.x && b.y === spot.y - SIDE && b.width === SMALL.width && b.height === SMALL.height) return;
   win.setBounds({ x: spot.x, y: spot.y - SIDE, ...SMALL });
-  const { workArea: w } = screen.getDisplayNearestPoint({ x: Math.round(m.x), y: Math.round(m.y) }), now = spot.y + HIM.height + SIDE > w.y + w.height;
+  const { workArea: w } = screen.getDisplayNearestPoint({ x: Math.round(m.x), y: Math.round(m.y) }), now = words ? words === 'up' : spot.y + HIM.height + SIDE > w.y + w.height;
   if (now !== up) { up = now; win.webContents.send('side', up); }
 }
+/** The side his words must take while he shows something, so they don't cover it */
+let words: 'up' | 'down' | null = null;
 const part = { x: 0, y: 0 };
 /** Carried or thrown by hand, he moves here, on a clock of its own. */
 const motion = new Motion();
@@ -60,14 +63,81 @@ function run() {
   ticked = performance.now();
   clock ??= setInterval(() => {
     if (!win || !compact || motion.mode === 'still') return still();
-    const now = performance.now(), m = motion.step(now - ticked, limits(motion.x, motion.y, motion.mode === 'flying' ? 128 : 90));
+    const going = motion.mode === 'going', now = performance.now(), m = motion.step(now - ticked, limits(motion.x, motion.y, motion.mode === 'flying' ? 128 : 90));
     ticked = now;
     putHim(m.x - HIM.width / 2, m.y - HIM.height / 2);
+    if (going && m.landed) { still(); win.webContents.send('motion', { ...m, landed: false, vx: 0, vy: 0 }); const next = arrived; arrived = null; next?.(); return; }
     // The page only draws the effect, so half as often is enough.
     if (m.hitX || m.hitY || m.landed || now - told > 28) { told = now; win.webContents.send('motion', m); }
     if (m.landed) { still(); keepPlace(); }
   }, 8);
 }
+
+/* ---------- "show me": he flies next to something and puts his thread around it ---------- */
+/** The screen that is shared, if it is a whole one */
+let shared: string | null = null;
+/** Where he was before he went to show something */
+let home: { x: number; y: number } | null = null;
+let arrived: (() => void) | null = null, showing = 0;
+/** A see-through window over the whole screen, only for his thread. It never takes a click or a key. */
+let sheet: BrowserWindow | null = null, sheetReady: Promise<unknown> = Promise.resolve();
+const sharedDisplay = () => screen.getAllDisplays().find((d) => String(d.id) === shared) ?? null;
+function openSheet(b: Box) {
+  // One pixel less, or Windows takes it for a game that fills the screen.
+  const size = { x: b.x, y: b.y, width: b.width, height: b.height - 1 };
+  if (!sheet) {
+    sheet = new BrowserWindow({ ...size, show: false, frame: false, transparent: true, hasShadow: false, focusable: false, skipTaskbar: true, resizable: false, backgroundColor: '#00000000', title: 'His thread', webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
+    sheet.setIgnoreMouseEvents(true);
+    sheet.setAlwaysOnTop(true, 'floating');
+    sheet.webContents.on('will-navigate', (e) => e.preventDefault());
+    sheet.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    sheetReady = sheet.loadURL(`${HOME}/pointer.html`);
+  }
+  sheet.setBounds(size);
+  return sheet;
+}
+function goTo(x: number, y: number, then: () => void) {
+  if (!memory.spot) return;
+  const m = middle(memory.spot);
+  still();
+  arrived = then;
+  motion.go(m.x, m.y, x, y);
+  run();
+}
+function showPlace(p: Box) {
+  const display = sharedDisplay();
+  if (!win || !compact || !memory.spot || !display) return;
+  const mine = ++showing, b = display.bounds, target = { x: b.x + p.x * b.width, y: b.y + p.y * b.height, width: p.width * b.width, height: p.height * b.height };
+  const m = middle(memory.spot), to = beside(target, m, display.workArea);
+  home ??= { ...m };
+  if (sheet?.isVisible()) void sheet.webContents.executeJavaScript('hide()').catch(() => {});
+  win.showInactive();
+  words = to.words;
+  goTo(to.x, to.y, () => {
+    if (mine !== showing || !win) return;
+    const s = openSheet(b);
+    void sheetReady.then(() => {
+      if (mine !== showing) return;
+      s.showInactive();
+      win?.moveTop();
+      const a = reach(to, target), round = (v: number) => Math.round(v * 10) / 10;
+      win?.webContents.send('there', Math.sign(target.x + target.width / 2 - to.x), Math.max(-1, Math.min(1, (target.y + target.height / 2 - to.y) / 160)));
+      return s.webContents.executeJavaScript(`show(${JSON.stringify({ x: round(a.x - b.x), y: round(a.y - b.y) })}, ${JSON.stringify({ x: round(target.x - b.x), y: round(target.y - b.y), width: round(target.width), height: round(target.height) })})`);
+    }).catch((e) => console.error('His thread:', e instanceof Error ? e.message : e));
+  });
+}
+/** Takes his thread back. back: he also returns to where he was, unless you have moved him yourself. */
+function endShow(back: boolean) {
+  showing++;
+  arrived = null;
+  words = null;
+  const s = sheet, mine = showing;
+  if (s?.isVisible()) { void s.webContents.executeJavaScript('hide()').catch(() => {}); setTimeout(() => { if (mine === showing) s.hide(); }, 450); }
+  const h = home;
+  home = null;
+  if (h && back && compact) goTo(h.x, h.y, keepPlace);
+}
+
 function place() {
   if (!win) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
@@ -164,9 +234,10 @@ function setPermissions() {
   session.defaultSession.setDisplayMediaRequestHandler((request, answer) => {
     const id = chosen;
     chosen = null;
+    shared = null;
     const none = () => { try { answer({}); } catch { /* the page is told that nothing was shared */ } };
     if (!id || !ours(request.securityOrigin)) return none();
-    void desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).then((all) => { const video = all.find((s) => s.id === id); if (video) answer({ video }); else none(); }).catch(none);
+    void desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).then((all) => { const video = all.find((s) => s.id === id); if (!video) return none(); const all2 = screen.getAllDisplays(); shared = !video.id.startsWith('screen') ? null : video.display_id && all2.some((d) => String(d.id) === video.display_id) ? video.display_id : all2.length === 1 ? String(all2[0]!.id) : null; answer({ video }); }).catch(none);
   });
 }
 
@@ -181,6 +252,7 @@ function listen() {
     if (!fromHim(e) || on === compact) return;
     keepPlace();
     fill(false);
+    endShow(false);
     still();
     compact = on === true;
     place();
@@ -189,6 +261,7 @@ function listen() {
   const numbers = (...n: unknown[]) => n.every(Number.isFinite);
   ipcMain.on('move', (e, dx: unknown, dy: unknown) => {
     if (!fromHim(e) || !compact || !memory.spot || !numbers(dx, dy)) return;
+    if (home) endShow(false);
     still();
     // On a scaled screen the mouse moves by parts of a pixel. They add up, or slow movements would be lost.
     part.x += dx as number; part.y += dy as number;
@@ -196,7 +269,10 @@ function listen() {
     part.x -= x; part.y -= y;
     if (x || y) putHim(memory.spot.x + x, memory.spot.y + y);
   });
-  ipcMain.on('take', (e) => { if (fromHim(e) && compact && memory.spot) { const m = middle(memory.spot); motion.take(m.x, m.y); run(); } });
+  ipcMain.handle('canShow', (e) => fromHim(e) && !!sharedDisplay());
+  ipcMain.on('show', (e, p: Box) => { if (fromHim(e) && p && numbers(p.x, p.y, p.width, p.height) && [p.x, p.y, p.width, p.height].every((v) => v >= 0 && v <= 1)) showPlace(p); });
+  ipcMain.on('unshow', (e) => { if (fromHim(e)) endShow(true); });
+  ipcMain.on('take', (e) => { if (fromHim(e) && compact && memory.spot) { if (home) endShow(false); const m = middle(memory.spot); motion.take(m.x, m.y); run(); } });
   ipcMain.on('pull', (e, dx: unknown, dy: unknown) => { if (fromHim(e) && numbers(dx, dy)) motion.pull(dx as number, dy as number); });
   ipcMain.on('toss', (e, vx: unknown, vy: unknown) => {
     if (!fromHim(e) || !compact || !memory.spot || !numbers(vx, vy)) return;
@@ -204,7 +280,7 @@ function listen() {
     motion.toss(m.x, m.y, most(vx as number), most(vy as number));
     run();
   });
-  ipcMain.on('still', (e) => { if (fromHim(e)) still(); });
+  ipcMain.on('still', (e) => { if (fromHim(e) && motion.mode !== 'going') still(); });
   ipcMain.on('zones', (e, list: unknown) => {
     if (!fromHim(e) || !Array.isArray(list)) return;
     zones = list.slice(0, 12).filter((z: Zone) => z && [z.x, z.y, z.width, z.height].every(Number.isFinite));
@@ -239,7 +315,7 @@ function listen() {
   ipcMain.handle('sources', async (e) => {
     if (!fromHim(e)) return [];
     const all = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } });
-    return all.filter((s) => s.name !== win?.getTitle() || s.id.startsWith('screen')).map((s) => ({ id: s.id, name: s.name, picture: s.thumbnail.toDataURL() }));
+    return all.filter((s) => (s.name !== win?.getTitle() && s.name !== 'His thread') || s.id.startsWith('screen')).map((s) => ({ id: s.id, name: s.name, picture: s.thumbnail.toDataURL() }));
   });
   ipcMain.on('choose', (e, id: unknown) => { if (fromHim(e) && typeof id === 'string') chosen = id; });
 }

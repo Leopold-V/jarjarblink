@@ -8,6 +8,13 @@ interface BuddyApp {
   hold(): void;
   pull(dx: number, dy: number): void;
   toss(vx: number, vy: number): void;
+  /** True when a whole screen is shared, so that he can go to a place on it */
+  canShow(): Promise<boolean>;
+  /** He flies next to this place (from 0 to 1 of the shared screen) and puts his thread around it. */
+  show(place: { x: number; y: number; width: number; height: number }): void;
+  unshow(): void;
+  /** He has arrived. x and y: the direction of what he shows, from -1 to 1 */
+  onThere(f: (x: number, y: number) => void): void;
   still(): void;
   /** The places that react to the mouse. Everywhere else, clicks go to what is behind him. */
   zones(list: { x: number; y: number; width: number; height: number; round: boolean }[]): void;

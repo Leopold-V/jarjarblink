@@ -136,6 +136,7 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 .app .simple #home { pointer-events: auto; }
 /* His light needs some darkness behind it, or it would vanish over a white document */
 .app .simple #home::before { content: ''; position: fixed; inset: var(--side) 0; background: radial-gradient(closest-side, #0a0b0ff0 38%, #0a0b0fc4 60%, #0a0b0f5c 80%, #0a0b0f1c 92%, transparent); transition: opacity 1.2s .3s, scale 1.4s .3s cubic-bezier(.2, .8, .2, 1); }
+.app .simple.pointing #home::before { scale: .62 .56; transition: scale .5s; }
 .app .simple.asleep #home::before { opacity: 0; scale: .2; }
 .app .simple #face { position: fixed; inset: var(--side) 0; width: 100%; height: var(--him); cursor: grab; touch-action: none; }
 .app .simple #face:active { cursor: grabbing; }
