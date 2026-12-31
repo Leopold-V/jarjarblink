@@ -3,7 +3,7 @@
 AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11, 2027). He works beside the user and never takes over their work.
 
 - `server/`: Node runs the TypeScript directly, so use erasable syntax only (no enums, no parameter properties) and `.ts` in imports.
-- `server/prompt.ts` holds his personality and is shared by every provider. The reply format (`[mood]`, `[look:camera]`, `[job: ...]`, `[tell: ...]`, `[stop]`, `[remember likes: ...]`, `[forget: 2]`) is parsed in `src/reply.ts`: change both together.
+- `server/prompt.ts` holds his personality and is shared by every provider. The reply format (`[mood]`, `[look:camera]`, `[job: ...]`, `[tell: ...]`, `[stop]`, `[remember likes: ...]`, `[forget: 2]`, `[next: ...]`, `[remind in 20: ...]`, `[unremind: 1]`) is parsed in `src/reply.ts`: change both together.
 - `src/main.ts` runs the conversation. `current` is the turn in progress: check it after every `await`.
 - Production must call Nebius Token Factory directly. Claude is for local testing only and must never get tools on the real computer.
 - `server/voice.ts` makes his voice with sherpa-onnx. Stay on 1.13.x: 2.x can no longer read these voices by itself.
@@ -16,6 +16,7 @@ AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11
 - His computer: `computer/` is the container, `server/computer.ts` starts it, `server/job.ts` is the loop (picture, one action, picture), `src/desk.ts` shows it. Actions go only to that container, never to the user's machine. Positions are thousandths of the screen.
 - Memory: `server/memory.ts` keeps one readable file, `memory/Memory.md` (never commit it). `src/memory.ts` shows it in the settings and decides when he goes through a conversation (`learn`). He writes down only what the user said, no secrets, no profiles of other people, and never again what he was made to forget. Notes go to the chat, never straight to a job: his container reads websites.
 - Jobs: `begin` in `src/main.ts` starts one, switching his computer on if needed, or adds to the one he is doing (`Job.tell`). A failed thought is tried again (`AGAIN` in `server/job.ts`). What he says about a failure exists in both languages.
+- Promises: he may only promise what the app really does. A job asked for during another waits in `line` (`src/main.ts`), reminders are kept by `src/reminders.ts` in the page's storage and said once. Cards wait behind each other in `later`, so no news replaces another.
 - His browser: `computer/browse.py` drives the visible Firefox through Marionette. He gets the page as text with a number for everything he can use, which is much faster than pictures. Pictures stay for other programs and for judging how something looks. It refuses to fill in passwords.
 - Firefox settings go in `computer/user.js`, which is copied into his profile at each start. Elsewhere Firefox overrides them.
 - `computer/openbox.xml`: never bind a plain click to the `Frame` context, or no program receives clicks (a test checks it).

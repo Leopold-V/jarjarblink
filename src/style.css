@@ -90,8 +90,10 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 #monitor { background: #08090c; border-radius: 10px; overflow: hidden; outline: 2px solid transparent; outline-offset: -2px; }
 .yours #monitor { outline-color: var(--light); }
 #shared { flex: none; max-height: 220px; border-bottom: 1px solid var(--line); }
-#sharedItems li { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+:is(#sharedItems, #reminderItems) li { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 #sharedItems span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(#sharedItems, #reminderItems) button { flex: none; }
+#reminderItems span { min-width: 0; overflow-wrap: anywhere; }
 .computer main { grid-template: minmax(0, 1fr) 190px / minmax(0, 1fr) 320px; }
 .computer #desk { grid-area: 1 / 1; }
 .computer #home { grid-area: 2 / 1; min-height: 0; }
@@ -187,7 +189,7 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 #newsFiles button::before { content: ''; flex: none; width: 16px; height: 18px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M5 2h9l5 5v15H5ZM14 2v6h5'/%3E%3C/svg%3E") center / contain no-repeat; }
 #newsForm { flex: none; }
 #newsAnswer { flex: 1; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: var(--ground); }
-#newsForm button, #newsOk { min-height: 40px; }
+#newsForm button, #newsRow button { min-height: 40px; }
 .news.telling #say { display: none; }
 #home { grid-template-rows: minmax(0, 1fr) auto; }
 .computer #home { grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto; gap: 12px; }
@@ -196,7 +198,7 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 html:not(.app) .simple #news { position: fixed; z-index: 2; inset: auto 0 128px; margin: 0 auto; }
 .app .simple #news { width: 336px; border: 1px solid var(--light); padding: 10px 12px; gap: 7px; }
 .app .simple #newsText { max-height: 60px; font-size: 14px; line-height: 1.4; }
-.app .simple :is(#newsForm button, #newsAnswer, #newsOk, #newsFiles button) { min-height: 34px; font-size: 14px; }
+.app .simple :is(#newsForm button, #newsAnswer, #newsRow button, #newsFiles button) { min-height: 34px; font-size: 14px; }
 .app .simple #newsFiles { flex-wrap: nowrap; overflow: auto hidden; scrollbar-width: none; }
 .app .simple #newsFiles button { max-width: 230px; }
 /* When he talks about something else, or you type, that comes first */
@@ -224,7 +226,7 @@ legend { float: left; padding: 0; font-weight: 700; font-size: 14px; color: var(
 /* One row for the files and the button */
 #news { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 #news > :is(h2, p, form) { grid-column: 1 / -1; }
-#newsOk { grid-column: 2; }
+#newsRow { grid-column: 2; display: flex; gap: 8px; justify-content: flex-end; }
 .app .simple #news { max-height: 184px; overflow: visible; }
 
 /* The window fills the screen: his computer takes nearly all of it, and he moves to the side */

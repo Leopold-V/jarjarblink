@@ -7,6 +7,7 @@ import { Desk } from './desk.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
+import { Reminders, when, type Reminder } from './reminders.ts';
 import { Notes } from './memory.ts';
 import { Grab, HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
 import { parseReply, takeSentences, type Drawing, type Mood } from './reply.ts';
@@ -18,8 +19,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
-  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -46,6 +47,9 @@ function languages(choice: string) {
 const desk = new Desk($('monitor')), notes = new Notes($('notes'));
 const face = new Face(ui.face), mouth = new Mouth(), ears = new Ears(), camera = new Camera(), screen = new SharedScreen();
 const turns: Turn[] = [];
+let store: Storage | null = null;
+try { store = localStorage; } catch { /* storage may be off */ }
+const reminders = new Reminders(store);
 const table: TableItem[] = [];
 let current: AbortController | null = null;
 let spoken: string[] = [];
@@ -112,6 +116,8 @@ async function say(text: string, mood: Mood | null) {
 }
 
 /** A job that waits for his computer to switch on */
+/** Jobs that wait until he is done with this one */
+const line: string[] = [];
 let queued: string | null = null, whyOff = '';
 /** Starts a job, or adds to the one he is doing. His computer switches on by itself. */
 async function begin(job: string | null, extra: string | null) {
@@ -127,7 +133,7 @@ async function begin(job: string | null, extra: string | null) {
     if (!queued) return;
     task = queued;
     queued = null;
-    if (!desk.ready) { log('event', 'He could not start the job'); desk.onEvent({ kind: 'failed', text: /^Docker/.test(whyOff) ? LINES[lang].docker : LINES[lang].off }); return; }
+    if (!desk.ready) { line.length = 0; log('event', 'He could not start the job'); desk.onEvent({ kind: 'failed', text: /^Docker/.test(whyOff) ? LINES[lang].docker : LINES[lang].off }); return; }
   }
   const ok = await desk.start(task, lang, tuneOf(settings));
   sounds.play(ok ? 'start' : 'trouble');
@@ -161,7 +167,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
     // You may have changed the file yourself.
     if (notes.on) await notes.refresh();
     if (mine !== current) return;
-    const known = notes.list;
+    const known = notes.list, promised = [...reminders.list];
     // He may ask to look once at the camera and once at the screen before answering.
     for (let looks = 0; looks < 4; looks++) {
       let drawn = false, next = 0, talks: Promise<void>[] = [], bubble: HTMLElement | null = null;
@@ -180,7 +186,8 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
       const raw = await think({
         language: lang, tune: tuneOf(settings), turns, senses, ...(notes.on ? { notes: known.map((n) => n.text) } : {}), noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
-        computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name) } : null,
+        computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line } : null,
+        reminders: promised.map((x) => ({ when: when(x.at, 'en'), text: x.text })),
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
         images: [...pictures, ...extra],
       }, mine.signal, (soFar) => hear(soFar, false));
@@ -198,7 +205,13 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       if (notes.on) for (const { section, text } of p.remember) void notes.change({ op: 'add', section, text, byHimself: true }).then((kept) => { if (kept) { log('event', `He will remember: ${text}`); face.sign('check', 1300); } });
       if (notes.on) for (const n of p.forget) { const old = known[n - 1]; if (old) void notes.change({ op: 'forget', text: old.text }).then((gone) => { if (gone) log('event', `He forgot: ${old.text}`); }); }
       if (!reply && (p.remember.length || p.forget.length)) hear((reply = LINES[lang].noted), true);
-      if (p.stop) { queued = null; void desk.stopJob(); }
+      for (const x of p.remind) {
+        const at = x.minutes !== null ? Date.now() + x.minutes * 60_000 : x.at!;
+        log('event', reminders.add(at, x.text) ? `Reminder for ${when(at, lang)}: ${x.text}` : 'He could not set that reminder: its time is not possible');
+      }
+      for (const n of p.unremind) { const old = promised[n - 1]; if (old && reminders.remove(old)) log('event', `Reminder dropped: ${old.text}`); }
+      if (p.next) { if (desk.job || queued) { line.push(p.next); log('event', `After this job: ${p.next}`); } else void begin(p.next, null); }
+      if (p.stop) { queued = null; line.length = 0; void desk.stopJob(); }
       if (p.job || p.tell) void begin(p.job, p.tell);
       await Promise.all(talks);
       break;
@@ -740,16 +753,29 @@ function carry(el: HTMLElement, name: string) {
 }
 
 /* ---------- news from his work: it stays until you have seen it ---------- */
-let news: { kind: 'ask' | 'done' | 'failed'; since: number } | null = null;
-function tell(kind: 'ask' | 'done' | 'failed', text: string, files: string[]) {
-  news = { kind, since: performance.now() };
-  const title = kind === 'ask' ? LINES[lang].asks : kind === 'done' ? LINES[lang].done : LINES[lang].trouble;
-  $('newsTitle').textContent = title;
-  $('newsText').textContent = text;
-  $('newsForm').hidden = kind !== 'ask';
-  $('newsOk').hidden = kind === 'ask';
+type News = { kind: 'ask' | 'done' | 'failed' | 'remind'; text: string; files: string[]; since: number };
+let news: News | null = null;
+/** News that waits behind the card you see, so nothing gets lost */
+const later: News[] = [];
+function tell(kind: News['kind'], text: string, files: string[]) {
+  const fresh: News = { kind, text, files, since: performance.now() };
+  // A question comes first, because he is waiting for you, then a reminder, because it has its time. The rest keeps its order.
+  if (news && (kind === 'ask' || (kind === 'remind' && news.kind !== 'ask'))) { later.unshift(news); showNews(fresh); }
+  else if (news && kind === 'remind') later.unshift(fresh);
+  else if (news) later.push(fresh);
+  else showNews(fresh);
+  window.buddyApp?.news(newsTitle(fresh), settings.notify ? text : null, mouth.muted);
+}
+const newsTitle = (n: News) => ({ ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds })[n.kind];
+function showNews(n: News) {
+  news = n;
+  $('newsTitle').textContent = newsTitle(n);
+  $('newsText').textContent = n.text;
+  $('newsForm').hidden = n.kind !== 'ask';
+  $('newsOk').hidden = n.kind === 'ask';
+  $('newsLater').hidden = n.kind !== 'remind';
   $<HTMLInputElement>('newsAnswer').value = '';
-  $('newsFiles').replaceChildren(...files.map((name) => {
+  $('newsFiles').replaceChildren(...n.files.map((name) => {
     const li = document.createElement('li'), b = document.createElement('button');
     b.textContent = name;
     b.title = window.buddyApp ? `Open ${name}, or drag it where you want it` : `Download ${name}`;
@@ -761,16 +787,18 @@ function tell(kind: 'ask' | 'done' | 'failed', text: string, files: string[]) {
   }));
   $('news').hidden = false;
   page.add('news');
-  window.buddyApp?.news(title, settings.notify ? text : null, mouth.muted);
 }
 function heardNews() {
   if (!news) return;
   news = null;
+  const next = later.shift();
+  if (next) return showNews(next);
   $('news').hidden = true;
   page.remove('news');
   face.sign('coil', 0);
   window.buddyApp?.news(null, null, false);
 }
+$('newsLater').addEventListener('click', () => { if (news?.kind === 'remind') reminders.add(Date.now() + 600_000, news.text); heardNews(); });
 $('newsOk').addEventListener('click', heardNews);
 $('newsForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -797,7 +825,7 @@ desk.onChange = () => {
 desk.onStatus = (s) => { $('doing').textContent = s.detail; if (s.state === 'ready') sounds.play('on'); if (s.state === 'failed') { whyOff = s.detail; sounds.play('trouble'); note(s.detail); deskView(false); } };
 desk.onEvent = (e) => {
   if (e.kind === 'step') { face.lookAt(e.point ? e.point.x / 500 - 1 : 0, -.9, 1600); return; }
-  if (e.kind === 'stopped') { heardNews(); return void log('event', 'The job was stopped'); }
+  if (e.kind === 'stopped') { if (news?.kind === 'ask') heardNews(); return void log('event', 'The job was stopped'); }
   // He waits for a pause in the conversation before he speaks up.
   const speakUp = async () => {
     while (current || performance.now() - typedAt < 2000 || performance.now() - heardAt < 2000) await new Promise((r) => setTimeout(r, 250));
@@ -811,11 +839,13 @@ desk.onEvent = (e) => {
     wroteAt = -Infinity;
     page.add('hushed');
     page.remove('telling');
+    // What he promised to do after this
+    if (e.kind !== 'ask' && line.length && !desk.job && !queued) void begin(line.shift()!, null);
   };
   void speakUp();
 };
 $('computer').addEventListener('click', () => {
-  if (document.body.classList.contains('computer')) { queued = null; deskView(false); sounds.play('off'); void desk.close(); return; }
+  if (document.body.classList.contains('computer')) { queued = null; line.length = 0; deskView(false); sounds.play('off'); void desk.close(); return; }
   if (window.buddyApp && page.contains('simple')) simple(false);
   startDesk();
   void desk.open();
@@ -826,7 +856,7 @@ function startDesk() {
   $('doing').textContent = 'Starting his computer';
 }
 $('control').addEventListener('click', () => void desk.control(!desk.yours));
-$('stopJob').addEventListener('click', () => void desk.stopJob());
+$('stopJob').addEventListener('click', () => { line.length = 0; void desk.stopJob(); });
 $('refresh').addEventListener('click', () => void desk.refresh());
 
 /* ---------- simple view: only him ---------- */
@@ -1063,6 +1093,40 @@ $('float').addEventListener('click', async () => {
     press($('float'), false, 'Float on top');
   });
 });
+
+/* ---------- what he promised to remind you of ---------- */
+reminders.onChange = drawReminders;
+function drawReminders() {
+  $('reminders').hidden = !reminders.list.length;
+  $('reminderItems').replaceChildren(...reminders.list.map((x) => {
+    const li = document.createElement('li'), text = document.createElement('span'), off = document.createElement('button');
+    text.textContent = text.title = `${when(x.at, lang)}: ${x.text}`;
+    off.textContent = 'Remove';
+    off.setAttribute('aria-label', `Remove the reminder: ${x.text}`);
+    off.onclick = () => reminders.remove(x);
+    li.append(text, off);
+    return li;
+  }));
+}
+drawReminders();
+setInterval(() => {
+  const x = reminders.due(), now = performance.now();
+  // He waits for a pause, but not for long: a reminder has its time.
+  if (!x || current || (Date.now() - x.at < 30_000 && (now - typedAt < 2000 || now - heardAt < 2000))) return;
+  reminders.remove(x);
+  void remind(x);
+}, 1000);
+async function remind(x: Reminder) {
+  const late = Date.now() - x.at > 120_000, text = late ? `${when(x.at, lang)}: ${x.text}` : x.text;
+  sounds.play('ask', settings.ring);
+  tell('remind', text, []);
+  page.add('telling');
+  log('event', 'Reminder');
+  await remarkAloud(x.text, 'curious');
+  wroteAt = -Infinity;
+  page.add('hushed');
+  page.remove('telling');
+}
 
 /* ---------- his memory ---------- */
 $('noteForm').addEventListener('submit', (e) => {
