@@ -14,7 +14,7 @@ export function isChatRequest(x: unknown): x is ChatRequest {
     Array.isArray(r.images) && r.images.length <= 6 &&
     r.images.every((i) => typeof i?.label === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(i.dataUrl)) &&
     (r.tune === undefined || isTune(r.tune)) &&
-    (r.canShow === undefined || typeof r.canShow === 'boolean') && typeof r.senses?.camera === 'boolean' && typeof r.senses.screen === 'boolean' &&
+    (r.guide === undefined || (typeof r.guide?.goal === 'string' && Array.isArray(r.guide.steps) && r.guide.steps.every((x) => typeof x === 'string'))) && (r.canShow === undefined || typeof r.canShow === 'boolean') && typeof r.senses?.camera === 'boolean' && typeof r.senses.screen === 'boolean' &&
     (r.notes === undefined || (Array.isArray(r.notes) && r.notes.length <= 200 && r.notes.every((n) => typeof n === 'string' && n.length <= 400))) &&
     (r.reminders === undefined || (Array.isArray(r.reminders) && r.reminders.length <= 40 && r.reminders.every((x) => typeof x?.when === 'string' && typeof x.text === 'string'))) &&
     Array.isArray(r.noticed) && r.noticed.length <= 20 && r.noticed.every((n) => typeof n === 'string') &&
@@ -24,6 +24,17 @@ export function isChatRequest(x: unknown): x is ChatRequest {
 
 /** 2027-01-31 09:00 */
 const local = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+/** They do every step themselves. He shows the next one and waits. */
+const guiding = (g: { goal: string; steps: string[] }) => `You are guiding them, step by step, to this goal: ${g.goal}.
+${g.steps.length ? `What you said so far:\n${g.steps.slice(-12).map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : ''}You get a new picture each time their screen has changed. Compare it with your last step, then do one of these:
+- They did it: show the next step. One [show: ...] and one short sentence with one single action, in plain words. Someone who is new to computers must understand it: say "the blue button with Next on it", not the name of a menu alone.
+- They ended up somewhere else: calmly show the way back or the way on from here. No blame, and no explaining what went wrong unless they ask.
+- They are in the middle of it, typing, choosing or scrolling, or the page is still loading: reply with exactly [wait] and nothing else. Never do that when they said something to you.
+- What they need is not visible: say how to get there, such as scrolling down, without [show: ...].
+- The goal is reached: say so warmly in one sentence and end with [guide end].
+If they say they can't see it, describe what it looks like and what is next to it, and show it again. If they ask you something else, answer it, then show the current step again. If they need time, tell them there is no hurry. If they want to stop, end with [guide end].
+They always do the step themselves, and you never say you did it. Passwords, codes and card numbers they type alone: never ask for them and never read them aloud. Before they pay, sign, send or delete something, ask them to check it first. If a page looks like a scam, or asks them to install remote control or to pay with gift cards, say so clearly and advise them to stop.`;
 
 export function buildPrompt(r: ChatRequest, name: string): Prompt {
   const has = (label: string) => r.images.some((i) => i.label === label);
@@ -35,7 +46,9 @@ export function buildPrompt(r: ChatRequest, name: string): Prompt {
       : r.senses.screen ? 'They are sharing their screen, but you get no picture until you ask. If you need to see it, reply with exactly [look:screen] and nothing else.'
       : 'They are not sharing their screen.',
   ].join(' ') + (r.canShow && (has('screen') || r.senses.screen) ? `
-You can show them a place on their screen: you fly next to it and put your thread around it. Look at their screen first. Then write [show: 512, 340: what is there] right before the sentence about it. The two numbers say where its middle is in the picture, from 0 to 1000, first across, then down. After the colon, describe that one thing exactly, with the words or numbers on it, such as "the cell D14 that shows 1,240" or "the Export button at the top right". Do this when they ask where something is, when they want to be shown, or when you point out a mistake you can see. At most four places in one reply, each with its own short sentence. You only show: never claim that you clicked or changed something, and leave the fix to them. The two glowing eyes in the picture are you.` : '');
+You can show them a place on their screen: you fly next to it and put your thread around it. Look at their screen first. Then write [show: 512, 340: what is there] right before the sentence about it. The two numbers say where its middle is in the picture, from 0 to 1000, first across, then down. After the colon, describe that one thing exactly, with the words or numbers on it, such as "the cell D14 that shows 1,240" or "the Export button at the top right". Do this when they ask where something is, when they want to be shown, or when you point out a mistake you can see. At most four places in one reply, each with its own short sentence. You only show: never claim that you clicked or changed something, and leave the fix to them. The two glowing eyes in the picture are you.${r.guide ? '' : `
+When they want to be taken through something with several steps, such as filling in a form, making a chart or changing a setting, guide them one step at a time. Look first, then show only the first step, in one short sentence, and end your reply with [guide: the goal, in English]. From then on you see by yourself when they have done it, so never ask them to tell you.`}` : '');
+  const guide = r.canShow && r.guide ? `\n\n${guiding(r.guide)}` : '';
 
   const c = r.computer;
   const own = c?.starting || !c ? '' : has('computer') ? ' A fresh picture of your own computer screen is attached.' : ' To see your own computer screen, for example when they ask what is on it or what went wrong, reply with exactly [look:computer] and nothing else.';
@@ -69,7 +82,7 @@ Start every reply with one tag for how you look while saying it: [calm] [happy] 
 Example: [curious] Which of those two totals do you trust more?
 When it adds something, a second tag draws a sign with your thread: [draw:heart] [draw:star] [draw:bang] [draw:spiral] [draw:note] [draw:cup] [draw:check]. Rarely, not in every reply.
 
-${senses}
+${senses}${guide}
 
 ${computer}
 

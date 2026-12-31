@@ -9,20 +9,26 @@ const MARK = '\uE000';
 /** A place on your screen, in thousandths of the picture he saw. at: where in his words it belongs */
 export type Show = { x: number; y: number; what: string; at: number };
 
+export type Reply = { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; tell: string | null; remember: { section: 'you' | 'likes' | 'projects'; text: string }[]; forget: number[]; next: string | null; remind: { minutes: number | null; at: number | null; text: string }[]; unremind: number[]; shows: Show[]; stop: boolean; /** He starts to guide you to this goal, step by step */ guide: string | null; guided: boolean; wait: boolean; body: string; waiting: boolean };
+const NOTHING: Reply = { mood: null, look: null, draw: null, job: null, tell: null, remember: [], forget: [], next: null, remind: [], unremind: [], shows: [], stop: false, guide: null, guided: false, wait: false, body: '', waiting: false };
+
 /** Splits what the model wrote so far into his mood, a request to look, and the words to say. */
-export function parseReply(raw: string): { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; tell: string | null; remember: { section: 'you' | 'likes' | 'projects'; text: string }[]; forget: number[]; next: string | null; remind: { minutes: number | null; at: number | null; text: string }[]; unremind: number[]; shows: Show[]; stop: boolean; body: string; waiting: boolean } {
+export function parseReply(raw: string): Reply {
   const s = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trimStart();
   const look = s.match(/^(?:\[\w+\]\s*)?\[look:(camera|screen|computer)\]/);
-  if (look) return { mood: null, look: look[1] as Look, draw: null, job: null, tell: null, remember: [], forget: [], next: null, remind: [], unremind: [], shows: [], stop: false, body: '', waiting: false };
+  if (look) return { ...NOTHING, look: look[1] as Look };
+  // While he guides you: there is nothing to say now.
+  if (/^(\[\w+\]\s*)?\[wait\]\s*$/i.test(s)) return { ...NOTHING, wait: true };
   // The opening tag may arrive in pieces: say nothing until it is complete.
-  if (/^(\[\w+\]\s*)?(\[[^\]]{0,20})?$/.test(s)) return { mood: null, look: null, draw: null, job: null, tell: null, remember: [], forget: [], next: null, remind: [], unremind: [], shows: [], stop: false, body: '', waiting: true };
+  if (/^(\[\w+\]\s*)?(\[[^\]]{0,20})?$/.test(s)) return { ...NOTHING, waiting: true };
   const tag = s.match(/^\[(\w+)\]\s*/);
   const mood = tag && (MOODS as readonly string[]).includes(tag[1]!.toLowerCase()) ? (tag[1]!.toLowerCase() as Mood) : null;
   const rest = tag ? s.slice(tag[0].length) : s, drawing = rest.match(/^\[draw:\s*(\w+)\]\s*/i);
   const draw = DRAWINGS.find((d) => d === drawing?.[1]?.toLowerCase()) ?? null;
   const shows: Show[] = [];
-  const remind: ReturnType<typeof parseReply>['remind'] = [], unremind: number[] = [];
-  const remember: ReturnType<typeof parseReply>['remember'] = [], forget: number[] = [];
+  let guide: string | null = null;
+  const remind: Reply['remind'] = [], unremind: number[] = [];
+  const remember: Reply['remember'] = [], forget: number[] = [];
   const words = (drawing ? rest.slice(drawing[0].length) : rest).replace(/\s*\[(remember|forget)(?:[ :]+(you|likes|projects))?\s*:\s*([^\[\]]*)\]/gi, (_, what: string, section: string | undefined, text: string) => {
     if (what.toLowerCase() === 'remember') remember.push({ section: (section?.toLowerCase() ?? 'you') as 'you', text: text.trim() });
     else forget.push(...(text.match(/\d+/g) ?? []).map(Number));
@@ -30,16 +36,17 @@ export function parseReply(raw: string): { mood: Mood | null; look: Look | null;
   }).replace(/\s*\[remind\s+(?:in\s+(\d+)(?:\s*min\w*)?|at\s+(\d{4})-(\d\d)-(\d\d)[ T]+(\d{1,2}):(\d\d))\s*:\s*([^\[\]]*)\]/gi, (_, min: string | undefined, y: string, mo: string, d: string, h: string, m: string, text: string) => {
     remind.push({ minutes: min ? Number(min) : null, at: min ? null : new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(m)).getTime(), text: text.trim() });
     return '';
-  }).replace(/\s*\[unremind:\s*([^\[\]]*)\]/gi, (_, n: string) => { unremind.push(...(n.match(/\d+/g) ?? []).map(Number)); return ''; })
+  }).replace(/\s*\[guide:\s*([^\[\]]*)\]/gi, (_, goal: string) => { guide = goal.trim() || null; return ''; })
+    .replace(/\s*\[unremind:\s*([^\[\]]*)\]/gi, (_, n: string) => { unremind.push(...(n.match(/\d+/g) ?? []).map(Number)); return ''; })
     .replace(/\[show:\s*(\d+(?:\.\d+)?)\s*[,; ]\s*(\d+(?:\.\d+)?)\s*:\s*([^\[\]]*)\]\s*/gi, (_, x: string, y: string, what: string) => { shows.push({ x: Math.min(1, Number(x) / 1000), y: Math.min(1, Number(y) / 1000), what: what.trim(), at: 0 }); return MARK; });
   const job = words.match(/\[job:\s*([\s\S]+?)\]\s*$/i)?.[1]?.trim() ?? null;
   const tell = words.match(/\[tell:\s*([\s\S]+?)\]\s*$/i)?.[1]?.trim() ?? null;
   const next = words.match(/\[next:\s*([\s\S]+?)\]\s*$/i)?.[1]?.trim() ?? null;
   // Instructions in brackets are for the app: never read them aloud, not even half written.
-  let body = words.replace(/\s*\[(job|tell|next):[\s\S]*$/i, '').replace(/\s*\[(draw:[^\]]*|stop)\]/gi, '').replace(/\s*\[[^\]]*$/, '');
+  let body = words.replace(/\s*\[(job|tell|next):[\s\S]*$/i, '').replace(/\s*\[(draw:[^\]]*|stop|wait|guide end)\]/gi, '').replace(/\s*\[[^\]]*$/, '');
   // Each place belongs to the words that follow it.
   for (const x of shows) { x.at = Math.max(0, body.indexOf(MARK)); body = body.replace(MARK, ''); }
-  return { mood, look: null, draw, job, tell, remember: remember.filter((r) => r.text), forget, next, remind, unremind, shows: shows.filter((x) => x.what), stop: /\[stop\]/i.test(words), body, waiting: false };
+  return { mood, look: null, draw, job, tell, remember: remember.filter((r) => r.text), forget, next, remind, unremind, shows: shows.filter((x) => x.what), stop: /\[stop\]/i.test(words), guide, guided: /\[guide end\]/i.test(words), wait: false, body, waiting: false };
 }
 
 /** Takes the complete sentences after `from`, so he can start talking before the reply is finished. */
