@@ -121,7 +121,7 @@ function summon() {
 /** The part that thinks, speaks, hears and runs his computer. */
 function startServer() {
   return new Promise<void>((ready, fail) => {
-    const p = (server = utilityProcess.fork(join(ROOT, 'dist-app', 'server.mjs'), [], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), BUDDY_TESTING: app.isPackaged ? '' : '1' }, stdio: 'inherit', serviceName: 'Buddy' }));
+    const p = (server = utilityProcess.fork(join(ROOT, 'dist-app', 'server.mjs'), [], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), BUDDY_TESTING: app.isPackaged ? '' : '1' }, stdio: 'inherit', serviceName: 'Jarjarblink' }));
     p.on('message', (m) => { if (m === 'ready') ready(); });
     p.on('exit', (code) => { server = null; fail(new Error(`The helper stopped (${code})`)); if (!quitting) app.quit(); });
   });
@@ -129,7 +129,7 @@ function startServer() {
 
 function openWindow() {
   win = new BrowserWindow({
-    ...SMALL, show: false, frame: false, transparent: true, hasShadow: false, backgroundColor: '#00000000', title: 'Buddy', icon: join(ROOT, 'desktop', 'icon.png'),
+    ...SMALL, show: false, frame: false, transparent: true, hasShadow: false, backgroundColor: '#00000000', title: 'Jarjarblink', icon: join(ROOT, 'desktop', 'icon.png'),
     // He must keep moving and listening when another window is in front.
     webPreferences: { preload: join(ROOT, 'dist-app', 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
   });
@@ -226,7 +226,7 @@ function listen() {
     if (!fromHim(e)) return;
     notice?.close();
     notice = null;
-    tray?.setToolTip(named(title) ? `Buddy: ${title}` : 'Buddy');
+    tray?.setToolTip(named(title) ? `${win?.getTitle()}: ${title}` : win?.getTitle() ?? 'Jarjarblink');
     // When you can see and hear him, that is enough.
     if (!named(title) || typeof text !== 'string' || !Notification.isSupported()) return;
     if (muted !== true && win?.isVisible() && !win.isMinimized()) return;
@@ -239,7 +239,7 @@ function listen() {
   ipcMain.handle('sources', async (e) => {
     if (!fromHim(e)) return [];
     const all = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } });
-    return all.filter((s) => s.name !== 'Buddy' || s.id.startsWith('screen')).map((s) => ({ id: s.id, name: s.name, picture: s.thumbnail.toDataURL() }));
+    return all.filter((s) => s.name !== win?.getTitle() || s.id.startsWith('screen')).map((s) => ({ id: s.id, name: s.name, picture: s.thumbnail.toDataURL() }));
   });
   ipcMain.on('choose', (e, id: unknown) => { if (fromHim(e) && typeof id === 'string') chosen = id; });
 }
@@ -254,7 +254,7 @@ function openTray() {
     ...(app.isPackaged ? [{ label: 'Start with the computer', type: 'checkbox' as const, checked: app.getLoginItemSettings().openAtLogin, click: (i: Electron.MenuItem) => app.setLoginItemSettings({ openAtLogin: i.checked }) }] : []),
     { label: 'Quit', click: () => app.quit() },
   ]));
-  tray.setToolTip('Buddy');
+  tray.setToolTip('Jarjarblink');
   tray.on('click', () => (win?.isVisible() ? win.hide() : summon()));
   menu();
 }

@@ -10,7 +10,7 @@ const notes: Note[] = [{ section: 'you', text: 'Works at Orion' }, { section: 'p
 
 test('the file can be written, changed by hand and read again', () => {
   expect(readNotes(writeNotes({ notes, hello: 'Shall we go on?' }))).toEqual({ notes, hello: 'Shall we go on?' });
-  const byHand = '\uFEFF# What Buddy remembers\r\n\r\nYou can change this.\r\n\r\n## Projects\r\n* The garden\r\nno dash here\r\n\r\n## My cats\r\n- Two of them\r\n';
+  const byHand = '\uFEFF# What Jarjarblink remembers\r\n\r\nYou can change this.\r\n\r\n## Projects\r\n* The garden\r\nno dash here\r\n\r\n## My cats\r\n- Two of them\r\n';
   expect(readNotes(byHand).notes).toEqual([{ section: 'projects', text: 'The garden' }, { section: 'projects', text: 'no dash here' }, { section: 'you', text: 'Two of them' }]);
 });
 test('changes made at the same time are all kept, and his sentence is said once', async () => {

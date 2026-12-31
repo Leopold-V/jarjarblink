@@ -1,5 +1,7 @@
 # jarjarblink
 
+His name is Jarjarblink (`HIS_NAME` in `.env`). Never show "Buddy", his old name, to the user. It stays only inside the code (`window.buddyApp`, `/opt/buddy`, `BUDDY_TOKEN`...), where changing it would cost users their settings or a new installation of his computer.
+
 AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11, 2027). He works beside the user and never takes over their work.
 
 - `server/`: Node runs the TypeScript directly, so use erasable syntax only (no enums, no parameter properties) and `.ts` in imports.
