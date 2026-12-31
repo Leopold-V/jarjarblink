@@ -1,5 +1,4 @@
 export type Lang = 'en' | 'fr';
-const LOCALE = { en: 'en-US', fr: 'fr-FR' } as const;
 
 const HEADERS = { 'X-Buddy': '1', 'Content-Type': 'application/json' };
 
@@ -123,75 +122,85 @@ export class Mouth {
   }
 }
 
-type Recognition = EventTarget & {
-  lang: string; interimResults: boolean; continuous: boolean;
-  start(): void; stop(): void; abort(): void;
-  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
-  onend: (() => void) | null;
-};
-const Recognizer = (self as unknown as Record<string, new () => Recognition>).SpeechRecognition ?? (self as unknown as Record<string, new () => Recognition>).webkitSpeechRecognition;
-
-/** Keeps listening until turned off. Pauses while he talks, so he doesn't answer himself. */
+/**
+ * Hears you. The sound goes to the part of the app that runs on this computer, which turns it into text.
+ * It works in every browser and in the desktop app, and nothing is sent to an online service.
+ */
 export class Ears {
-  static available = !!Recognizer;
   on = false;
   private paused = false;
-  private rec: Recognition | null = null;
-  private lang: Lang = 'en';
-  private restarts = 0;
-  onPartial: (text: string) => void = () => {};
+  private ready = false;
+  private early: Float32Array<ArrayBuffer>[] = [];
+  private socket: WebSocket | null = null;
+  private stream: MediaStream | null = null;
+  private ctx: AudioContext | null = null;
+  onTalking: (talking: boolean) => void = () => {};
   onSentence: (text: string) => void = () => {};
-  onProblem: (code: 'denied' | 'offline' | 'failed') => void = () => {};
+  onLevel: (level: number) => void = () => {};
+  onProblem: (code: 'denied' | 'failed') => void = () => {};
+  onReady: () => void = () => {};
+  /** Reports the download, which happens only once. */
+  onProgress: (percent: number) => void = () => {};
 
-  start(lang: Lang) { this.lang = lang; this.on = true; this.restarts = 0; this.listen(); }
-  stop() { this.on = false; this.rec?.abort(); this.rec = null; }
-  pause() { this.paused = true; this.rec?.abort(); this.rec = null; }
-  resume() { this.paused = false; this.listen(); }
-
-  private listen() {
-    if (!this.on || this.paused || this.rec || !Recognizer) return;
-    const r = (this.rec = new Recognizer());
-    r.lang = LOCALE[this.lang];
-    r.interimResults = true;
-    r.continuous = false;
-    let heard = '', final = '';
-    r.onresult = (e) => {
-      heard = final = '';
-      for (const x of Array.from(e.results)) { heard += x[0]!.transcript; if (x.isFinal) final += x[0]!.transcript; }
-      this.restarts = 0;
-      if (this.rec === r) this.onPartial(heard);
+  async start() {
+    this.on = true;
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch { this.stop(); this.onProblem('denied'); return; }
+    // The browser converts the microphone to the 16,000 samples per second he understands.
+    const ctx = (this.ctx = new AudioContext({ sampleRate: 16000 }));
+    await ctx.audioWorklet.addModule('/microphone.js');
+    if (!this.on || !this.stream) { this.stop(); return; }
+    const tap = new AudioWorkletNode(ctx, 'microphone');
+    ctx.createMediaStreamSource(this.stream).connect(tap);
+    tap.port.onmessage = (e: MessageEvent<Float32Array<ArrayBuffer>>) => {
+      let sum = 0;
+      for (const v of e.data) sum += v * v;
+      if (!this.paused) this.onLevel(Math.min(1, Math.sqrt(sum / e.data.length) * 9));
+      if (this.paused) return;
+      if (this.ready && this.socket?.readyState === WebSocket.OPEN) { this.socket.send(e.data); return; }
+      // What you say while he is getting ready is kept: 47 blocks are about three seconds.
+      this.early.push(e.data);
+      if (this.early.length > 47) this.early.shift();
     };
-    r.onerror = (e) => {
-      if (this.rec !== r) return;
-      const code = /not-allowed|service|audio-capture/.test(e.error) ? 'denied' : e.error === 'network' ? 'offline' : null;
-      if (code) { this.on = false; this.onProblem(code); }
-    };
-    r.onend = () => {
-      if (this.rec !== r) return;
-      this.rec = null;
-      const said = (final || heard).trim();
-      if (said) this.onSentence(said);
-      // Chrome stops after a silence: start again, but not in a tight loop if it keeps failing.
-      if (this.on && !this.paused) setTimeout(() => this.listen(), Math.min(3000, 150 * ++this.restarts));
-    };
-    try { r.start(); } catch { this.rec = null; this.on = false; this.onProblem('failed'); }
+    while (this.on) {
+      const s = await fetch('/api/hearing', { headers: HEADERS }).then((r) => r.json()).catch(() => ({ state: 'failed' })) as { state: string; progress?: number };
+      if (s.state === 'failed') { this.stop(); this.onProblem('failed'); return; }
+      if (s.state === 'ready') break;
+      this.onProgress(s.progress ?? 0);
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    if (!this.on) return;
+    this.connect();
   }
-}
-
-/** Measures how loud you are, so his eyes react to your voice. Nothing is recorded. */
-export async function loudness(onLevel: (level: number) => void): Promise<() => void> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-  const ctx = new AudioContext();
-  const an = ctx.createAnalyser();
-  an.fftSize = 512;
-  ctx.createMediaStreamSource(stream).connect(an);
-  const data = new Float32Array(an.fftSize);
-  const timer = setInterval(() => {
-    an.getFloatTimeDomainData(data);
-    let sum = 0;
-    for (const v of data) sum += v * v;
-    onLevel(Math.min(1, Math.sqrt(sum / data.length) * 9));
-  }, 50);
-  return () => { clearInterval(timer); stream.getTracks().forEach((t) => t.stop()); void ctx.close(); };
+  private connect() {
+    const ws = (this.socket = new WebSocket(`ws://${location.host}/api/listen`));
+    ws.onmessage = (e) => {
+      if (this.socket !== ws) return;
+      const m = JSON.parse(String(e.data)) as { ready?: boolean; talking?: boolean; text?: string };
+      if (m.ready) {
+        this.ready = true;
+        for (const part of this.early.splice(0)) ws.send(part);
+        this.onReady();
+      }
+      if (m.talking !== undefined) this.onTalking(m.talking);
+      // Something said just before he started to speak still counts, his own voice does not.
+      if (m.text && !this.paused) this.onSentence(m.text);
+    };
+    ws.onclose = () => { if (this.socket === ws) this.ready = false; if (this.on && this.socket === ws) setTimeout(() => { if (this.on && this.socket === ws) this.connect(); }, 1000); };
+  }
+  stop() {
+    this.on = this.ready = false;
+    this.early = [];
+    const ws = this.socket;
+    this.socket = null;
+    ws?.close();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    void this.ctx?.close().catch(() => {});
+    this.ctx = null;
+  }
+  /** He stops listening while he talks, so he does not answer himself. */
+  pause() { this.paused = true; this.early = []; if (this.socket?.readyState === WebSocket.OPEN) this.socket.send('reset'); }
+  resume() { this.paused = false; }
 }

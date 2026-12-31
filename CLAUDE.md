@@ -7,9 +7,12 @@ AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11
 - `src/main.ts` runs the conversation. `current` is the turn in progress: check it after every `await`.
 - Production must call Nebius Token Factory directly. Claude is for local testing only and must never get tools on the real computer.
 - `server/voice.ts` makes his voice with sherpa-onnx. Stay on 1.13.x: 2.x can no longer read these voices by itself.
+- `server/listen.ts` is his hearing, on this computer (Parakeet + Silero VAD). `src/voice.ts` (`Ears`) sends it the microphone and keeps the first seconds while it opens.
+- `desktop/` is the Electron app (`npm run app`). It starts the server as a helper process and shows the same page in one window with two sizes. Keep the page's sandbox on, and check the sender of every message in `desktop/main.ts`. In the small view he never moves when words or buttons appear: they unfold on the free side (`up`), and `zones` tells the window where clicks are his. `HIM` and `SIDE` must match `--him` and `--side` in `style.css`. The page uses it only through `window.buddyApp`, so it must keep working in a browser.
 - In `src/main.ts`, a gesture gets a movement at once, then one short remark written by the AI. No canned phrases, and `Manners` keeps him from chattering. He greets once.
 - Live vision: `src/watch.ts` decides when to look (on this computer, free), `server/glance.ts` asks the AI how to react. It is always the user who turns it on.
 - His computer: `computer/` is the container, `server/computer.ts` starts it, `server/job.ts` is the loop (picture, one action, picture), `src/desk.ts` shows it. Actions go only to that container, never to the user's machine. Positions are thousandths of the screen.
+- `src/chime.ts` is the sound of his awakening, timed with `SPARK`, `LINE` and `WAKE` in `src/face.ts`.
 - `src/face.ts` decides how he moves, `src/thread.ts` holds the figures of his thread, `src/glass.ts` draws on the graphics card.
 - He has no frame, screen or body: only his eyes and one single thread of light, floating. Only he looks like glass. Keep the interface around him flat and quiet.
 - His design is original: don't make him look like a known film robot, and don't imitate an actor's voice.

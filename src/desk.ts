@@ -91,6 +91,12 @@ export class Desk {
   async answer(text: string) { this.waiting = false; this.onChange(); await call('/api/job/answer', { text }); }
   async stopJob() { await call('/api/job/stop', {}); }
 
+  /** What is on his screen now */
+  async picture(): Promise<string | null> {
+    const r = await call('/api/computer/picture').then((x) => (x.ok ? x.json() : null)).catch(() => null) as { picture: string } | null;
+    return r && `data:image/jpeg;base64,${r.picture}`;
+  }
+
   async refresh() {
     if (!this.on) return;
     this.files = await call('/api/computer/files').then((r) => (r.ok ? r.json() : [])).catch(() => []) as SharedFile[];

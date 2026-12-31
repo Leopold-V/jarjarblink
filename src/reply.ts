@@ -1,13 +1,13 @@
 export const MOODS = ['calm', 'happy', 'curious', 'thinking', 'surprised', 'worried', 'focused', 'sleepy'] as const;
 export type Mood = (typeof MOODS)[number];
-export type Look = 'camera' | 'screen';
+export type Look = 'camera' | 'screen' | 'computer';
 export const DRAWINGS = ['heart', 'star', 'bang', 'spiral', 'note', 'cup', 'check', 'ask'] as const;
 export type Drawing = (typeof DRAWINGS)[number];
 
 /** Splits what the model wrote so far into his mood, a request to look, and the words to say. */
 export function parseReply(raw: string): { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; stop: boolean; body: string; waiting: boolean } {
   const s = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trimStart();
-  const look = s.match(/^(?:\[\w+\]\s*)?\[look:(camera|screen)\]/);
+  const look = s.match(/^(?:\[\w+\]\s*)?\[look:(camera|screen|computer)\]/);
   if (look) return { mood: null, look: look[1] as Look, draw: null, job: null, stop: false, body: '', waiting: false };
   // The opening tag may arrive in pieces: say nothing until it is complete.
   if (/^(\[\w+\]\s*)?(\[[^\]]{0,20})?$/.test(s)) return { mood: null, look: null, draw: null, job: null, stop: false, body: '', waiting: true };

@@ -60,8 +60,11 @@ def act(a):
     elif kind == "open":
         command = list(APPS[a["app"]])
         if a.get("file"):
-            command.append(str(shared(a["file"])))
-        if a["app"] == "browser" and a.get("url"):
+            file = shared(a["file"])
+            if file.is_symlink() or not file.is_file():
+                raise ValueError("no such file in the Shared folder")
+            command.append(file.as_uri() if a["app"] == "browser" else str(file))
+        elif a["app"] == "browser" and a.get("url"):
             url = urlparse(str(a["url"]))
             if url.scheme not in ("http", "https"):
                 raise ValueError("bad address")
