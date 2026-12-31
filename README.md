@@ -28,7 +28,7 @@ Open http://localhost:5173.
 - **Talking**: type, or turn on the microphone and just speak, in English or French. He starts answering before the full reply is ready.
 - **Interrupting**: press Escape, click his face, or raise a hand to the camera.
 - **Files**: drop or paste pictures, CSV, text and code.
-- **Reflexes**: with the camera on, he follows your face, greets you, and understands a raised hand or a thumb.
+- **Reflexes**: with the camera on, he follows your face, greets you, answers a wave, and understands a raised hand or a thumb. A small view shows what he sees.
 - **Looking**: he asks for one picture from your camera or shared screen when he needs it. Every picture he takes appears in the list.
 - **Floating**: a small window keeps him above your other apps.
 

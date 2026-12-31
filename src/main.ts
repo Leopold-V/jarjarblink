@@ -3,16 +3,16 @@ import { think, BrainError } from './brain.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
-import { HeldSign, Presence } from './presence.ts';
+import { HeldSign, Presence, Wave } from './presence.ts';
 import { parseReply, takeSentences, type Mood } from './reply.ts';
 import { Ears, loudness, Mouth, type Lang } from './voice.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang') };
+const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees') };
 
 const LINES = {
-  en: { hello: "Hey. I'm at the desk next to yours.", there: 'There you are.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That one is too big for me.', yes: 'Yes (thumbs up)', no: 'No (thumbs down)' },
-  fr: { hello: 'Salut. Je suis au bureau d’à côté.', there: 'Ah, te voilà.', back: 'Content de te revoir.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Celui-là est trop gros pour moi.', yes: 'Oui (pouce levé)', no: 'Non (pouce baissé)' },
+  en: { hello: "Hey. I'm at the desk next to yours.", there: 'There you are.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That one is too big for me.', hi: 'Hey, hello!', yes_: 'Yes? I’m listening.', yes: 'Yes (thumbs up)', no: 'No (thumbs down)' },
+  fr: { hello: 'Salut. Je suis au bureau d’à côté.', there: 'Ah, te voilà.', back: 'Content de te revoir.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Celui-là est trop gros pour moi.', hi: 'Hé, salut !', yes_: 'Oui ? Je t’écoute.', yes: 'Oui (pouce levé)', no: 'Non (pouce baissé)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -85,6 +85,8 @@ async function turn(text: string, shown = text) {
   log(shown === text ? 'you' : 'event', shown);
   face.set('thinking');
   face.phase = 'thinking';
+  // A cough or a passing noise must not cancel the answer. Escape and his face still do.
+  ears.pause();
   const extra: ChatRequest['images'] = [];
   const senses = { camera: camera.on, screen: screen.on };
   let reply = '';
@@ -132,6 +134,7 @@ async function turn(text: string, shown = text) {
     const problem = PROBLEMS[e instanceof BrainError ? e.code : 'failed'] ?? PROBLEMS.failed!;
     face.set('worried');
     ui.say.textContent = problem;
+    log('event', problem);
   }
   spoken = [];
   current = null;
@@ -257,38 +260,63 @@ ears.onProblem = (code) => { earsOff(); note(code === 'denied' ? 'The microphone
 mouth.onWord = () => face.sayWord();
 
 /* ---------- seeing ---------- */
-const presence = new Presence(), held = new HeldSign();
-let facing = false;
+const presence = new Presence(), held = new HeldSign(), wave = new Wave();
+let facing = false, handAt = -Infinity;
+const sees = (t: string) => { if (ui.sees.textContent !== t) ui.sees.textContent = t; };
 function onSight(s: Sight) {
   const now = performance.now();
-  if (s.face) {
-    lastActive = now;
-    face.lookAt(s.face.x, s.face.y, 600);
-    // You turned towards him: he lifts his brows a little.
-    if (s.face.facing && !facing && !current && face.mood === 'calm') face.nodOnce();
-    facing = s.face.facing;
+  if (s.kind === 'face') {
+    if (now - handAt > 500) sees(s.face ? 'He sees you' : 'He is looking for you');
+    if (s.face) {
+      lastActive = now;
+      face.lookAt(s.face.x * 1.5, s.face.y * 1.3, 700);
+      // You turned towards him: he nods.
+      if (s.face.facing && !facing && !current && face.mood === 'calm') face.nodOnce();
+      facing = s.face.facing;
+    }
+    const event = presence.update(!!s.face, now);
+    if (event === 'arrived') void quip(LINES[lang].there, 'happy');
+    if (event === 'returned') void quip(LINES[lang].back, 'happy');
+    if (event === 'left' && !current) face.set('sleepy');
+    return;
   }
-  const event = presence.update(!!s.face, now);
-  if (event === 'arrived') void quip(LINES[lang].there, 'happy');
-  if (event === 'returned') void quip(LINES[lang].back, 'happy');
-  if (event === 'left' && !current) face.set('sleepy');
-  const sign = held.update(s.sign, now);
-  if (sign === 'Open_Palm' && current) { interrupt(); face.set('curious'); log('event', 'You raised a hand, so he stopped'); }
+  const waved = wave.update(s.hand?.x ?? null, now);
+  const sign = held.update(s.sign, now, current ? 300 : 800);
+  if (s.hand) sees(s.sign === 'Open_Palm' ? 'He sees your open hand' : s.sign === 'Thumb_Up' || s.sign === 'Thumb_Down' ? 'He sees your thumb' : 'He sees your hand');
+  if (s.hand) lastActive = handAt = now;
+  if (waved && !current) return void quip(LINES[lang].hi, 'happy');
+  if (sign === 'Open_Palm') {
+    // While he thinks, a raised hand changes nothing: cancelling then would look like he ignored you.
+    if (current && face.phase === 'speaking') { interrupt(); face.set('curious'); log('event', 'You raised a hand, so he stopped'); }
+    else if (!current) void quip(LINES[lang].yes_, 'curious');
+  }
   if ((sign === 'Thumb_Up' || sign === 'Thumb_Down') && !current && now - askedAt < 20_000) {
     askedAt = -Infinity;
     void turn(sign === 'Thumb_Up' ? LINES[lang].yes : LINES[lang].no);
   }
 }
+function cameraOff() {
+  camera.stop();
+  ui.view.hidden = true;
+  ui.preview.srcObject = null;
+  press(ui.cam, false, 'Camera off');
+}
 ui.cam.addEventListener('click', async () => {
-  if (camera.on) { camera.stop(); press(ui.cam, false, 'Camera off'); note(''); return; }
+  if (camera.on) { cameraOff(); note(''); return; }
   press(ui.cam, true, 'Starting');
   try {
     const tracking = await camera.start(onSight);
+    if (!camera.on) return;
+    ui.preview.srcObject = camera.stream;
+    ui.view.hidden = false;
     press(ui.cam, true, 'Camera on');
-    note(tracking ? 'He can follow you. Raise a hand to stop him, or answer with a thumb. A picture leaves your computer only when he looks, and it shows in the list.' : 'He can look when you ask, but face tracking could not load. Check your connection.');
+    sees(tracking.face || tracking.hands ? 'He is looking for you' : 'Tracking is off');
+    note(tracking.face && tracking.hands ? 'Wave to say hello, raise a hand to stop him, or answer with a thumb. A picture leaves your computer only when he looks, and it shows in the conversation.'
+      : tracking.face ? 'He can follow your face, but hand signs could not load.'
+      : tracking.hands ? 'He can see hand signs, but face tracking could not load.'
+      : 'He can look when you ask, but tracking could not load. Check your connection.');
   } catch {
-    camera.stop();
-    press(ui.cam, false, 'Camera off');
+    cameraOff();
     note('The camera is blocked, missing or used by another app.');
   }
 });

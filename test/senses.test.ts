@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { kindOf } from '../src/files.ts';
-import { HeldSign, Presence } from '../src/presence.ts';
+import { HeldSign, Presence, Wave } from '../src/presence.ts';
 
 function run(p: Presence, face: boolean, from: number, to: number) {
   const events = [];
@@ -35,4 +35,11 @@ test('sorts dropped files', () => {
   expect(kindOf({ name: 'a.png', type: 'image/png', size: 10 })).toBe('image');
   expect(kindOf({ name: 'a.xlsx', type: '', size: 10 })).toBe('unsupported');
   expect(kindOf({ name: 'a.txt', type: 'text/plain', size: 9e6 })).toBe('too_big');
+});
+test('recognises a wave, but not a hand held still or moved once', () => {
+  const swing = (amp: number) => { const w = new Wave(); let n = 0; for (let t = 0; t < 2000; t += 180) if (w.update(Math.sin(t / 130) * amp, t)) n++; return n; };
+  expect(swing(0.25)).toBe(1);
+  expect(swing(0.02)).toBe(0);
+  const once = new Wave();
+  expect([-0.6, -0.3, 0, 0.3, 0.6].some((x, i) => once.update(x, i * 180))).toBe(false);
 });

@@ -42,3 +42,27 @@ export class HeldSign {
     return sign;
   }
 }
+
+/** Notices a hand moving from side to side. Positions go from -1 to 1. */
+export class Wave {
+  private x: number | null = null;
+  private direction = 0;
+  private turns: number[] = [];
+  private quietUntil = 0;
+
+  update(x: number | null, now: number): boolean {
+    if (x === null) return false;
+    if (this.x === null) { this.x = x; return false; }
+    const moved = x - this.x;
+    if (Math.abs(moved) < 0.07) return false;
+    const direction = Math.sign(moved);
+    if (this.direction && direction !== this.direction) this.turns.push(now);
+    this.direction = direction;
+    this.x = x;
+    this.turns = this.turns.filter((t) => now - t < 1800);
+    if (this.turns.length < 2 || now < this.quietUntil) return false;
+    this.turns = [];
+    this.quietUntil = now + 4000;
+    return true;
+  }
+}

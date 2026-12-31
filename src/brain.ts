@@ -12,7 +12,8 @@ export class BrainError extends Error {
 export async function think(req: ChatRequest, signal: AbortSignal, onText: (soFar: string) => void): Promise<string> {
   const res = await fetch('/api/chat', {
     method: 'POST',
-    signal,
+    // Never leave the user waiting on a reply that will not come.
+    signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
     headers: { 'Content-Type': 'application/json', 'X-Buddy': '1' },
     body: JSON.stringify(req),
   });
