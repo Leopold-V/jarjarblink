@@ -4,7 +4,7 @@ export type Heard = 'talk' | 'stop' | 'ignore' | 'echo';
 const words = (t: string) => t.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** Little sounds of someone who listens, in both languages */
 const NODS = new Set(['m', 'mm', 'mmm', 'mhm', 'hm', 'hmm', 'hum', 'uh', 'um', 'euh', 'ah', 'oh', 'eh', 'ok', 'okay', 'oui', 'ouais', 'yes', 'yeah', 'yep', 'right', 'sure', 'd', 'accord', 'je', 'vois', 'i', 'see', 'huh']);
-const STOP = /^(non |no |ok |okay |oh )?(stop|arrete|attends|attend|une seconde|tais toi|chut|silence|c est bon|ca suffit|wait|hold on|one second|hush|quiet|be quiet|enough|that s enough|shut up)( (stop|arrete|attends|wait|buddy|une seconde|one second|a second|merci|thanks))*$/;
+const STOP = /^(non |no |ok |okay |oh )?(stop|arrete|attends|attend|une seconde|tais toi|chut|silence|c est bon|ca suffit|wait|hold on|one second|hush|quiet|be quiet|enough|that s enough|shut up)( (stop|arrete|attends|wait|jarjar|jarjarblink|jarjar blink|une seconde|one second|a second|merci|thanks))*$/;
 
 /**
  * said: what he is saying, or has just said.

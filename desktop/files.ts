@@ -38,7 +38,7 @@ export class Handover {
     }
   }
   async take(name: string) {
-    const path = await this.save(join(app.getPath('downloads'), 'Buddy'), name, await this.fetch(name));
+    const path = await this.save(join(app.getPath('downloads'), 'Jarjarblink'), name, await this.fetch(name));
     if (OPENS.has(extname(path).toLowerCase())) { if (await shell.openPath(path)) shell.showItemInFolder(path); } else shell.showItemInFolder(path);
   }
   /** The latest version, ready to be dragged */

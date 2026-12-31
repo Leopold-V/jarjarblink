@@ -21,7 +21,7 @@ const dev = process.argv.includes('--dev'), inApp = !!process.parentPort;
 // Set by the desktop app when it runs from the source code, never by an installed one.
 const testing = dev || (inApp && process.env.BUDDY_TESTING === '1');
 const port = Number(env.PORT || 5173);
-const name = env.BUDDY_NAME || 'Buddy';
+const name = env.HIS_NAME || 'Jarjarblink';
 const which = env.AI_PROVIDER || 'nebius';
 if (which !== 'nebius' && which !== 'claude') throw new Error(`AI_PROVIDER must be "nebius" or "claude", not "${which}"`);
 if (which === 'claude' && !testing) throw new Error('The Claude provider is for local testing only. Use "npm run app" or "npm run dev", or set AI_PROVIDER=nebius.');

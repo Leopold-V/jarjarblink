@@ -12,7 +12,7 @@ export type Note = { section: Section; text: string };
 export type Change = { op: 'add'; section: Section; text: string } | { op: 'change'; from: string; to: string } | { op: 'forget'; text: string } | { op: 'clear' };
 type Kept = { notes: Note[]; hello: string };
 
-const TITLE = '# What Buddy remembers', HELLO = 'Next time he says', MAX = 80, DAYS = 10, LONG = 300;
+const TITLE = '# What Jarjarblink remembers', HELLO = 'Next time he says', MAX = 80, DAYS = 10, LONG = 300;
 const isSection = (x: unknown): x is Section => typeof x === 'string' && x in SECTIONS;
 const line = (t: string) => t.replace(/\s+/g, ' ').trim().slice(0, LONG);
 const same = (a: string, b: string) => a.toLowerCase().replace(/[\s.!]+$/, '') === b.toLowerCase().replace(/[\s.!]+$/, '');
