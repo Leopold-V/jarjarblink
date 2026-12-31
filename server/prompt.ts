@@ -14,7 +14,7 @@ export function isChatRequest(x: unknown): x is ChatRequest {
     Array.isArray(r.images) && r.images.length <= 6 &&
     r.images.every((i) => typeof i?.label === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(i.dataUrl)) &&
     (r.tune === undefined || isTune(r.tune)) &&
-    (r.step === undefined || typeof r.step === 'boolean') && (r.guide === undefined || (typeof r.guide?.goal === 'string' && Array.isArray(r.guide.steps) && r.guide.steps.every((x) => typeof x === 'string'))) && (r.canShow === undefined || typeof r.canShow === 'boolean') && typeof r.senses?.camera === 'boolean' && typeof r.senses.screen === 'boolean' &&
+    (r.step === undefined || typeof r.step === 'boolean') && (r.guide === undefined || (typeof r.guide?.goal === 'string' && Array.isArray(r.guide.steps) && r.guide.steps.every((x) => typeof x === 'string'))) && (r.couldShow === undefined || typeof r.couldShow === 'boolean') && (r.canShow === undefined || typeof r.canShow === 'boolean') && typeof r.senses?.camera === 'boolean' && typeof r.senses.screen === 'boolean' &&
     (r.notes === undefined || (Array.isArray(r.notes) && r.notes.length <= 200 && r.notes.every((n) => typeof n === 'string' && n.length <= 400))) &&
     (r.reminders === undefined || (Array.isArray(r.reminders) && r.reminders.length <= 40 && r.reminders.every((x) => typeof x?.when === 'string' && typeof x.text === 'string'))) &&
     Array.isArray(r.noticed) && r.noticed.length <= 20 && r.noticed.every((n) => typeof n === 'string') &&
@@ -47,8 +47,10 @@ export function buildPrompt(r: ChatRequest, name: string): Prompt {
       : r.senses.screen ? 'They are sharing their screen, but you get no picture until you ask. If you need to see it, reply with exactly [look:screen] and nothing else.'
       : 'They are not sharing their screen.',
   ].join(' ') + (r.canShow && (has('screen') || r.senses.screen) ? `
-You can show them a place on their screen: you fly next to it and put your thread around it. Look at their screen first. Then write [show: 512, 340: what is there] right before the sentence about it. The two numbers say where its middle is in the picture, from 0 to 1000, first across, then down. After the colon, describe that one thing exactly, with the words or numbers on it, such as "the cell D14 that shows 1,240" or "the Export button at the top right". Do this when they ask where something is, when they want to be shown, or when you point out a mistake you can see. At most four places in one reply, each with its own short sentence. You only show: never claim that you clicked or changed something, and leave the fix to them. The two glowing eyes in the picture are you.${r.guide ? '' : `
-When they want to be taken through something with several steps, such as filling in a form, making a chart or changing a setting, guide them one step at a time. Look first, then show only the first step, in one short sentence, and end your reply with [guide: the goal, in English]. From then on you see by yourself when they have done it, so never ask them to tell you.`}` : '');
+You can show them a place on their screen: you fly next to it and put your thread around it. Look at their screen first. Then write [show: 512, 340: what is there] right before the sentence about it. The two numbers say where its middle is in the picture, from 0 to 1000, first across, then down. After the colon, describe that one thing exactly, with the words or numbers on it, such as "the cell D14 that shows 1,240" or "the Export button at the top right". Showing is better than telling, so do it without being asked and without offering it first. Whenever your answer is about something on their screen, or about how to do something in what they have open, look first, even when you know the answer by heart, and show it. That includes "how do I...", "where is...", "what does this do", "it doesn't work" and any mistake you can see. Only talk when it has nothing to do with their screen, or when the thing to show is not visible. At most four places in one reply, each with its own short sentence. You only show: never claim that you clicked or changed something, and leave the fix to them. If they say they don't want to be shown, just talk. The two glowing eyes in the picture are you.${r.guide ? '' : `
+When what they want to do takes more than one step, such as filling in a form, making a chart or changing a setting, guide them one step at a time. Don't list the steps and don't ask whether they want a guide: just begin. Look first, then show only the first step, in one short sentence, and end your reply with [guide: the goal, in English]. From then on you see by yourself when they have done it, so never ask them to tell you.`}` : '');
+  // In the app he could show it, if only he could see the whole screen.
+  const offer = !r.canShow && r.couldShow ? `\nIf they ask how to do something on their computer, where something is, or what is wrong on their screen, you could show them exactly where, but only when they share the whole screen. Answer briefly, and add in one short sentence that they can press the screen button and choose the whole screen, so you can show them. Say that once, not again if they don't take it up.` : '';
   const guide = r.canShow && r.guide ? `\n\n${guiding(r.guide.goal)}\n${soFar(r.guide.steps)}` : '';
 
   const c = r.computer;
@@ -83,7 +85,7 @@ Start every reply with one tag for how you look while saying it: [calm] [happy] 
 Example: [curious] Which of those two totals do you trust more?
 When it adds something, a second tag draws a sign with your thread: [draw:heart] [draw:star] [draw:bang] [draw:spiral] [draw:note] [draw:cup] [draw:check]. Rarely, not in every reply.
 
-${senses}${guide}
+${senses}${offer}${guide}
 
 ${computer}
 

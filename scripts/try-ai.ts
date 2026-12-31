@@ -1,4 +1,4 @@
-// Is the AI fast and exact enough? Run "npm run try", or "npm run try -- nebius" to choose. Uses about 13 short requests.
+// Is the AI fast and exact enough? Run "npm run try", or "npm run try -- nebius" to choose. Uses about 15 short requests.
 import { existsSync, readFileSync } from 'node:fs';
 import { claude } from '../server/claude.ts';
 import { buildFind, parseFind } from '../server/find.ts';
@@ -50,6 +50,11 @@ try {
   a = await ask(jobPrompt('Find the weather in Cholet tomorrow and make a one-page PDF in French', [], '', 'fr', name, undefined, false, 'The browser is open on an empty page.'));
   result(!!parseStep(a.text), 'Chooses a step of the job', `${s(a.all)} | ${short(a.text)}`);
 
+  const shared = { senses: { camera: false, screen: true }, canShow: true, couldShow: true };
+  a = await ask(chat('Comment on exporte ce budget ?', shared));
+  result(parseReply(a.text).look === 'screen', 'Looks by himself to show', short(a.text));
+  a = await ask(chat('C\'est quoi, la capitale du Portugal ?', shared));
+  result(!parseReply(a.text).look && !!parseReply(a.text).body, 'Just answers when that is enough', short(a.text));
   const screen = { label: 'screen', dataUrl: `data:image/jpeg;base64,${picture('screen.jpg')}` };
   a = await ask(chat('Le total de mars est faux. Montre-moi où est l\'erreur.', { senses: { camera: false, screen: false }, canShow: true, images: [screen] }));
   const shows = parseReply(a.text).shows, wanted = places.filter((p) => p.name === 'total' || p.name === 'insurance');

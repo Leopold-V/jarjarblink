@@ -57,10 +57,10 @@ test('writes sound that a browser can play', () => {
   expect([b.readUInt32LE(24), b.length, b.readInt16LE(46), b.readInt16LE(48)]).toEqual([22050, 50, 32767, -32767]);
 });
 test('understands his reaction to a look', () => {
-  expect(parseGlance('SEE: the user holds a red mug\nMOOD: happy\nMOVE: none\nDRAW: cup\nSAY: "Second coffee, or a new record?"')).toEqual({ see: 'the user holds a red mug', mood: 'happy', move: null, draw: 'cup', say: 'Second coffee, or a new record?' });
-  expect(parseGlance('**SEE:** working\n**MOOD:** calm\n**MOVE:** nod\n**DRAW:** none\n**SAY:** nothing')).toEqual({ see: 'working', mood: 'calm', move: 'nod', draw: null, say: null });
+  expect(parseGlance('SEE: the user holds a red mug\nMOOD: happy\nMOVE: none\nDRAW: cup\nSAY: "Second coffee, or a new record?"')).toEqual({ place: null, see: 'the user holds a red mug', mood: 'happy', move: null, draw: 'cup', say: 'Second coffee, or a new record?' });
+  expect(parseGlance('**SEE:** working\n**MOOD:** calm\n**MOVE:** nod\n**DRAW:** none\n**SAY:** nothing')).toEqual({ place: null, see: 'working', mood: 'calm', move: 'nod', draw: null, say: null });
   expect(parseGlance('SAY: Rien.').say).toBeNull();
-  expect(parseGlance('I cannot help.')).toEqual({ see: '', mood: null, move: null, draw: null, say: null });
+  expect(parseGlance('I cannot help.')).toEqual({ place: null, see: '', mood: null, move: null, draw: null, say: null });
 });
 test('a look carries both pictures and his earlier notes', () => {
   const r: GlanceRequest = { language: 'fr', source: 'camera', now: 'data:image/jpeg;base64,NOW', before: 'data:image/jpeg;base64,OLD', noticed: [{ text: 'a mug', ago: 12 }], turns: [], sinceSpoke: 40 };
