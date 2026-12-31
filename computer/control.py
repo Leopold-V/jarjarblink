@@ -1,9 +1,10 @@
 """Runs inside Buddy's computer. Takes pictures of the screen, moves the mouse, types, and holds the shared folder.
 Every request needs the token that was made when this computer started."""
-import csv, hmac, io, json, os, re, shutil, subprocess, tempfile, time
+import csv, datetime, hmac, http.client, io, ipaddress, json, os, re, shutil, socket, subprocess, tempfile, time, urllib.error, urllib.request
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlencode, urljoin, urlparse
 
 import openpyxl
 import openpyxl.styles
@@ -110,6 +111,108 @@ def number(v):
 OFFICE = {".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xls", ".xlsm", ".ods", ".pptx", ".ppt", ".odp"}
 
 
+def public(url):
+    """Only real websites: nothing on this computer or on the network at home."""
+    parts = urlparse(str(url))
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("bad address")
+    try:
+        found = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
+    except OSError:
+        raise ValueError("this website does not exist or does not answer")
+    if any(not ipaddress.ip_address(f[4][0]).is_global for f in found):
+        raise ValueError("this address is not a public website")
+    return parts.geturl()
+
+
+class Careful(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, url):
+        return super().redirect_request(req, fp, code, msg, headers, public(url))
+
+
+def fetch(url):
+    request = urllib.request.Request(quote(public(url), safe="%/:=&?~#+!$,;'@()*[]"), headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Buddy/1.0", "Accept": "text/html,application/json,text/*", "Accept-Language": "fr,en;q=0.8"})
+    try:
+        with urllib.request.build_opener(Careful).open(request, timeout=20) as r:
+            kind, data = r.headers.get_content_type(), r.read(3_000_000)
+            return kind, data.decode(r.headers.get_content_charset() or "utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        raise ValueError(f"the website answered {e.code}: open it in the browser instead")
+    except (urllib.error.URLError, TimeoutError, http.client.HTTPException) as e:
+        raise ValueError(f"the website does not answer: {e}")
+
+
+class Words(HTMLParser):
+    """The words of a page, without its menus, scripts and pictures"""
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "form", "iframe", "template", "head"}
+    LINES = {"p", "div", "li", "tr", "br", "h1", "h2", "h3", "h4", "section", "article", "table", "dt", "dd"}
+
+    def __init__(self, base):
+        super().__init__()
+        self.base, self.out, self.links, self.skip, self.link = base, [], [], [], None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip.append(tag)
+        elif tag in self.LINES:
+            self.out.append("\n")
+        elif tag in ("td", "th"):
+            self.out.append(" | ")
+        elif tag == "a" and not self.skip:
+            self.link = (dict(attrs).get("href") or "", len(self.out))
+
+    def handle_endtag(self, tag):
+        if tag in self.skip:
+            while self.skip and self.skip.pop() != tag:
+                pass
+        elif tag == "a" and self.link:
+            words = " ".join("".join(self.out[self.link[1]:]).split())
+            href = urljoin(self.base, self.link[0])
+            if len(words) > 3 and href.startswith("http"):
+                self.links.append(f"{words[:80]}: {href[:200]}")
+            self.link = None
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.out.append(data)
+
+
+def page(url):
+    kind, text = fetch(url)
+    if kind != "text/html":
+        return text[:9000]
+    words = Words(str(url))
+    words.feed(text)
+    body = re.sub(r"\n\s*\n+", "\n", re.sub(r"[ \t\xa0]+", " ", "".join(words.out))).strip()
+    if len(body) < 200:
+        return body + "\n(almost no text: this page needs the browser)"
+    links = "\n".join(dict.fromkeys(words.links))
+    return f"{body[:9000]}{' (cut here)' if len(body) > 9000 else ''}\n\nLinks on this page:\n{links[:2500]}"
+
+
+SKY = {0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "freezing fog", 51: "light drizzle", 53: "drizzle", 55: "heavy drizzle", 56: "freezing drizzle", 57: "freezing drizzle",
+       61: "light rain", 63: "rain", 65: "heavy rain", 66: "freezing rain", 67: "freezing rain", 71: "light snow", 73: "snow", 75: "heavy snow", 77: "snow grains",
+       80: "light showers", 81: "showers", 82: "violent showers", 85: "snow showers", 86: "heavy snow showers", 95: "thunderstorm", 96: "thunderstorm with hail", 99: "thunderstorm with hail"}
+
+
+def weather(place):
+    """Seven days for any town, from Open-Meteo"""
+    found = json.loads(fetch("https://geocoding-api.open-meteo.com/v1/search?" + urlencode({"name": place, "count": 1}))[1]).get("results")
+    if not found:
+        raise ValueError("no town with that name")
+    town = found[0]
+    data = json.loads(fetch("https://api.open-meteo.com/v1/forecast?" + urlencode({
+        "latitude": town["latitude"], "longitude": town["longitude"], "timezone": "auto", "forecast_days": 7,
+        "current": "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code",
+        "daily": "weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max,precipitation_sum,wind_speed_10m_max"}))[1])
+    now, days = data["current"], data["daily"]
+    out = [f"Weather for {town['name']}, {town.get('admin1', '')}, {town.get('country', '')}. Source to mention: Open-Meteo.com",
+           f"Now ({now['time']}): {SKY.get(now['weather_code'], '?')}, {now['temperature_2m']} °C, feels like {now['apparent_temperature']} °C, wind {now['wind_speed_10m']} km/h, humidity {now['relative_humidity_2m']} %"]
+    for i, day in enumerate(days["time"]):
+        out.append(f"{datetime.date.fromisoformat(day):%A} {day}: {SKY.get(days['weather_code'][i], '?')}, {days['temperature_2m_min'][i]} to {days['temperature_2m_max'][i]} °C, rain {days['precipitation_probability_max'][i]} % ({days['precipitation_sum'][i]} mm), wind up to {days['wind_speed_10m_max'][i]} km/h")
+    return "\n".join(out)
+
+
 def read(file):
     kind = file.suffix.lower()
     with tempfile.TemporaryDirectory() as folder:
@@ -184,6 +287,10 @@ def act(a):
         make(existing(a["file"]), str(a["as"]).lower())
     elif kind == "read":
         return read(existing(a["file"]))
+    elif kind == "page":
+        return page(a["url"])
+    elif kind == "weather":
+        return weather(str(a["place"])[:100])
     else:
         raise ValueError("unknown action")
     return None
