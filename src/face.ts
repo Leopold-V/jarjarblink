@@ -112,13 +112,16 @@ export class Face {
     document.documentElement.style.setProperty('--light', LOOKS[mood].top);
   }
   lookAt(x: number, y: number, ms = 1500) {
+    // One bad number here would stay in his movement and break his whole face.
+    if (!Number.isFinite(x + y)) return;
     const f = (v: number) => Math.max(-1, Math.min(1, v));
     this.target = { x: f(x), y: f(y), until: performance.now() + ms };
   }
   /** Follows the tilt of your head and leans in when you do. */
-  mirror(tilt: number, lean: number) { this.you = { tilt, lean, until: performance.now() + 700 }; }
+  mirror(tilt: number, lean: number) { if (Number.isFinite(tilt + lean)) this.you = { tilt, lean, until: performance.now() + 700 }; }
   /** Your hand leaves a glow next to him, from -1 to 1 in both directions. */
   touch(x: number, y: number) {
+    if (!Number.isFinite(x + y)) return;
     const fresh = performance.now() > this.hand.until + 500;
     const goal = { x: x * HALF.x, y: -y * HALF.y };
     this.hand.x = fresh ? goal.x : this.hand.x + (goal.x - this.hand.x) * .55;
@@ -126,7 +129,7 @@ export class Face {
     this.hand.until = performance.now() + 260;
     if (fresh) this.ripple(x, y);
   }
-  ripple(x: number, y: number) { this.ripples.push({ x: x * HALF.x, y: -y * HALF.y, at: performance.now() }); }
+  ripple(x: number, y: number) { if (Number.isFinite(x + y)) this.ripples.push({ x: x * HALF.x, y: -y * HALF.y, at: performance.now() }); }
   hear(level: number) { this.level = Math.max(this.level, level); }
   sayWord() { this.word = .6 + Math.random() * .4; }
   play(kind: Move['kind']) { if (!this.moves.some((m) => m.kind === kind)) this.moves.push({ kind, at: performance.now() }); }

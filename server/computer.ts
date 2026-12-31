@@ -100,7 +100,7 @@ export class Computer {
 
   request(method: string, path: string, body?: Buffer | string) {
     return fetch(`http://${this.host}:${this.ports.control}${path}`, {
-      method, headers: { Authorization: `Bearer ${this.token}` }, body: body as BodyInit | undefined, signal: AbortSignal.timeout(40_000),
+      method, headers: { Authorization: `Bearer ${this.token}` }, body: body as BodyInit | undefined, signal: AbortSignal.timeout(120_000),
     });
   }
   async files() {

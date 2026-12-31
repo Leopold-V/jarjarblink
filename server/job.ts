@@ -20,15 +20,16 @@ NOTE: what you are doing and why, at most 14 words
 DO: one JSON object
 
 Actions:
-{"action":"open","app":"browser","url":"https://..."} (also "sheet", "editor", "files" or "terminal"; "browser", "sheet" and "editor" accept "file":"name in the Shared folder" instead)
+{"action":"open","app":"browser","url":"https://..."} (also "document" for Word files, "sheet" for Excel files, "slides" for PowerPoint files, "editor", "files" or "terminal"; all but the last two accept "file":"name in the Shared folder" instead)
 {"action":"click","x":500,"y":300} (also "double_click", "right_click")
 {"action":"drag","x":100,"y":100,"to_x":300,"to_y":300}
 {"action":"type","text":"..."}
 {"action":"key","keys":"Return"} (names like Return, Tab, Escape, ctrl+s, ctrl+l, F11 for the browser's full screen, alt+F4)
 {"action":"scroll","x":500,"y":500,"direction":"down","amount":5}
-{"action":"read","file":"name"} shows you the text of a text, CSV or PDF file from the Shared folder
+{"action":"read","file":"name"} shows you the text of a file from the Shared folder: text, CSV, PDF, Word, PowerPoint, or Excel with its formulas. Quicker and more exact than scrolling, but to judge how something looks, open it
 {"action":"save","file":"name.txt","text":"..."} writes a text or CSV file there: quicker and safer than a save window. Use a new name instead of replacing your colleague's file
-{"action":"pdf","file":"report.html"} turns an HTML page in the Shared folder into report.pdf. To make a report or a document, save it as HTML with its own print styles, turn it into a PDF, then open the PDF in the browser and check it
+{"action":"make","file":"report.html","as":"pdf"} makes report.pdf in the Shared folder. Also html to "docx", csv to "xlsx" (cells that start with = become formulas), and any office file to "pdf". For a report or a document, save it as HTML first, make the file your colleague needs, then open that file and check it
+To change a Word or Excel file, open it, make the change and save it under a new name with ctrl+shift+s, so the original stays as it was
 {"action":"wait"}
 {"action":"ask","text":"one short question"} when you need a decision or something only they can do
 {"action":"done","text":"the result in one to three short spoken sentences","files":["report.pdf"]} files: the finished files to hand to your colleague, without drafts or sources
@@ -78,9 +79,9 @@ export function parseStep(raw: string): { note: string; act: Action } | null {
 }
 
 /** The files he hands over: the ones he names, or else what is new since the job began. */
-export function handover(all: { name: string; at: number }[], named: unknown, start: number): string[] {
+export function handover(all: { name: string; at: number }[], named: unknown, before: { name: string; at: number }[]): string[] {
   const chosen = Array.isArray(named) ? all.filter((f) => named.some((n) => typeof n === 'string' && n.split('/').pop() === f.name)) : [];
-  return (chosen.length ? chosen : all.filter((f) => f.at >= start)).map((f) => f.name).slice(0, 6);
+  return (chosen.length ? chosen : all.filter((f) => !before.some((b) => b.name === f.name && b.at === f.at))).map((f) => f.name).slice(0, 6);
 }
 
 /** One side job: look at the screen, choose an action, do it, look again. */
@@ -128,7 +129,7 @@ export class Job {
   }
 
   async run(computer: Computer, provider: Provider, language: 'en' | 'fr', name: string, freedom = NORMAL.freedom) {
-    const signal = this.abort.signal, start = Date.now() / 1000 - 1;
+    const signal = this.abort.signal, before = await computer.files().catch(() => []);
     let wrong = 0;
     try {
       for (let i = 0; i < MAX_STEPS && !this.over; i++) {
@@ -147,7 +148,7 @@ export class Job {
           continue;
         }
         const { note, act } = step;
-        if (act.action === 'done') return this.emit({ kind: 'done', text: String(act.text ?? note).slice(0, 800), files: handover(await computer.files().catch(() => []), act.files, start) });
+        if (act.action === 'done') return this.emit({ kind: 'done', text: String(act.text ?? note).slice(0, 800), files: handover(await computer.files().catch(() => []), act.files, before) });
         if (act.action === 'ask') {
           this.waiting = true;
           const answered = new Promise<string>((r) => { this.answerTo = r; });
