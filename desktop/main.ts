@@ -43,12 +43,15 @@ function putHim(x: number, y: number) {
   if (!win) return;
   const m = middle({ x, y }), l = limits(m.x, m.y, 90);
   const spot = { x: Math.round(Math.max(l.left, Math.min(l.right, m.x)) - HIM.width / 2), y: Math.round(Math.max(l.top, Math.min(l.bottom, m.y)) - HIM.height / 2) };
-  if (memory.spot && spot.x === memory.spot.x && spot.y === memory.spot.y && win.getBounds().width === SMALL.width) return;
   memory.spot = spot;
+  // Compare with where the window really is. The remembered place says nothing about that when the app has just started.
+  const b = win.getBounds();
+  if (b.x === spot.x && b.y === spot.y - SIDE && b.width === SMALL.width && b.height === SMALL.height) return;
   win.setBounds({ x: spot.x, y: spot.y - SIDE, ...SMALL });
   const { workArea: w } = screen.getDisplayNearestPoint({ x: Math.round(m.x), y: Math.round(m.y) }), now = spot.y + HIM.height + SIDE > w.y + w.height;
   if (now !== up) { up = now; win.webContents.send('side', up); }
 }
+const part = { x: 0, y: 0 };
 /** Carried or thrown by hand, he moves here, on a clock of its own. */
 const motion = new Motion();
 let clock: NodeJS.Timeout | null = null, ticked = 0, told = 0;
@@ -187,7 +190,11 @@ function listen() {
   ipcMain.on('move', (e, dx: unknown, dy: unknown) => {
     if (!fromHim(e) || !compact || !memory.spot || !numbers(dx, dy)) return;
     still();
-    putHim(memory.spot.x + (dx as number), memory.spot.y + (dy as number));
+    // On a scaled screen the mouse moves by parts of a pixel. They add up, or slow movements would be lost.
+    part.x += dx as number; part.y += dy as number;
+    const x = Math.trunc(part.x), y = Math.trunc(part.y);
+    part.x -= x; part.y -= y;
+    if (x || y) putHim(memory.spot.x + x, memory.spot.y + y);
   });
   ipcMain.on('take', (e) => { if (fromHim(e) && compact && memory.spot) { const m = middle(memory.spot); motion.take(m.x, m.y); run(); } });
   ipcMain.on('pull', (e, dx: unknown, dy: unknown) => { if (fromHim(e) && numbers(dx, dy)) motion.pull(dx as number, dy as number); });
