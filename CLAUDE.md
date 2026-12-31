@@ -8,8 +8,8 @@ AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11
 - Production must call Nebius Token Factory directly. Claude is for local testing only and must never get tools on the real computer.
 - `server/voice.ts` makes his voice with sherpa-onnx. Stay on 1.13.x: 2.x can no longer read these voices by itself.
 - In `src/main.ts`, a gesture gets a movement at once, then one short remark written by the AI. No canned phrases, and `Manners` keeps him from chattering. He greets once.
-- `src/glass.ts` is the shader that draws him, `src/face.ts` decides how he moves.
-- Only he looks like glass. Keep the interface around him flat and quiet.
+- `src/face.ts` decides how he moves, `src/thread.ts` holds the figures of his thread, `src/glass.ts` draws on the graphics card.
+- He has no frame, screen or body: only his eyes and one single thread of light, floating. Only he looks like glass. Keep the interface around him flat and quiet.
 - His design is original: don't make him look like a known film robot, and don't imitate an actor's voice.
 - Don't add emotion detection from the camera.
 - Don't commit `.env`.

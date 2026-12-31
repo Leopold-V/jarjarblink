@@ -24,7 +24,7 @@ Open http://localhost:5173.
 
 ## What works today
 
-- **A slab of glass with light inside.** Two shapes of light are his eyes, and they flow into eight moods. The glass mists over when he sleeps, clears when you arrive, ripples when you touch it or drop a file, and shows your hand as a glow. A thread of light follows his voice.
+- **Two eyes and one thread of light**, with no body or frame. The eyes are drops of glass that flow into eight moods. The thread shows what he is doing: it winds around him at ease, becomes a ring when he listens, a voice wave when he speaks, an endless loop when he thinks, a lens when he looks, a check or a question mark. It reaches for your hand, ripples when you click or drop a file, and rests when he sleeps.
 - **His own voice**, calm and male, in English and French. It is made on your computer. The first use of each language downloads about 65 MB.
 - **Talking**: type, or turn on the microphone and just speak, in English or French. He starts answering before the full reply is ready.
 - **Interrupting**: press Escape, click his face, or raise a hand to the camera.

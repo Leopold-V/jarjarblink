@@ -96,7 +96,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
   if (look) {
     const shot = camera.snapshot();
     senses.camera = false;
-    if (shot) { extra.push({ label: 'camera', dataUrl: shot }); log('event', 'He looked through the camera', shot); }
+    if (shot) { extra.push({ label: 'camera', dataUrl: shot }); log('event', 'He looked through the camera', shot); face.sign('lens', 1600); }
   }
   let reply = '';
   try {
@@ -125,7 +125,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       if (p.look) {
         const shot = p.look === 'camera' ? camera.snapshot() : screen.snapshot();
         senses[p.look] = false;
-        if (shot) { extra.push({ label: p.look, dataUrl: shot }); log('event', p.look === 'camera' ? 'He looked through the camera' : 'He looked at your screen', shot); }
+        if (shot) { face.sign('lens', 1600); extra.push({ label: p.look, dataUrl: shot }); log('event', p.look === 'camera' ? 'He looked through the camera' : 'He looked at your screen', shot); }
         continue;
       }
       hear(raw, true);
@@ -317,12 +317,14 @@ function answer(yes: boolean, how: string) {
   if (current) return false;
   if (performance.now() - offeredAt < 20_000) {
     offeredAt = -Infinity;
+    face.sign('coil', 0);
     if (yes) void turn(LINES[lang].show, `You let him look (${how})`, { look: true });
     else face.play('nod');
     return true;
   }
   if (performance.now() - askedAt > 20_000) return false;
   askedAt = -Infinity;
+  if (yes) face.sign('check', 1300);
   const word = yes ? LINES[lang].yes : LINES[lang].no;
   void turn(word, `${word} (${how})`);
   return true;
@@ -373,14 +375,14 @@ function onSight(s: Sight) {
   if (!sign) {
     if (!current && showing.update(s.hand, s.sign, now)) {
       if (ui.curious.checked) void turn(LINES[lang].show, 'You showed him something', { look: true });
-      else if (offers.mayTalk('look', now)) void quip(LINES[lang].may, 'curious').then(() => { offeredAt = performance.now(); });
+      else if (offers.mayTalk('look', now)) void quip(LINES[lang].may, 'curious').then(() => { offeredAt = performance.now(); face.sign('ask', 6000); });
     }
     return;
   }
   face.ripple(s.hand.x, s.hand.y);
   // While he thinks, a raised hand changes nothing: cancelling then would look like he ignored you.
   if (sign === 'Open_Palm' && current && face.phase === 'speaking') { interrupt(); show('curious'); log('event', 'You raised a hand, so he stopped'); }
-  if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.play('nod'); show('happy'); remark('up', 'I gave you a thumbs up, I am pleased', 'Thumbs up'); }
+  if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.sign('check', 1300); show('happy'); remark('up', 'I gave you a thumbs up, I am pleased', 'Thumbs up'); }
   if (sign === 'Thumb_Down' && !answer(false, 'thumbs down')) { face.play('shake'); show('worried'); remark('down', 'I gave you a thumbs down, something is not right', 'Thumbs down'); }
   if (sign === 'Victory') { face.play('wink'); show('happy'); remark('victory', 'I made a victory sign, something went well', 'Victory sign'); }
   if (sign === 'ILoveYou') { face.play('sway'); show('happy', 2600); remark('rock', 'I made a playful rock-and-roll sign', 'Rock on'); }
