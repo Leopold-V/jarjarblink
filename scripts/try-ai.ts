@@ -1,4 +1,4 @@
-// Is the AI fast and exact enough? Run "npm run try", or "npm run try -- nebius" to choose. Uses about 12 short requests.
+// Is the AI fast and exact enough? Run "npm run try", or "npm run try -- nebius" to choose. Uses about 13 short requests.
 import { existsSync, readFileSync } from 'node:fs';
 import { claude } from '../server/claude.ts';
 import { buildFind, parseFind } from '../server/find.ts';
@@ -54,6 +54,9 @@ try {
   a = await ask(chat('Le total de mars est faux. Montre-moi où est l\'erreur.', { senses: { camera: false, screen: false }, canShow: true, images: [screen] }));
   const shows = parseReply(a.text).shows, wanted = places.filter((p) => p.name === 'total' || p.name === 'insurance');
   result(shows.length > 0 && shows.every((x) => wanted.some((p) => near(x, p))), 'Sees the mistake and shows it', `${s(a.first)} until he speaks | ${short(a.text)}`);
+  a = await ask(chat('(No words from me: my screen has changed. A new picture is attached.)', { canShow: true, images: [screen], guide: { goal: 'export this budget as a file', steps: ['Ouvre ton budget.'] } }));
+  const step = parseReply(a.text).shows;
+  result(step.length === 1 && near(step[0]!, places.find((p) => p.name === 'export')!), 'Shows the next step of a guide', `${s(a.first)} until he speaks | ${short(a.text)}`);
   const looks: number[] = [];
   for (const p of places) {
     a = await ask(buildFind(p.what, `data:image/jpeg;base64,${picture(`${p.name}.jpg`)}`));

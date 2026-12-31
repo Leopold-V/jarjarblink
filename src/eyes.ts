@@ -188,6 +188,15 @@ export class SharedScreen {
   get picture() { return this.video; }
   glimpse() { return still(this.video, 1280); }
   snapshot() { return still(this.video, 1568); }
+  /** The picture as it is now, to compare with later. It stays on this computer. */
+  copy(): HTMLCanvasElement | null {
+    const v = this.video;
+    if (!v?.videoWidth) return null;
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d')!.drawImage(v, 0, 0);
+    return c;
+  }
   /** One part of the screen in full detail. x and y (0 to 1) are its middle, `part` how much of the screen it covers. */
   closeUp(x: number, y: number, part: number) {
     const v = this.video;

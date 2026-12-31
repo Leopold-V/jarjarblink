@@ -1,14 +1,19 @@
 import type { Found } from '../server/find.ts';
+import { covered } from './steps.ts';
 import type { SharedScreen } from './eyes.ts';
 import type { Show } from './reply.ts';
 
-const pixels = document.createElement('canvas');
+const pixels = document.createElement('canvas'), part = document.createElement('canvas');
 pixels.width = 48; pixels.height = 32;
 
 /** "Show me": he finds the exact place on your shared screen, flies next to it, and puts his thread around it. You do the rest. */
 export class Guide {
   /** True while his thread is out there */
   showing = false;
+  /** True while he guides you step by step: his thread stays until you have done the step. */
+  patient = false;
+  /** He has left his own place to show something. */
+  private away = false;
   onChange: (showing: boolean) => void = () => {};
   onLost: (what: string) => void = () => {};
   /** Set while he talks: the thread stays at least until he is done. */
@@ -47,40 +52,70 @@ export class Guide {
     this.seen = null;
     this.changes = 0;
     this.arrived = this.quietSince = performance.now();
-    this.showing = true;
+    this.showing = this.away = true;
     this.host.show(place);
     this.onChange(true);
   }
-  end() {
+  end() { this.back(false); }
+  /** Takes his thread back and waits right there for the next step. */
+  pause() { this.back(true); }
+  private back(stay: boolean) {
     this.turn++;
-    if (!this.showing) return;
+    if (!(stay ? this.showing : this.away)) return;
+    const was = this.showing;
     this.showing = false;
+    if (!stay) this.away = false;
     this.place = null;
-    this.host.unshow();
-    this.onChange(false);
+    this.host.unshow(stay);
+    if (was) this.onChange(false);
+  }
+  /** What he shows now */
+  get at() { return this.showing ? this.place : null; }
+  /** Has what he shows changed since this picture was taken? */
+  changedSince(picture: HTMLCanvasElement, hidden: Found[]): boolean {
+    const v = this.screen.picture;
+    if (!this.at || !v?.videoWidth) return false;
+    // If he stood there himself, or his thread did, it is compared with how it looked once he had arrived.
+    const before = covered(this.at, hidden) ? this.seen : this.sample(picture, picture.width, picture.height);
+    if (!before) return false;
+    const now = this.sample(v, v.videoWidth, v.videoHeight);
+    // A short word in a wide field is only a few hundredths of it. A blinking cursor is less.
+    return share(before, now) > .015;
   }
   private watch() {
-    if (!this.showing || !this.place) return;
     const now = performance.now();
-    if (this.busy()) this.quietSince = now;
-    if (now - this.quietSince > 7000 || !this.screen.on) return this.end();
+    if (this.busy() || this.patient) this.quietSince = now;
+    // After the last step he flies home.
+    if (this.away && !this.showing && now - this.quietSince > 2500) return this.end();
+    if (!this.showing || !this.place) return;
+    if (!this.screen.on) return this.end();
+    if (now - this.quietSince > 7000) return this.end();
     // You scrolled, or changed what he shows: then his thread would point at the wrong thing.
-    const look = this.sample();
-    if (!look) return;
+    const v = this.screen.picture;
+    if (!v?.videoWidth) return;
+    const look = this.sample(v, v.videoWidth, v.videoHeight);
     if (!this.seen) { if (now - this.arrived > 1300) this.seen = look; return; }
-    let different = 0;
-    for (let i = 0; i < look.length; i += 4) if (Math.abs(look[i]! - this.seen[i]!) + Math.abs(look[i + 1]! - this.seen[i + 1]!) + Math.abs(look[i + 2]! - this.seen[i + 2]!) > 60) different++;
-    this.changes = different / (look.length / 4) > .08 ? this.changes + 1 : 0;
+    if (this.patient) return;
+    this.changes = share(this.seen, look) > .08 ? this.changes + 1 : 0;
     if (this.changes >= 2) this.end();
   }
   private arrived = 0;
   /** The app says when he is there and his thread goes out. */
   there() { this.quietSince = this.arrived = performance.now(); this.seen = null; }
-  private sample() {
-    const v = this.screen.picture, p = this.place!;
-    if (!v?.videoWidth) return null;
+  private sample(from: CanvasImageSource, width: number, height: number) {
+    const p = this.place!;
+    // Only its inside: his thread runs along the edge. First in full size, so that a video and a copy of it give the same picture.
+    const w = Math.max(2, Math.round(p.width * width * .8)), h = Math.max(2, Math.round(p.height * height * .8));
+    part.width = w; part.height = h;
+    part.getContext('2d')!.drawImage(from, Math.round((p.x + p.width * .1) * width), Math.round((p.y + p.height * .1) * height), w, h, 0, 0, w, h);
     const g = pixels.getContext('2d', { willReadFrequently: true })!;
-    g.drawImage(v, p.x * v.videoWidth, p.y * v.videoHeight, Math.max(2, p.width * v.videoWidth), Math.max(2, p.height * v.videoHeight), 0, 0, 48, 32);
+    g.drawImage(part, 0, 0, 48, 32);
     return g.getImageData(0, 0, 48, 32).data;
   }
+}
+/** How much of two small pictures is different, from 0 to 1 */
+function share(a: Uint8ClampedArray, b: Uint8ClampedArray) {
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!) > 60) n++;
+  return n / (a.length / 4);
 }

@@ -8,6 +8,7 @@ import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
 import { Guide } from './show.ts';
+import { covers, small, StepWatch } from './steps.ts';
 import { Reminders, when, type Reminder } from './reminders.ts';
 import { Notes } from './memory.ts';
 import { Grab, HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
@@ -90,6 +91,7 @@ let lastSaid = '', echoes = 0, duckTimer = 0;
 const guide = window.buddyApp ? new Guide(window.buddyApp, screen) : null;
 if (guide) {
   guide.busy = () => !!current;
+  setInterval(() => void follow(), 350);
   guide.onChange = (out) => { face.lent = out; page.toggle('pointing', out); if (out) face.set('focused'); };
   guide.onLost = (what) => log('event', `He could not find the exact place: ${what}`);
   window.buddyApp!.onThere((x, y) => { guide.there(); face.lookAt(x, y, 6000); sounds.play('lock'); });
@@ -100,6 +102,53 @@ async function stepAside() {
   simple(true);
   await new Promise((r) => setTimeout(r, 700));
 }
+/* Step by step: he shows one thing, waits until you have done it, looks again, and shows the next. */
+let walk: { goal: string; steps: string[]; looks: number; movedAt: number } | null = null;
+const steps = new StepWatch();
+/** The picture he answered to */
+let seenAs: HTMLCanvasElement | null = null;
+async function looked() {
+  if (!guide) return;
+  const picture = screen.copy(), video = screen.picture, now = performance.now(), place = guide.at;
+  if (!picture || !video) return;
+  // Made small from the video itself, like all later ones: made from the copy, every letter would look a little different.
+  const base = small(video);
+  seenAs = picture;
+  steps.looked(base, [], now);
+  const him = await window.buddyApp!.where().catch(() => null);
+  if (seenAs === picture) steps.looked(base, covers(him, place), now);
+}
+function startWalk(goal: string) {
+  walk = { goal, steps: [], looks: 0, movedAt: performance.now() };
+  guide!.patient = true;
+  log('event', `He guides you: ${goal}`);
+  note(lang === 'fr' ? 'Il te suit pas à pas : une image part à l\'IA quand ton écran change. Dis « arrête » pour finir.' : 'He follows along: a picture goes to the AI when your screen changes. Say "stop" to end.');
+}
+function endWalk(why: string) {
+  if (!walk) return;
+  walk = null;
+  seenAs = null;
+  guide!.patient = false;
+  log('event', why);
+}
+let following = false;
+async function follow() {
+  if (!walk || !guide || !seenAs || following) return;
+  if (!screen.on) { endWalk('He stopped guiding: the screen is no longer shared'); guide.end(); return; }
+  following = true;
+  const him = await window.buddyApp!.where().catch(() => null);
+  following = false;
+  const video = screen.picture, now = performance.now();
+  if (!walk || !seenAs || !video?.videoWidth) return;
+  const seen = steps.update(small(video), covers(him, guide.at), guide.changedSince(seenAs, steps.then), now);
+  if (seen === 'gone' && !current) guide.pause();
+  // He lets you finish talking or typing to him, and himself too.
+  if (seen === 'look' && !current && !desk.waiting && now - typedAt > 2000 && now - heardAt > 1500) {
+    if (++walk.looks > 80) { endWalk('He stopped guiding: that took very many looks'); guide.end(); return; }
+    walk.movedAt = now;
+    void turn('(No words from me: my screen has changed. A new picture is attached.)', 'He saw that your screen changed', { light: true, step: true });
+  } else if (now - walk.movedAt > 600_000 && !current) { endWalk('He stopped guiding: nothing happened for ten minutes'); guide.end(); }
+}
 let endedAt = -Infinity, answeredAt = -Infinity;
 /** He has stopped talking. */
 function silent() { if (spoken.length) endedAt = performance.now(); spoken = []; goOn(); }
@@ -107,8 +156,9 @@ function silent() { if (spoken.length) endedAt = performance.now(); spoken = [];
 function goOn() { clearTimeout(duckTimer); mouth.duck(false); mouth.hold(false); }
 
 /** Stops him mid-sentence. He remembers only what he had time to say. */
-function interrupt() {
-  guide?.end();
+/** thread: what happens to his thread. While he guides you he stays near for the next step. */
+function interrupt(thread: 'back' | 'keep' = 'back') {
+  if (thread === 'back') { if (walk) guide?.pause(); else guide?.end(); }
   if (!current) return;
   current.abort();
   current = null;
@@ -157,15 +207,16 @@ async function begin(job: string | null, extra: string | null) {
   log('event', ok ? `He started a job: ${task}` : 'He could not start the job');
 }
 
-async function turn(text: string, shown = text, { look = false, light = false } = {}) {
+async function turn(text: string, shown = text, { look = false, light = false, step = false } = {}) {
   // Saying yes after he asked to look is enough.
   if (!look && camera.on && performance.now() - offeredAt < 20_000 && /^\W*(oui|ouais|ok|okay|vas-y|d.accord|bien s.r|yes|yeah|yep|sure|go ahead|please)\b/i.test(text)) { text = `${text} ${LINES[lang].show}`; look = true; }
   offeredAt = -Infinity;
-  interrupt();
+  // His thread stays out during a look of his own: perhaps nothing needs to change.
+  interrupt(step ? 'keep' : 'back');
   lastActive = performance.now();
-  const mine = (current = new AbortController());
+  const mine = (current = new AbortController()), before = turns.map((t) => ({ ...t }));
   remember('user', text);
-  log(shown === text ? 'you' : 'event', shown);
+  if (!step) log(shown === text ? 'you' : 'event', shown);
   // For a quick remark he keeps the expression he already has.
   if (!light) { face.set('thinking'); face.phase = 'thinking'; }
   // With the setting off he hears nothing until he has answered. Otherwise `heard` decides what may cancel the answer.
@@ -179,6 +230,8 @@ async function turn(text: string, shown = text, { look = false, light = false } 
   }
   // With live vision he already sees, so he doesn't have to ask for a picture first.
   if (live && camera.on && !look) { const shot = camera.glimpse(); if (shot) { senses.camera = false; extra.push({ label: 'camera', dataUrl: shot }); } }
+  // While he guides you he always answers to what is on your screen now.
+  if (walk && screen.on) { const shot = screen.snapshot(); if (shot) { void looked(); senses.screen = false; extra.push({ label: 'screen', dataUrl: shot }); } }
   let reply = '';
   try {
     // You may have changed the file yourself.
@@ -191,10 +244,13 @@ async function turn(text: string, shown = text, { look = false, light = false } 
     for (let looks = 0; looks < 4; looks++) {
       const places: { show: Show; where: ReturnType<Guide['find']> }[] = [];
       let shown = 0, drawn = false, next = 0, talks: Promise<void>[] = [], bubble: HTMLElement | null = null;
+      let begun = false;
       const hear = (raw: string, final: boolean) => {
         if (mine !== current) return;
         const p = parseReply(raw);
-        if (p.waiting || p.look) return;
+        if (p.waiting || p.look || p.wait) return;
+        // Only now is it certain that he has something to say about the change.
+        if (step && !begun) { begun = true; log('event', 'He saw that your screen changed', extra.find((x) => x.label === 'screen')?.dataUrl); guide?.pause(); }
         if (p.draw && !drawn) { drawn = true; face.sign(p.draw, 1900); }
         // He looks for each place at once, so he is there when he speaks about it.
         if (guide && canShow) for (const x of p.shows.slice(places.length, 4)) places.push({ show: x, where: guide.find(x) });
@@ -217,7 +273,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
         computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line } : null,
         reminders: promised.map((x) => ({ when: when(x.at, 'en'), text: x.text })),
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
-        images: [...pictures, ...extra], canShow,
+        images: [...pictures, ...extra], canShow, ...(walk ? { guide: { goal: walk.goal, steps: walk.steps } } : {}),
       }, mine.signal, (soFar) => hear(soFar, false));
       if (mine !== current) return;
       const p = parseReply(raw);
@@ -226,12 +282,26 @@ async function turn(text: string, shown = text, { look = false, light = false } 
         if (mine !== current) return;
         const shot = p.look === 'camera' ? camera.snapshot() : p.look === 'screen' ? screen.snapshot() : await desk.picture();
         if (mine !== current) return;
+        if (p.look === 'screen') void looked();
         if (p.look !== 'computer') senses[p.look] = false;
         if (shot) { face.sign('lens', 1600); extra.push({ label: p.look, dataUrl: shot }); log('event', p.look === 'camera' ? 'He looked through the camera' : p.look === 'screen' ? 'He looked at your screen' : 'He looked at his own screen', shot); }
         continue;
       }
+      if (p.wait || (step && !p.body.trim() && !p.guided)) {
+        // Nothing to say. It leaves no trace in the conversation.
+        steps.result(false);
+        if (step) turns.splice(0, turns.length, ...before);
+        silent();
+        current = null;
+        ears.resume();
+        rest();
+        return;
+      }
       hear(raw, true);
       reply = p.body.trim();
+      if (p.guide && guide && canShow && !walk) { startWalk(p.guide); if (!extra.some((x) => x.label === 'screen')) void looked(); }
+      if (walk && reply) { walk.steps.push(reply); steps.result(true); walk.movedAt = performance.now(); }
+      if (p.guided && walk) { endWalk('He has guided you to the end'); face.sign('check', 1800); }
       if (notes.on) for (const { section, text } of p.remember) void notes.change({ op: 'add', section, text, byHimself: true }).then((kept) => { if (kept) { log('event', `He will remember: ${text}`); face.sign('check', 1300); } });
       if (notes.on) for (const n of p.forget) { const old = known[n - 1]; if (old) void notes.change({ op: 'forget', text: old.text }).then((gone) => { if (gone) log('event', `He forgot: ${old.text}`); }); }
       if (!reply && (p.remember.length || p.forget.length)) hear((reply = LINES[lang].noted), true);
@@ -312,7 +382,7 @@ ui.face.addEventListener('click', (e) => {
   face.set('surprised');
   setTimeout(() => { if (face.mood === 'surprised') face.set('calm'); }, 700);
 });
-addEventListener('keydown', (e) => { if (e.key === 'Escape') interrupt(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { endWalk('You ended the guide'); interrupt(); } });
 addEventListener('pointermove', (e) => {
   lastActive = performance.now();
   if (camera.on) return;
@@ -440,7 +510,7 @@ ears.onSentence = (t) => {
     // His own voice comes back through the speakers: then lowering it at every sound would only be a nuisance.
     if (heard === 'echo') echoes++;
     if (heard === 'echo' || heard === 'ignore') return;
-    if (heard === 'stop') { log('you', t); interrupt(); show('curious', 1200); return; }
+    if (heard === 'stop') { log('you', t); interrupt(walk ? 'keep' : 'back'); show('curious', 1200); return; }
   }
   heardAt = performance.now();
   // "Oui" alone is short enough to be heard as English.
@@ -699,7 +769,7 @@ setInterval(() => {
     const video = (source === 'camera' ? camera : screen).picture;
     if (!video?.videoWidth) continue;
     const due = watchers[source].update(sketch(video), now);
-    if (due && !looking && !current && now - typedAt > 2500) { void glance(source); break; }
+    if (due && !looking && !current && !walk && now - typedAt > 2500) { void glance(source); break; }
   }
 }, 300);
 

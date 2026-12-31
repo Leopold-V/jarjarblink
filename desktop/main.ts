@@ -126,6 +126,13 @@ function showPlace(p: Box) {
     }).catch((e) => console.error('His thread:', e instanceof Error ? e.message : e));
   });
 }
+/** Takes his thread back, but he stays where he is: the next step comes soon. */
+function pullBack() {
+  const mine = ++showing;
+  arrived = null;
+  if (motion.mode === 'going') still();
+  if (sheet?.isVisible()) { void sheet.webContents.executeJavaScript('hide()').catch(() => {}); setTimeout(() => { if (mine === showing) sheet?.hide(); }, 450); }
+}
 /** Takes his thread back. back: he also returns to where he was, unless you have moved him yourself. */
 function endShow(back: boolean) {
   showing++;
@@ -271,7 +278,14 @@ function listen() {
   });
   ipcMain.handle('canShow', (e) => fromHim(e) && !!sharedDisplay());
   ipcMain.on('show', (e, p: Box) => { if (fromHim(e) && p && numbers(p.x, p.y, p.width, p.height) && [p.x, p.y, p.width, p.height].every((v) => v >= 0 && v <= 1)) showPlace(p); });
-  ipcMain.on('unshow', (e) => { if (fromHim(e)) endShow(true); });
+  ipcMain.on('unshow', (e, stay: unknown) => { if (fromHim(e)) { if (stay === true) pullBack(); else endShow(true); } });
+  // Where he is on the shared screen, so that he can tell his own movements from yours
+  ipcMain.handle('where', (e) => {
+    const d = sharedDisplay();
+    if (!fromHim(e) || !win || !d) return null;
+    const w = win.getBounds(), b = d.bounds;
+    return { x: (w.x - b.x) / b.width, y: (w.y - b.y) / b.height, width: w.width / b.width, height: w.height / b.height };
+  });
   ipcMain.on('take', (e) => { if (fromHim(e) && compact && memory.spot) { if (home) endShow(false); const m = middle(memory.spot); motion.take(m.x, m.y); run(); } });
   ipcMain.on('pull', (e, dx: unknown, dy: unknown) => { if (fromHim(e) && numbers(dx, dy)) motion.pull(dx as number, dy as number); });
   ipcMain.on('toss', (e, vx: unknown, vy: unknown) => {
