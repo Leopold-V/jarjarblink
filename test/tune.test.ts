@@ -1,0 +1,39 @@
+import { expect, test, vi } from 'vitest';
+import { handover, jobPrompt } from '../server/job.ts';
+import { buildPrompt } from '../server/prompt.ts';
+import { isTune, NORMAL, tuned } from '../server/tune.ts';
+import type { ChatRequest } from '../server/types.ts';
+import { clean, FEEL } from '../src/settings.ts';
+
+vi.mock('electron', () => ({ app: {}, shell: {} }));
+
+const ask = (o: Partial<ChatRequest> = {}): ChatRequest => ({ language: 'en', turns: [{ role: 'user', text: 'hi' }], files: [], images: [], senses: { camera: false, screen: false }, noticed: [], computer: null, ...o });
+
+test('the middle of every slider is exactly how he was before', () => {
+  expect(buildPrompt(ask({ tune: NORMAL }), 'B').system).toBe(buildPrompt(ask(), 'B').system);
+  expect(jobPrompt('x', [], '', 'en', 'B', 2)).toEqual(jobPrompt('x', [], '', 'en', 'B'));
+  expect([FEEL.silence[2], FEEL.gestures[2], FEEL.camera[2], FEEL.screen[2]]).toEqual([9000, [7000, 25_000], [5000, 7], [8000, 2.2]]);
+});
+test('sliders change what he is told, and each step differs', () => {
+  for (const key of ['initiative', 'humour', 'length', 'freedom'] as const) expect(new Set([0, 1, 2, 3, 4].map((v) => tuned(key, { ...NORMAL, [key]: v }))).size).toBe(5);
+  expect(buildPrompt(ask({ tune: { ...NORMAL, humour: 0 } }), 'B').system).toContain('no jokes');
+  expect(jobPrompt('x', [], '', 'en', 'B', 4).system).toContain('Ask before anything that sends');
+});
+test('damaged settings fall back to normal', () => {
+  expect(clean(null)).toEqual(clean({ camera: 9, humour: 'x', notify: 3 }));
+  expect(clean({ screen: 4, ring: true })).toMatchObject({ screen: 4, ring: true, camera: 2 });
+  expect(isTune({ ...NORMAL, humour: 5 })).toBe(false);
+});
+test('he hands over the files he names, or what is new', () => {
+  const all = [{ name: 'new.pdf', at: 100 }, { name: 'old.csv', at: 5 }, { name: 'draft.html', at: 99 }];
+  expect(handover(all, ['new.pdf', 'missing.txt'], 50)).toEqual(['new.pdf']);
+  expect(handover(all, undefined, 50)).toEqual(['new.pdf', 'draft.html']);
+  expect(handover(all, ['../etc/passwd'], 200)).toEqual([]);
+});
+test('file names from his computer are safe on yours', async () => {
+  const { safeName } = await import('../desktop/files.ts');
+  expect(safeName('report.pdf')).toBe('report.pdf');
+  expect(safeName('..\\..\\a:b.pdf')).not.toMatch(/[\\/:]/);
+  expect(safeName('CON.txt')).toBe('_CON.txt');
+  expect(safeName('x.exe. ')).toBe('x.exe');
+});

@@ -126,10 +126,10 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 .app:has(body.simple), .app body.simple { background: transparent; }
 
 /* Small view: he stays where he is. Buttons and words unfold below him, or above (.up) when he is low on the screen. */
-.app { --side: 172px; --him: 272px; --edge: calc(var(--side) + var(--him)); }
+.app { --side: 236px; --him: 272px; --edge: calc(var(--side) + var(--him)); }
 .app body.simple { display: block; cursor: default; }
 .app .simple :is(main, #home, #stage, footer) { display: contents; }
-.app .simple :is(#desk, aside, header) { display: none; }
+.app .simple :is(#desk, aside, header, #computer) { display: none; }
 /* With his computer open, the other views let the mouse pass through him. Here he must stay in your hand. */
 .app .simple #home { pointer-events: auto; }
 /* His light needs some darkness behind it, or it would vanish over a white document */
@@ -138,13 +138,13 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 .app .simple #face { position: fixed; inset: var(--side) 0; width: 100%; height: var(--him); cursor: grab; touch-action: none; }
 .app .simple #face:active { cursor: grabbing; }
 
-.app .simple :is(#say, #note, form, .senses) { position: fixed; inset: var(--edge) 0 auto; margin: 0 auto; width: fit-content; border-radius: 12px; }
-.app .simple :is(#say, #note, form) { background: #14161cf5; }
-.app .simple.up :is(#say, #note, form, .senses) { inset: auto 0 var(--edge); }
+.app .simple :is(#say, #note, #form, #news, .senses) { position: fixed; inset: var(--edge) 0 auto; margin: 0 auto; width: fit-content; border-radius: 12px; }
+.app .simple :is(#say, #note, #form, #news) { background: #14161cf5; }
+.app .simple.up :is(#say, #note, #form, #news, .senses) { inset: auto 0 var(--edge); }
 /* The words make room while the buttons are there */
-.app .simple :is(#say, #note, form) { translate: 0 0; transition: opacity .35s, translate .25s; }
-.app .simple:is(:not(.quiet), :has(.senses [aria-pressed=true])) :is(#say, #note, form) { translate: 0 50px; }
-.app .simple.up:is(:not(.quiet), :has(.senses [aria-pressed=true])) :is(#say, #note, form) { translate: 0 -50px; }
+.app .simple :is(#say, #note, #form, #news) { translate: 0 0; transition: opacity .35s, translate .25s; }
+.app .simple:is(:not(.quiet), :has(.senses [aria-pressed=true])) :is(#say, #note, #form, #news) { translate: 0 50px; }
+.app .simple.up:is(:not(.quiet), :has(.senses [aria-pressed=true])) :is(#say, #note, #form, #news) { translate: 0 -50px; }
 .app .simple :is(#say, #note) { max-width: calc(100% - 24px); min-height: 0; max-height: 118px; overflow: auto; scrollbar-width: thin; padding: 8px 14px; font-size: 15px; line-height: 1.34; font-weight: 500; text-align: center; text-wrap: pretty; }
 .app .simple #note { font-size: 13px; font-weight: 400; color: var(--soft); }
 .app .simple :is(#say, #note):empty { display: none; }
@@ -159,7 +159,7 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 
 .app .simple .senses { background: #14161cf5; flex-wrap: nowrap; gap: 2px; padding: 4px; transition: background .35s; }
 /* Icons only. The words stay for screen readers, and show when you point at a button. */
-.app .simple .senses button { display: flex; align-items: center; justify-content: center; width: 36px; min-width: 0; min-height: 0; height: 36px; padding: 0; border-radius: 9px; background: none; font-size: 0; }
+.app .simple .senses button { display: flex; align-items: center; justify-content: center; width: 34px; min-width: 0; min-height: 0; height: 36px; padding: 0; border-radius: 9px; background: none; font-size: 0; }
 .app .simple #type { display: flex; }
 .app .simple .senses button:hover { background: #2e323c; }
 .app .simple .senses button[aria-pressed=true] { background: var(--ink); }
@@ -176,3 +176,62 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 .app .simple.quiet .senses:not(:has(:focus-visible)) { background: transparent; pointer-events: none; }
 .app .simple.quiet .senses:not(:has(:focus-visible)) button[aria-pressed=true] { opacity: .85; background: #14161c; color: var(--ink); }
 @media (max-width: 1020px) { .app body:not(.simple) #lang { width: 130px; } .app body:not(.simple) header button { padding: 0 12px; } }
+
+/* News from his work */
+#news { display: grid; gap: 8px; width: min(440px, 100%); justify-self: center; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--light); }
+#news h2 { font-size: 15px; }
+#newsText { max-height: 6.8em; overflow: auto; scrollbar-width: thin; font-size: 15px; }
+#newsFiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+#newsFiles:empty { display: none; }
+#newsFiles button { display: flex; align-items: center; gap: 8px; max-width: 300px; min-height: 36px; padding: 0 12px; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
+#newsFiles button::before { content: ''; flex: none; width: 16px; height: 18px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M5 2h9l5 5v15H5ZM14 2v6h5'/%3E%3C/svg%3E") center / contain no-repeat; }
+#newsForm { flex: none; }
+#newsAnswer { flex: 1; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: var(--ground); }
+#newsForm button, #newsOk { min-height: 40px; }
+.news.telling #say { display: none; }
+#home { grid-template-rows: minmax(0, 1fr) auto; }
+.computer #home { grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto; gap: 12px; }
+.computer #news { align-self: center; width: 360px; max-height: 190px; overflow: auto; }
+.simple #newsForm { display: flex; width: auto; }
+html:not(.app) .simple #news { position: fixed; z-index: 2; inset: auto 0 128px; margin: 0 auto; }
+.app .simple #news { width: 336px; border: 1px solid var(--light); padding: 10px 12px; gap: 7px; }
+.app .simple #newsText { max-height: 60px; font-size: 14px; line-height: 1.4; }
+.app .simple :is(#newsForm button, #newsAnswer, #newsOk, #newsFiles button) { min-height: 34px; font-size: 14px; }
+.app .simple #newsFiles { flex-wrap: nowrap; overflow: auto hidden; scrollbar-width: none; }
+.app .simple #newsFiles button { max-width: 230px; }
+/* When he talks about something else, or you type, that comes first */
+.app .simple.news:is(.typing, :not(.hushed, .telling)) #news { display: none; }
+.app .simple.news:is(.hushed, .telling) :is(#say, #note) { display: none; }
+
+/* Settings */
+#tuning { flex: 1; }
+.tuning aside > :not(#tuning) { display: none; }
+#sliders { display: grid; gap: 6px; }
+fieldset { border: 0; margin: 0; padding: 14px 0 4px; display: grid; gap: 14px; }
+fieldset + fieldset { border-top: 1px solid var(--line); }
+legend { float: left; padding: 0; font-weight: 700; font-size: 14px; color: var(--soft); }
+#sliders label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: 14px; }
+#sliders output { color: var(--soft); text-align: right; }
+#sliders .changed output { color: var(--light); }
+#sliders input[type=range] { grid-column: 1 / -1; width: 100%; height: 26px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+#sliders small { grid-column: 1 / -1; color: var(--soft); font-size: 13px; line-height: 1.35; }
+#sliders .switch { grid-template-columns: 20px minmax(0, 1fr); align-items: start; cursor: pointer; }
+#sliders input[type=checkbox] { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--ink); }
+#tune { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 7h9M18 7h3M3 17h3M12 17h9'/%3E%3Ccircle cx='15' cy='7' r='3'/%3E%3Ccircle cx='9' cy='17' r='3'/%3E%3C/svg%3E"); }
+
+#fill::before { content: ''; display: block; width: 13px; height: 13px; margin: auto; border: 2px solid currentColor; border-radius: 3px; }
+.big #fill::before { width: 10px; height: 10px; box-shadow: 3px -3px 0 -1px var(--control), 3px -3px 0 1px currentColor; }
+/* One row for the files and the button */
+#news { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+#news > :is(h2, p, form) { grid-column: 1 / -1; }
+#newsOk { grid-column: 2; }
+.app .simple #news { max-height: 184px; overflow: visible; }
+
+/* The window fills the screen: his computer takes nearly all of it, and he moves to the side */
+.big.computer main { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 320px; }
+.big.computer #desk { grid-area: 1 / 1 / 3 / 2; }
+.big.computer aside { grid-area: 1 / 2; }
+.big.computer #home { grid-area: 2 / 2; grid-template: auto auto / minmax(0, 1fr); gap: 8px; }
+.big.computer #stage { grid-template: 170px auto / minmax(0, 1fr); height: auto; }
+.big.computer #say { text-align: center; font-size: 16px; max-height: 5em; }
+.big.computer #news { width: 100%; }

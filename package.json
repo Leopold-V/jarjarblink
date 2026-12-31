@@ -22,6 +22,7 @@
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.5.0",
     "@novnc/novnc": "^1.7.0",
+    "pdfjs-dist": "^6.5.438",
     "sherpa-onnx-node": "1.13.8",
     "ws": "^8.23.4"
   },

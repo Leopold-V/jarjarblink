@@ -5,7 +5,7 @@ const note = (n: number) => 440 * 2 ** ((n - 69) / 12);
 export const CHIME = WAKE / 1000 + 3.4;
 type Instrument = ReturnType<typeof instrument>;
 
-export function instrument(ctx: BaseAudioContext) {
+export function instrument(ctx: BaseAudioContext, to: AudioNode = ctx.destination) {
   const out = new GainNode(ctx, { gain: 1.7 }), dry = new GainNode(ctx, { gain: .75 }), wet = new GainNode(ctx, { gain: .5 });
   const length = Math.round(ctx.sampleRate * 2.6), room = new AudioBuffer({ length, numberOfChannels: 2, sampleRate: ctx.sampleRate });
   for (let c = 0; c < 2; c++) {
@@ -16,7 +16,7 @@ export function instrument(ctx: BaseAudioContext) {
   }
   dry.connect(out);
   dry.connect(new ConvolverNode(ctx, { buffer: room })).connect(wet).connect(out);
-  out.connect(new DynamicsCompressorNode(ctx, { threshold: -14, ratio: 4 })).connect(ctx.destination);
+  out.connect(new DynamicsCompressorNode(ctx, { threshold: -14, ratio: 4 })).connect(to);
 
   const tone = (f: number, start: number, attack: number, hold: number, fade: number, level: number, pan = 0, type: OscillatorType = 'sine') => {
     const o = new OscillatorNode(ctx, { frequency: f, type }), g = new GainNode(ctx, { gain: 0 }), t = start;
@@ -95,17 +95,22 @@ export type Sound = keyof typeof SOUNDS;
 
 export class Sounds {
   muted = false;
+  /** 1 is normal, 0 is silent */
+  volume = 1;
+  private level: GainNode | null = null;
   private ctx: AudioContext | null = null;
   private made: Instrument | null = null;
   private idle = 0;
   private last: { name: Sound | null; at: number } = { name: null, at: 0 };
 
   /** Stays silent if the browser still wants a click before any sound. */
-  play(name: Sound) {
+  play(name: Sound, evenMuted = false) {
     const now = performance.now();
-    if (this.muted || (this.last.name === name && now - this.last.at < 150)) return;
+    if (this.volume === 0 || (this.muted && !evenMuted) || (this.last.name === name && now - this.last.at < 150)) return;
     this.last = { name, at: now };
-    const ctx = (this.ctx ??= new AudioContext()), made = (this.made ??= instrument(ctx));
+    const ctx = (this.ctx ??= new AudioContext()), made = (this.made ??= instrument(ctx, (this.level ??= new GainNode(ctx))));
+    if (this.level!.gain.value !== this.volume) this.level!.gain.value = this.volume;
+    this.level!.connect(ctx.destination);
     clearTimeout(this.idle);
     if (ctx.state !== 'running') void ctx.resume().catch(() => {});
     const start = () => {

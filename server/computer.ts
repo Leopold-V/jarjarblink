@@ -103,6 +103,10 @@ export class Computer {
       method, headers: { Authorization: `Bearer ${this.token}` }, body: body as BodyInit | undefined, signal: AbortSignal.timeout(40_000),
     });
   }
+  async files() {
+    const r = await this.request('GET', '/files');
+    return (r.ok ? await r.json() : []) as { name: string; size: number; at: number }[];
+  }
   async picture(): Promise<string> {
     const r = await this.request('GET', '/screen');
     if (!r.ok) throw new Error('no picture');

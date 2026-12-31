@@ -8,6 +8,7 @@ import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
 import { HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
 import { parseReply, takeSentences, type Drawing, type Mood } from './reply.ts';
+import { FEEL, settingsPanel, tuneOf, type Settings } from './settings.ts';
 import { sketch, Watcher } from './watch.ts';
 import { Ears, Mouth, type Lang } from './voice.ts';
 
@@ -15,8 +16,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
-  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', yes: 'Yes', no: 'No', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', yes: 'Oui', no: 'Non', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', yes: 'Yes', no: 'No', sample: 'This is how I sound now.', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', yes: 'Oui', no: 'Non', sample: 'Voilà comment je parle maintenant.', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -140,7 +141,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       };
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
       const raw = await think({
-        language: lang, turns, senses, noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
+        language: lang, tune: tuneOf(settings), turns, senses, noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
         computer: desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name) } : null,
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
         images: [...pictures, ...extra],
@@ -157,7 +158,7 @@ async function turn(text: string, shown = text, { look = false, light = false } 
       hear(raw, true);
       reply = p.body.trim();
       if (p.stop) void desk.stopJob();
-      if (p.job && desk.ready && !desk.job) { const task = p.job; void desk.start(task, lang).then((ok) => { sounds.play(ok ? 'start' : 'trouble'); log('event', ok ? `He started a job: ${task}` : 'He could not start the job'); }); }
+      if (p.job && desk.ready && !desk.job) { const task = p.job; void desk.start(task, lang, tuneOf(settings)).then((ok) => { sounds.play(ok ? 'start' : 'trouble'); log('event', ok ? `He started a job: ${task}` : 'He could not start the job'); }); }
       await Promise.all(talks);
       break;
     }
@@ -335,6 +336,28 @@ ears.onSentence = (t) => {
   hearYou(yours === 'fr' && /^(we|wee|way)\W*$/i.test(t) ? 'Oui.' : t);
 };
 ears.onProblem = (code) => { sounds.play('trouble'); earsOff(code === 'denied' ? 'The microphone is blocked, missing or used by another app.' : 'His hearing could not load. The terminal shows why.'); };
+/* ---------- your settings ---------- */
+const manners = new Manners(), watchers = { camera: new Watcher(), screen: new Watcher(8000, 2.2) };
+let settings: Settings = settingsPanel($('sliders'), (s, changed) => {
+  manners.tune(...FEEL.gestures[s.initiative]!);
+  watchers.camera.tune(...FEEL.camera[s.camera]!);
+  watchers.screen.tune(...FEEL.screen[s.screen]!);
+  mouth.pace = FEEL.pace[s.pace]!;
+  mouth.volume = FEEL.voice[s.voice]!;
+  sounds.volume = FEEL.sounds[s.sounds]!;
+  // You hear a change of sound at once.
+  if (changed === 'sounds') sounds.play('ask');
+  if ((changed === 'pace' || changed === 'voice') && !mouth.muted) void quip(LINES[lang].sample, 'calm');
+});
+function tuning(on: boolean) {
+  if (on && window.buddyApp && document.body.classList.contains('simple')) simple(false);
+  document.body.classList.toggle('tuning', on);
+  $('tuning').hidden = !on;
+  $('tune').setAttribute('aria-pressed', String(on));
+}
+$('tune').addEventListener('click', () => tuning(!!$('tuning').hidden));
+$('tuneClose').addEventListener('click', () => tuning(false));
+
 mouth.onWord = () => face.sayWord();
 face.voice = () => mouth.levels() ?? [];
 
@@ -359,7 +382,7 @@ function show(mood: Mood, ms = 1800) {
   setTimeout(() => { if (moodUntil === until && !current && face.mood === mood) face.set('calm'); }, ms);
 }
 /** After the movement, a few words that fit the moment. Written fresh each time, never a fixed phrase. */
-const manners = new Manners(), offers = new Manners(0, 60_000);
+const offers = new Manners(0, 60_000);
 function remark(about: string, what: string, shown: string) {
   if (current || !manners.mayTalk(about, performance.now())) return;
   void turn(`(No words from me, just a gesture: ${what}. Answer it out loud in one short, natural sentence, the way a colleague at the next desk would, linked to what we were doing if there is something. If you see me, use what you see. Do not describe or name the gesture, do not greet me again, and do not repeat an earlier line.)`, shown, { light: true });
@@ -404,7 +427,7 @@ function onSight(s: Sight) {
     }
     const event = presence.update(!!f, now);
     if (event === 'arrived') { if (!greet(LINES[lang].there)) face.play('nod'); }
-    if (event === 'returned' && !current) void quip(LINES[lang].back, 'happy');
+    if (event === 'returned' && !current && settings.initiative > 0) void quip(LINES[lang].back, 'happy');
     if (event === 'left' && !current) face.set('sleepy');
     if (f && !current && face.mood === 'sleepy') face.set('calm');
     return;
@@ -479,7 +502,6 @@ ui.screen.addEventListener('click', async () => {
 });
 
 /* ---------- live vision: the AI itself looks when something changes ---------- */
-const watchers = { camera: new Watcher(5000, 7), screen: new Watcher(8000, 2.2) };
 const before: Record<'camera' | 'screen', string | null> = { camera: null, screen: null };
 let looking = false, looks = 0, troubles = 0, typedAt = -Infinity;
 ui.text.addEventListener('input', () => { typedAt = performance.now(); });
@@ -503,7 +525,9 @@ ui.watch.addEventListener('click', () => {
 setInterval(() => {
   if (!live) return;
   const now = performance.now();
-  for (const source of ['camera', 'screen'] as const) {
+  // What you want him to watch most comes first.
+  for (const source of settings.screen > settings.camera ? (['screen', 'camera'] as const) : (['camera', 'screen'] as const)) {
+    if (settings[source] === 0) continue;
     const video = (source === 'camera' ? camera : screen).picture;
     if (!video?.videoWidth) continue;
     const due = watchers[source].update(sketch(video), now);
@@ -517,7 +541,7 @@ async function glance(source: 'camera' | 'screen') {
   looking = true;
   watcher.looked(now);
   const body: GlanceRequest = {
-    language: lang, source, now: shot, before: before[source], turns: turns.slice(-6),
+    language: lang, tune: tuneOf(settings), source, now: shot, before: before[source], turns: turns.slice(-6),
     noticed: noticed.map((n) => ({ text: n.text, ago: (now - n.at) / 1000 })), sinceSpoke: Math.min(1e6, (now - spokeAt) / 1000),
   };
   before[source] = shot;
@@ -531,7 +555,7 @@ async function glance(source: 'camera' | 'screen') {
     if (g.see) { noticed.push({ text: `${source === 'screen' ? 'on their screen: ' : ''}${g.see}`, at: now }); if (noticed.length > 8) noticed.shift(); }
     // You started talking while he was looking: that comes first.
     if (current || performance.now() - typedAt < 2500 || performance.now() - heardAt < 2500) return;
-    const talk = g.say && performance.now() - spokeAt > 9000;
+    const talk = g.say && performance.now() - spokeAt > FEEL.silence[settings.initiative]!;
     watcher.result(!!(talk || g.move || g.draw));
     if (g.move) face.play(g.move as Parameters<typeof face.play>[0]);
     if (g.draw) face.sign(g.draw as Drawing, talk ? 1500 : 2200);
@@ -567,9 +591,10 @@ function drawDesk() {
   $('sharedItems').replaceChildren(...desk.files.map((f) => {
     const li = document.createElement('li'), name = document.createElement('span'), get = document.createElement('button');
     name.textContent = name.title = f.name;
-    get.textContent = 'Download';
-    get.setAttribute('aria-label', `Download ${f.name}`);
-    get.onclick = () => void desk.download(f.name);
+    get.textContent = window.buddyApp ? 'Open' : 'Download';
+    get.setAttribute('aria-label', `${get.textContent} ${f.name}`);
+    get.onclick = () => void desk.take(f.name);
+    carry(li, f.name);
     li.append(name, get);
     return li;
   }));
@@ -579,21 +604,90 @@ function deskView(on: boolean) {
   $('desk').hidden = $('shared').hidden = !on;
   press($('computer'), on, 'His computer');
 }
-desk.onChange = drawDesk;
+/** Lets you drag one of his files out of the app, to your desktop or into another program. */
+function carry(el: HTMLElement, name: string) {
+  const host = window.buddyApp;
+  if (!host) return;
+  // The file must already be here when the drag begins.
+  el.draggable = true;
+  el.addEventListener('pointerenter', () => host.prepare(name), { once: true });
+  el.addEventListener('dragstart', (e) => { e.preventDefault(); host.carry(name); });
+}
+
+/* ---------- news from his work: it stays until you have seen it ---------- */
+let news: { kind: 'ask' | 'done' | 'failed'; since: number } | null = null;
+function tell(kind: 'ask' | 'done' | 'failed', text: string, files: string[]) {
+  news = { kind, since: performance.now() };
+  const title = kind === 'ask' ? LINES[lang].asks : kind === 'done' ? LINES[lang].done : LINES[lang].trouble;
+  $('newsTitle').textContent = title;
+  $('newsText').textContent = text;
+  $('newsForm').hidden = kind !== 'ask';
+  $('newsOk').hidden = kind === 'ask';
+  $<HTMLInputElement>('newsAnswer').value = '';
+  $('newsFiles').replaceChildren(...files.map((name) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.textContent = name;
+    b.title = window.buddyApp ? `Open ${name}, or drag it where you want it` : `Download ${name}`;
+    b.onclick = () => void desk.take(name);
+    carry(b, name);
+    window.buddyApp?.prepare(name);
+    li.append(b);
+    return li;
+  }));
+  $('news').hidden = false;
+  page.add('news');
+  window.buddyApp?.news(title, settings.notify ? text : null, mouth.muted);
+}
+function heardNews() {
+  if (!news) return;
+  news = null;
+  $('news').hidden = true;
+  page.remove('news');
+  face.sign('coil', 0);
+  window.buddyApp?.news(null, null, false);
+}
+$('newsOk').addEventListener('click', heardNews);
+$('newsForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $<HTMLInputElement>('newsAnswer').value.trim();
+  if (!text) return;
+  sounds.play('sent');
+  hearYou(text);
+});
+// While you have not seen it, he shows it with his thread now and then, less often as time passes.
+let shownAt = -Infinity;
+setInterval(() => {
+  const now = performance.now();
+  if (!news || current || now - shownAt < (now - news.since > 120_000 ? 25_000 : 7000)) return;
+  shownAt = now;
+  face.sign(news.kind === 'ask' ? 'ask' : news.kind === 'done' ? 'check' : 'bang', news.kind === 'ask' ? 4000 : 1800);
+  face.ripple(0, 0);
+}, 500);
+
+desk.onChange = () => {
+  drawDesk();
+  // Answered, by voice, by hand or in the other box
+  if (news?.kind === 'ask' && !desk.waiting) heardNews();
+};
 desk.onStatus = (s) => { $('doing').textContent = s.detail; if (s.state === 'ready') sounds.play('on'); if (s.state === 'failed') { sounds.play('trouble'); note(s.detail); deskView(false); } };
 desk.onEvent = (e) => {
   if (e.kind === 'step') { face.lookAt(e.point ? e.point.x / 500 - 1 : 0, -.9, 1600); return; }
-  if (e.kind === 'stopped') return void log('event', 'The job was stopped');
+  if (e.kind === 'stopped') { heardNews(); return void log('event', 'The job was stopped'); }
   // He waits for a pause in the conversation before he speaks up.
-  const tell = async () => {
+  const speakUp = async () => {
     while (current || performance.now() - typedAt < 2000 || performance.now() - heardAt < 2000) await new Promise((r) => setTimeout(r, 250));
     if (e.kind === 'ask' && !desk.waiting) return;
-    if (e.kind === 'done') face.sign('check', 1500);
-    sounds.play(e.kind === 'failed' ? 'trouble' : e.kind);
+    sounds.play(e.kind === 'failed' ? 'trouble' : e.kind, settings.ring);
+    tell(e.kind, e.text, e.kind === 'done' ? e.files : []);
+    page.add('telling');
     log('event', e.kind === 'done' ? 'He finished the job' : e.kind === 'ask' ? 'He has a question about the job' : 'The job did not work out');
     await remarkAloud(e.text, e.kind === 'done' ? 'happy' : e.kind === 'ask' ? 'curious' : 'worried');
+    // His words give way to the card, without a gap.
+    wroteAt = -Infinity;
+    page.add('hushed');
+    page.remove('telling');
   };
-  void tell();
+  void speakUp();
 };
 $('computer').addEventListener('click', () => {
   if (document.body.classList.contains('computer')) { deskView(false); sounds.play('off'); void desk.close(); return; }
@@ -622,8 +716,8 @@ function simple(on: boolean) {
   $('simple').textContent = $('simple').title = on ? 'Show everything' : 'Simple view';
   if (window.buddyApp) {
     // In the app's small view all buttons sit in one row.
-    if (on) document.querySelector('.senses')!.append($('simple'), $('hide'));
-    else document.querySelector('header')!.append($('simple'), $('minimize'), $('hide'));
+    if (on) document.querySelector('.senses')!.append($('tune'), $('simple'), $('hide'));
+    else document.querySelector('header')!.append($('tune'), $('computer'), $('simple'), $('minimize'), $('fill'), $('hide'));
   }
   // His screen has no place in the app's small view. He keeps working, and it is there again in the full one.
   if (on && window.buddyApp && desk.yours) void desk.control(false);
@@ -637,7 +731,11 @@ addEventListener('keydown', (e) => {
   if (!page.contains('simple') || desk.yours) return;
   if (e.key === 'Tab') return stir();
   // Just start typing: the line appears, and goes away once the message is sent.
-  if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement !== ui.text) { page.add('typing'); ui.text.focus(); }
+  if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !(document.activeElement instanceof HTMLInputElement)) {
+    if (news?.kind === 'ask') return $('newsAnswer').focus();
+    page.add('typing');
+    ui.text.focus();
+  }
   if (e.key === 'Escape') { page.remove('typing'); ui.text.value = ''; ui.text.blur(); }
 });
 $('type').addEventListener('click', () => { if (page.toggle('typing')) ui.text.focus(); });
@@ -649,7 +747,10 @@ new MutationObserver(() => { wroteAt = performance.now(); page.remove('hushed');
 setInterval(() => {
   const hushed = !current && performance.now() - wroteAt > (noteLeft > 0 ? 2500 : 7000);
   page.toggle('hushed', hushed);
-  page.toggle('noted', hushed && noteLeft > 0);
+  // Point at him while he works, and he says what he is doing.
+  const busy = page.contains('simple') && !page.contains('quiet') && noteLeft <= 0 && !!desk.job && !news;
+  if (busy) ui.note.textContent = desk.doing ?? 'Getting started';
+  page.toggle('noted', hushed && (noteLeft > 0 || busy));
   if (hushed && noteLeft > 0) noteLeft -= 250;
 }, 250);
 try { if (localStorage.simple && !window.buddyApp) simple(true); } catch { /* storage may be off */ }
@@ -685,10 +786,14 @@ if (window.buddyApp) {
   const host = window.buddyApp;
   document.documentElement.classList.add('app');
   $('float').hidden = true;
-  $('minimize').hidden = $('hide').hidden = false;
+  $('minimize').hidden = $('fill').hidden = $('hide').hidden = false;
+  $('fill').onclick = () => host.fill();
+  host.onBig((big) => { page.toggle('big', big); $('fill').title = big ? 'Back to a window' : 'Fill the screen'; $('fill').setAttribute('aria-label', $('fill').title); });
+  addEventListener('keydown', (e) => { if (e.key === 'F11' && !page.contains('simple') && !desk.yours) { e.preventDefault(); host.fill(); } });
   $('minimize').onclick = () => host.minimize();
   $('hide').onclick = () => { sounds.play('leave'); host.hide(); };
   host.onSummon(() => { sounds.play('call'); lastActive = performance.now(); if (face.mood === 'sleepy') face.set('calm'); face.ripple(0, 0); face.play('nod'); if (page.contains('simple')) page.add('typing'); ui.text.focus(); });
+  host.onSettings(() => tuning(true));
   const side = (up: boolean) => page.toggle('up', up);
   host.onSide(side);
   host.onOver((over) => {
@@ -718,6 +823,7 @@ if (window.buddyApp) {
     const list = from ? [{ x: -5000, y: -5000, width: 10_000, height: 10_000, round: false }] : [at(ui.face, quiet)];
     if (!quiet) list.push(at(senses));
     else for (const b of senses.querySelectorAll<HTMLElement>('[aria-pressed=true]')) list.push(at(b));
+    if (page.contains('news')) list.push(at($('news')));
     if (typing) list.push(at($('form')));
     else if (page.contains('noted')) list.push(at(ui.note));
     else if (!page.contains('hushed') && !page.contains('waking')) list.push(at(ui.say));

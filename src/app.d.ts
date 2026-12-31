@@ -10,7 +10,18 @@ interface BuddyApp {
   onOver(f: (over: boolean) => void): void;
   moved(): void;
   hide(): void;
+  /** Saves one of his files in your Downloads, then opens it, or shows it if it is not a plain document. */
+  take(name: string): Promise<boolean>;
+  /** Fetches a file so it can be dragged out of the app */
+  prepare(name: string): void;
+  carry(name: string): void;
+  /** Tells you his news when you can't hear or see him. text: null means no notification, title: null means you have seen it. */
+  news(title: string | null, text: string | null, muted: boolean): void;
+  onSettings(f: () => void): void;
   minimize(): void;
+  /** Fills the screen with the full view, or goes back */
+  fill(): void;
+  onBig(f: (big: boolean) => void): void;
   sources(): Promise<{ id: string; name: string; picture: string }[]>;
   choose(id: string): void;
   onSummon(f: () => void): void;

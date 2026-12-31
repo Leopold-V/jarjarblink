@@ -6,8 +6,8 @@ export class Watcher {
   private stillSince = 0;
   private changedSince: number | null = null;
   private gap: number;
-  private readonly first: number;
-  private readonly enough: number;
+  private first: number;
+  private enough: number;
 
   /** first: shortest time between looks, enough: how much of the picture must change (0 to 255). */
   constructor(first = 5000, enough = 7) { this.first = this.gap = first; this.enough = enough; }
@@ -25,6 +25,8 @@ export class Watcher {
     if (this.changedSince !== null) return now - this.stillSince > 450 || now - this.changedSince > 3000;
     return now - this.last > 60_000;
   }
+  /** Changes how often he looks, without losing what he has seen. */
+  tune(first: number, enough: number) { this.first = this.gap = first; this.enough = enough; }
   looked(now: number) { this.sent = this.latest; this.last = now; this.changedSince = null; }
   /** Nothing to say several times in a row: look less often. */
   result(interesting: boolean) { this.gap = interesting ? this.first : Math.min(20_000, this.gap * 1.5); }

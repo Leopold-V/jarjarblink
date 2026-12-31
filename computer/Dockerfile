@@ -8,6 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       pcmanfm mousepad gnumeric python3 ca-certificates fonts-dejavu-core fonts-liberation adwaita-icon-theme procps ${BROWSER} \
   && rm -rf /var/lib/apt/lists/* \
   && useradd --create-home --uid 1000 buddy
+# Reads and makes PDF files. Kept apart, so adding it does not install everything again.
+RUN apt-get update && apt-get install -y --no-install-recommends weasyprint poppler-utils && rm -rf /var/lib/apt/lists/*
 COPY policies.json /etc/firefox/policies/policies.json
 COPY control.py start.sh openbox.xml /opt/buddy/
 RUN chmod 755 /opt/buddy/start.sh && mkdir -p /home/buddy/Shared && chown buddy:buddy /home/buddy/Shared
