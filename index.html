@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Buddy</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23f4b942'/><ellipse cx='10' cy='16' rx='5' ry='7' fill='%23fff'/><ellipse cx='22' cy='16' rx='5' ry='7' fill='%23fff'/><circle cx='11' cy='17' r='3'/><circle cx='21' cy='17' r='3'/></svg>">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<header>
+  <h1 id="name">Buddy</h1>
+  <span id="provider"></span>
+  <select id="lang" aria-label="Language you speak together"><option value="en">English</option><option value="fr">Français</option></select>
+  <button id="mute" aria-pressed="false">Mute him</button>
+  <button id="float">Float on top</button>
+</header>
+<main>
+  <div id="home">
+    <section id="stage">
+      <button id="face" aria-label="His face. Click to get his attention, or to stop him talking"></button>
+      <p id="say" aria-live="polite"></p>
+    </section>
+  </div>
+  <aside>
+    <section id="table">
+      <div class="row"><h2>On the table</h2><button id="add">Add file</button><input id="picker" type="file" multiple hidden></div>
+      <p class="hint" id="tableHint">Drop a picture, a CSV or a text file anywhere to show him.</p>
+      <ul id="items"></ul>
+    </section>
+    <section id="talk"><h2>Conversation</h2><ol id="log"></ol></section>
+  </aside>
+</main>
+<footer>
+  <form id="form">
+    <input id="text" autocomplete="off" aria-label="Message" placeholder="Say something">
+    <button class="main">Send</button>
+  </form>
+  <div class="senses">
+    <button id="mic" aria-pressed="false">Microphone off</button>
+    <button id="cam" aria-pressed="false">Camera off</button>
+    <button id="screen" aria-pressed="false">Share screen</button>
+  </div>
+  <p class="hint" id="note" role="status"></p>
+</footer>
+<div id="drop" hidden>Drop it here, I'll take a look</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { buildPrompt, isChatRequest } from './prompt.ts';
+import { claude } from './claude.ts';
+import { nebius } from './nebius.ts';
+import { ProviderError } from './types.ts';
+
+if (existsSync('.env')) process.loadEnvFile('.env');
+const env = process.env;
+const dev = process.argv.includes('--dev');
+const port = Number(env.PORT || 5173);
+const name = env.BUDDY_NAME || 'Buddy';
+const which = env.AI_PROVIDER || 'nebius';
+if (which !== 'nebius' && which !== 'claude') throw new Error(`AI_PROVIDER must be "nebius" or "claude", not "${which}"`);
+if (which === 'claude' && !dev) throw new Error('The Claude provider is for local testing only. Use "npm run dev", or set AI_PROVIDER=nebius.');
+const provider = which === 'claude' ? claude(env) : nebius(env);
+
+const json = (res: ServerResponse, code: number, body: unknown) => {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+};
+
+async function readBody(req: IncomingMessage, limit = 16_000_000) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > limit) throw new Error('too large');
+    chunks.push(c);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString());
+}
+
+async function chat(req: IncomingMessage, res: ServerResponse) {
+  const body: unknown = await readBody(req).catch(() => null);
+  if (!isChatRequest(body)) return json(res, 400, { code: 'bad_request' });
+  const abort = new AbortController();
+  res.on('close', () => abort.abort());
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+  const send = (x: object) => !res.destroyed && res.write(JSON.stringify(x) + '\n');
+  try {
+    for await (const text of provider(buildPrompt(body, name), abort.signal)) send({ text });
+    send({ done: true });
+  } catch (e) {
+    if (!abort.signal.aborted) {
+      console.error(e instanceof Error ? e.message : e);
+      send({ error: e instanceof ProviderError ? e.code : 'failed' });
+    }
+  }
+  res.end();
+}
+
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
+async function serveBuilt(req: IncomingMessage, res: ServerResponse) {
+  const path = normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname));
+  const file = join('dist', path === '/' || path === '\\' ? 'index.html' : path);
+  try {
+    if (path.includes('..')) throw new Error('outside');
+    const data = await readFile(file);
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' });
+    res.end(data);
+  } catch {
+    json(res, 404, { code: 'not_found' });
+  }
+}
+
+const server = createServer();
+const vite = dev ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server } } }) : null;
+
+server.on('request', (req, res) => {
+  const host = (req.headers.host ?? '').split(':')[0];
+  if (host !== 'localhost' && host !== '127.0.0.1') return json(res, 403, { code: 'local_only' });
+  if (req.url?.startsWith('/api/')) {
+    // A custom header can't be sent by another website without our permission.
+    if (req.headers['x-buddy'] !== '1') return json(res, 403, { code: 'forbidden' });
+    if (req.url === '/api/info') return json(res, 200, { name, provider: which, ready: which === 'claude' || !!env.NEBIUS_API_KEY });
+    if (req.url === '/api/chat' && req.method === 'POST') return void chat(req, res);
+    return json(res, 404, { code: 'not_found' });
+  }
+  if (vite) return vite.middlewares(req, res);
+  void serveBuilt(req, res);
+});
+server.listen(port, '127.0.0.1', () => {
+  console.log(`\n${name} is at his desk: http://localhost:${port}\nThinking with: ${which}${which === 'nebius' && !env.NEBIUS_API_KEY ? ' (add NEBIUS_API_KEY to .env)' : ''}\n`);
+});

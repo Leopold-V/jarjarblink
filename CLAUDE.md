@@ -1,0 +1,11 @@
+# jarjarblink
+
+AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11, 2027). He works beside the user and never takes over their work.
+
+- `server/`: Node runs the TypeScript directly, so use erasable syntax only (no enums, no parameter properties) and `.ts` in imports.
+- `server/prompt.ts` holds his personality and is shared by every provider. The reply format (`[mood]`, `[look:camera]`) is parsed in `src/reply.ts`: change both together.
+- `src/main.ts` runs the conversation. `current` is the turn in progress: check it after every `await`.
+- Production must call Nebius Token Factory directly. Claude is for local testing only and must never get tools on the real computer.
+- Don't add emotion detection from the camera.
+- Don't commit `.env`.
+- Run `npm run check` before committing.

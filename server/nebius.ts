@@ -1,0 +1,73 @@
+import { ProviderError, type Prompt, type Provider } from './types.ts';
+
+type Env = Record<string, string | undefined>;
+
+export function nebiusBody(p: Prompt, model: string) {
+  const content = p.images.length
+    ? [
+        { type: 'text', text: p.message },
+        ...p.images.flatMap((i) => [
+          { type: 'text', text: `Picture: ${i.label}` },
+          { type: 'image_url', image_url: { url: `data:${i.mediaType};base64,${i.base64}` } },
+        ]),
+      ]
+    : p.message;
+  return {
+    model,
+    stream: true,
+    max_tokens: 700,
+    messages: [
+      { role: 'system', content: p.system },
+      ...p.history.map((t) => ({ role: t.role, content: t.text })),
+      { role: 'user', content },
+    ],
+    // Thinking first would leave a long silence in a spoken conversation.
+    chat_template_kwargs: { enable_thinking: false } as { enable_thinking: boolean } | undefined,
+  };
+}
+
+/** Reads the text out of an OpenAI-style event stream. */
+export async function* readEvents(body: AsyncIterable<Uint8Array>): AsyncIterable<string> {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (data === '[DONE]') return;
+      const piece = JSON.parse(data)?.choices?.[0]?.delta?.content;
+      if (piece) yield piece;
+    }
+  }
+}
+
+/** Calls Nebius Token Factory directly. */
+export function nebius(env: Env): Provider {
+  const base = (env.NEBIUS_BASE_URL || 'https://api.tokenfactory.nebius.com/v1').replace(/\/$/, '');
+  const model = env.NEBIUS_MODEL || 'nvidia/Nemotron-3.5-Super-VL';
+  return async function* (prompt, signal) {
+    if (!env.NEBIUS_API_KEY) throw new ProviderError('no_key', 'NEBIUS_API_KEY is missing in .env');
+    const body = nebiusBody(prompt, model);
+    const send = () =>
+      fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        signal,
+        headers: { Authorization: `Bearer ${env.NEBIUS_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    let res = await send();
+    if (res.status === 400 || res.status === 422) {
+      // Some models refuse the thinking switch: ask again without it.
+      delete body.chat_template_kwargs;
+      res = await send();
+    }
+    if (!res.ok || !res.body) {
+      const code = res.status === 401 ? 'bad_key' : res.status === 402 ? 'no_credit' : res.status === 429 ? 'busy' : 'failed';
+      throw new ProviderError(code, `Nebius answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    }
+    yield* readEvents(res.body);
+  };
+}

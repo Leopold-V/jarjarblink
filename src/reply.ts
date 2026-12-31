@@ -1,0 +1,36 @@
+export const MOODS = ['calm', 'happy', 'curious', 'thinking', 'surprised', 'worried', 'focused', 'sleepy'] as const;
+export type Mood = (typeof MOODS)[number];
+export type Look = 'camera' | 'screen';
+
+/** Splits what the model wrote so far into his mood, a request to look, and the words to say. */
+export function parseReply(raw: string): { mood: Mood | null; look: Look | null; body: string; waiting: boolean } {
+  const s = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trimStart();
+  const look = s.match(/^(?:\[\w+\]\s*)?\[look:(camera|screen)\]/);
+  if (look) return { mood: null, look: look[1] as Look, body: '', waiting: false };
+  // The opening tag may arrive in pieces: say nothing until it is complete.
+  if (/^\[[^\]]{0,20}$/.test(s) || s === '') return { mood: null, look: null, body: '', waiting: true };
+  const tag = s.match(/^\[(\w+)\]\s*/);
+  const mood = tag && (MOODS as readonly string[]).includes(tag[1]!.toLowerCase()) ? (tag[1]!.toLowerCase() as Mood) : null;
+  return { mood, look: null, body: tag ? s.slice(tag[0].length) : s, waiting: false };
+}
+
+/** Takes the complete sentences after `from`, so he can start talking before the reply is finished. */
+export function takeSentences(body: string, from: number, final: boolean): { sentences: string[]; next: number } {
+  const sentences: string[] = [];
+  let next = from;
+  const end = /[.!?…]+["»”)]*(?=\s)|\n+/g;
+  end.lastIndex = from;
+  for (let m = end.exec(body); m; m = end.exec(body)) {
+    const stop = m.index + m[0].length;
+    const s = body.slice(next, stop).trim();
+    // Keep "M. Dupont" or "e.g. this" together with what follows.
+    if (/(^|[\s(])(\p{Lu}|Mr|Mrs|Ms|Mme|Mlle|Dr|St|vs|no|e\.g|i\.e|p\. ex)\.$/iu.test(s)) continue;
+    sentences.push(s);
+    next = stop;
+  }
+  if (final && body.slice(next).trim()) {
+    sentences.push(body.slice(next).trim());
+    next = body.length;
+  }
+  return { sentences, next };
+}
