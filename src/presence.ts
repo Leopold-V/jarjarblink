@@ -96,3 +96,20 @@ export class Showing {
     return true;
   }
 }
+
+/** Decides when a gesture deserves words, so he talks to you without chattering. */
+export class Manners {
+  private lastAny = -Infinity;
+  private last = new Map<string, number>();
+  private gap: number;
+  private same: number;
+
+  /** gap: shortest time between two remarks, same: before remarking on the same gesture again. */
+  constructor(gap = 7000, same = 25_000) { this.gap = gap; this.same = same; }
+  mayTalk(about: string, now: number): boolean {
+    if (now - this.lastAny < this.gap || now - (this.last.get(about) ?? -Infinity) < this.same) return false;
+    this.lastAny = now;
+    this.last.set(about, now);
+    return true;
+  }
+}

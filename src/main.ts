@@ -3,7 +3,7 @@ import { think, BrainError } from './brain.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
-import { HeldSign, Presence, Showing, Swing } from './presence.ts';
+import { HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
 import { parseReply, takeSentences, type Mood } from './reply.ts';
 import { Ears, loudness, Mouth, type Lang } from './voice.ts';
 
@@ -11,8 +11,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), curious: $<HTMLInputElement>('curious') };
 
 const LINES = {
-  en: { hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', yes: 'Yes', no: 'No', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', yes: 'Oui', no: 'Non', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', yes: 'Yes', no: 'No', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', yes: 'Oui', no: 'Non', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -33,6 +33,7 @@ const table: TableItem[] = [];
 let current: AbortController | null = null;
 let spoken: string[] = [];
 let askedAt = -Infinity;
+let offeredAt = -Infinity;
 let lastActive = performance.now();
 
 const note = (t: string) => { ui.note.textContent = t; };
@@ -77,14 +78,17 @@ async function say(text: string, mood: Mood | null) {
   });
 }
 
-async function turn(text: string, shown = text, look = false) {
+async function turn(text: string, shown = text, { look = false, light = false } = {}) {
+  // Saying yes after he asked to look is enough.
+  if (!look && camera.on && performance.now() - offeredAt < 20_000 && /^\W*(oui|ouais|ok|okay|vas-y|d.accord|bien s.r|yes|yeah|yep|sure|go ahead|please)\b/i.test(text)) { text = `${text} ${LINES[lang].show}`; look = true; }
+  offeredAt = -Infinity;
   interrupt();
   lastActive = performance.now();
   const mine = (current = new AbortController());
   remember('user', text);
   log(shown === text ? 'you' : 'event', shown);
-  face.set('thinking');
-  face.phase = 'thinking';
+  // For a quick remark he keeps the expression he already has.
+  if (!light) { face.set('thinking'); face.phase = 'thinking'; }
   // A cough or a passing noise must not cancel the answer. Escape and his face still do.
   ears.pause();
   const extra: ChatRequest['images'] = [];
@@ -302,9 +306,22 @@ function show(mood: Mood, ms = 1800) {
   const until = (moodUntil = performance.now() + ms);
   setTimeout(() => { if (moodUntil === until && !current && face.mood === mood) face.set('calm'); }, ms);
 }
+/** After the movement, a few words that fit the moment. Written fresh each time, never a fixed phrase. */
+const manners = new Manners(), offers = new Manners(0, 60_000);
+function remark(about: string, what: string, shown: string) {
+  if (current || !manners.mayTalk(about, performance.now())) return;
+  void turn(`(No words from me, just a gesture: ${what}. Answer it out loud in one short, natural sentence, the way a colleague at the next desk would, linked to what we were doing if there is something. Do not describe or name the gesture, do not greet me again, and do not repeat an earlier line.)`, shown, { light: true });
+}
 /** A nod, a shake or a thumb answers the question he has just asked. */
 function answer(yes: boolean, how: string) {
-  if (current || performance.now() - askedAt > 20_000) return false;
+  if (current) return false;
+  if (performance.now() - offeredAt < 20_000) {
+    offeredAt = -Infinity;
+    if (yes) void turn(LINES[lang].show, `You let him look (${how})`, { look: true });
+    else face.play('nod');
+    return true;
+  }
+  if (performance.now() - askedAt > 20_000) return false;
   askedAt = -Infinity;
   const word = yes ? LINES[lang].yes : LINES[lang].no;
   void turn(word, `${word} (${how})`);
@@ -350,22 +367,25 @@ function onSight(s: Sight) {
   if (appeared && face.mood === 'calm') show('curious', 1200);
   if (waved) {
     face.ripple(s.hand.x, s.hand.y);
-    if (!greet(LINES[lang].there)) { face.play('sway'); show('happy', 2400); }
+    if (!greet(LINES[lang].there)) { face.play('sway'); show('happy', 2400); remark('wave', 'I waved at you to get your attention', 'You waved'); }
     return;
   }
   if (!sign) {
-    if (!current && ui.curious.checked && showing.update(s.hand, s.sign, now)) void turn(LINES[lang].show, 'You showed him something', true);
+    if (!current && showing.update(s.hand, s.sign, now)) {
+      if (ui.curious.checked) void turn(LINES[lang].show, 'You showed him something', { look: true });
+      else if (offers.mayTalk('look', now)) void quip(LINES[lang].may, 'curious').then(() => { offeredAt = performance.now(); });
+    }
     return;
   }
   face.ripple(s.hand.x, s.hand.y);
   // While he thinks, a raised hand changes nothing: cancelling then would look like he ignored you.
   if (sign === 'Open_Palm' && current && face.phase === 'speaking') { interrupt(); show('curious'); log('event', 'You raised a hand, so he stopped'); }
-  if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.play('nod'); show('happy'); }
-  if (sign === 'Thumb_Down' && !answer(false, 'thumbs down')) { face.play('shake'); show('worried'); }
-  if (sign === 'Victory') { face.play('wink'); show('happy'); }
-  if (sign === 'ILoveYou') { face.play('sway'); show('happy', 2600); }
-  if (sign === 'Closed_Fist') { face.play('flinch'); show('focused', 1400); }
-  if (sign === 'Pointing_Up') { face.lookAt(0, -1, 1200); show('curious'); }
+  if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.play('nod'); show('happy'); remark('up', 'I gave you a thumbs up, I am pleased', 'Thumbs up'); }
+  if (sign === 'Thumb_Down' && !answer(false, 'thumbs down')) { face.play('shake'); show('worried'); remark('down', 'I gave you a thumbs down, something is not right', 'Thumbs down'); }
+  if (sign === 'Victory') { face.play('wink'); show('happy'); remark('victory', 'I made a victory sign, something went well', 'Victory sign'); }
+  if (sign === 'ILoveYou') { face.play('sway'); show('happy', 2600); remark('rock', 'I made a playful rock-and-roll sign', 'Rock on'); }
+  if (sign === 'Closed_Fist') { face.play('flinch'); show('focused', 1400); remark('fist', 'I held my fist out to you, like a fist bump', 'Fist bump'); }
+  if (sign === 'Pointing_Up') { face.lookAt(0, -1, 1200); show('curious'); remark('point', 'I raised a finger, I may have an idea or a question', 'Finger up'); }
 }
 const SIGNS: Record<string, string> = { Open_Palm: 'Open hand', Thumb_Up: 'Thumbs up', Thumb_Down: 'Thumbs down', Victory: 'Victory sign', ILoveYou: 'Rock on', Closed_Fist: 'Fist', Pointing_Up: 'Pointing up' };
 function cameraOff() {
@@ -432,6 +452,9 @@ let wroteAt = performance.now();
 new MutationObserver(() => { wroteAt = performance.now(); page.remove('hushed'); }).observe(ui.say, { childList: true, characterData: true, subtree: true });
 setInterval(() => page.toggle('hushed', !current && performance.now() - wroteAt > 7000), 500);
 try { if (localStorage.simple) simple(true); } catch { /* storage may be off */ }
+
+// Lets a gesture be simulated from the console while developing
+if (import.meta.env.DEV) Object.assign(self, { buddySight: onSight });
 
 /* ---------- floating above other apps ---------- */
 type Pip = { requestWindow(o: { width: number; height: number }): Promise<Window> };

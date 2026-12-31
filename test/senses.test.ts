@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { kindOf } from '../src/files.ts';
-import { HeldSign, Presence, Showing, Swing } from '../src/presence.ts';
+import { HeldSign, Manners, Presence, Showing, Swing } from '../src/presence.ts';
 
 function run(p: Presence, face: boolean, from: number, to: number) {
   const events = [];
@@ -61,4 +61,12 @@ test('still recognises a wave when the hand is lost in some pictures', () => {
   let n = 0;
   for (let t = 0, i = 0; t < 2400; t += 66, i++) if (w.update(i % 3 ? null : Math.sin(t / 150) * 0.35, t)) n++;
   expect(n).toBeGreaterThan(0);
+});
+test('talks about a gesture, but not again and again', () => {
+  const m = new Manners(7000, 25_000);
+  expect(m.mayTalk('wave', 0)).toBe(true);
+  expect(m.mayTalk('up', 3000)).toBe(false);
+  expect(m.mayTalk('up', 8000)).toBe(true);
+  expect(m.mayTalk('wave', 16_000)).toBe(false);
+  expect(m.mayTalk('wave', 26_000)).toBe(true);
 });

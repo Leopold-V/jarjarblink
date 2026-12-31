@@ -29,8 +29,8 @@ Open http://localhost:5173.
 - **Talking**: type, or turn on the microphone and just speak, in English or French. He starts answering before the full reply is ready.
 - **Interrupting**: press Escape, click his face, or raise a hand to the camera.
 - **Files**: drop or paste pictures, CSV, text and code.
-- **Reflexes**: with the camera on, he follows your face and hands, tilts his head and leans in when you do, and reacts to nods, head shakes, waves, thumbs, a fist, a victory sign and pointing. A nod or a thumb answers his question.
-- **Curiosity** (off until you tick the box): hold something up and he takes a look by himself.
+- **Reflexes**: with the camera on, he follows your face and hands, tilts his head and leans in when you do, and reacts to nods, head shakes, waves, thumbs, a fist, a victory sign and pointing. A nod or a thumb answers his question. Gestures also get a short spoken remark that fits the conversation.
+- **Curiosity** (off until you tick the box): hold something up and he takes a look by himself. Without it, he asks first, and a nod, a thumb or a yes is enough.
 - **Looking**: he asks for one picture from your camera or shared screen when he needs it. Every picture he takes appears in the list.
 - **Simple view**: only him on the screen. Move the mouse for the controls, or just start typing.
 - **Floating**: a small window keeps him above your other apps.
@@ -44,7 +44,7 @@ Every answer comes from **Nemotron 3.5 Super VL**, called directly on the **Nebi
 ## Privacy
 
 - Face and hand tracking runs in your browser. It doesn't score expressions or guess emotions.
-- A picture leaves your computer only when he looks, or when you drop one. He looks when you ask, or when you hold something up if you ticked that box.
+- A picture leaves your computer only when he looks, or when you drop one. He looks when you ask, when you say yes to his question, or when you hold something up if you ticked that box. A gesture sends the AI a short description in words, not a picture.
 - The conversation and files on the table go to the AI provider with each message. Nothing is saved on disk.
 - Speech recognition uses Chrome's built-in service, which sends audio to Google.
 - His voice is made on your computer. What he says is not sent anywhere for that.
