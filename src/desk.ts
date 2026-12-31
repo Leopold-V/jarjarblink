@@ -1,6 +1,7 @@
 import type RFB from '@novnc/novnc';
 import type { ComputerState } from '../server/computer.ts';
 import type { JobEvent } from '../server/job.ts';
+import type { Tune } from '../server/tune.ts';
 
 const HEADERS = { 'X-Buddy': '1', 'Content-Type': 'application/json' };
 const call = (path: string, body?: unknown) => fetch(path, { method: body === undefined ? 'GET' : 'POST', headers: HEADERS, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -63,8 +64,8 @@ export class Desk {
     await call('/api/job/control', { yours });
   }
 
-  async start(task: string, language: string): Promise<boolean> {
-    const r = await call('/api/job', { task, language });
+  async start(task: string, language: string, tune: Tune): Promise<boolean> {
+    const r = await call('/api/job', { task, language, tune });
     if (!r.ok) return false;
     this.job = task;
     this.doing = null;
@@ -107,7 +108,12 @@ export class Desk {
     const r = await fetch(`/api/computer/files/${encodeURIComponent(file.name)}`, { method: 'PUT', headers: { 'X-Buddy': '1' }, body: file }).catch(() => null);
     return !!r?.ok;
   }
-  async download(name: string) {
+  /** Puts a file on your computer: straight in your Downloads, or through the browser. */
+  async take(name: string) {
+    if (window.buddyApp) return void (await window.buddyApp.take(name));
+    await this.download(name);
+  }
+  private async download(name: string) {
     const r = await fetch(`/api/computer/files/${encodeURIComponent(name)}`, { headers: { 'X-Buddy': '1' } });
     if (!r.ok) return;
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await r.blob()), download: name });

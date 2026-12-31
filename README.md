@@ -31,11 +31,13 @@ To use him as a web page instead, run `npm run dev` and open http://localhost:51
 - **Talking**: type, or turn on the microphone and just speak, in English or French. The first use downloads about 490 MB. He starts answering before the full reply is ready.
 - **Small sounds**, all made of the same glass and air: when he wakes up, starts or stops listening, gets a file, or finishes a job. "Mute him" silences them too.
 - **Interrupting**: press Escape, click his face, or raise a hand to the camera.
-- **Files**: drop or paste pictures, CSV, text and code.
+- **Files, both ways**: drop pictures, PDFs, CSV, text and code right on him, or paste them. PDFs are read on your computer. When he finishes something, he hands it to you: click the file to open it from your Downloads, or drag it where you want it.
+- **News you can't miss**: when he has a question or is done, a card stays next to him until you have seen it, even when he is muted. If he is muted or hidden, you also get a notification.
+- **Settings**: sliders for how much he speaks up by himself, how closely he watches you and your screen, his humour, the length of his answers, how much he decides alone, and his sound.
 - **Reflexes**: with the camera on, he follows your face and hands, tilts his head and leans in when you do, and reacts to nods, head shakes, waves, thumbs, a fist, a victory sign and pointing. A nod or a thumb answers his question. Gestures also get a short spoken remark that fits the conversation.
 - **Live vision** (off until you turn it on): when something changes in front of the camera or on your shared screen, the AI takes a look and decides by itself whether to speak, move, draw a sign, or let you work. It remembers what it noticed. Without it, he asks before looking at something you hold up.
 - **Looking**: he asks for one picture from your camera or shared screen when he needs it. Every such picture appears in the list.
-- **His own computer**: a separate Linux desktop with a browser, a spreadsheet, a text editor and a shared folder. Ask him for something and he works there while you watch live. He asks when a decision is yours, you can take the mouse and give it back, and his results land in the shared folder. He can look at his own screen when you ask about it.
+- **His own computer**: a separate Linux desktop with a browser, a spreadsheet, a text editor and a shared folder. He can make PDF reports there. Ask him for something and he works there while you watch live. He asks when a decision is yours, you can take the mouse and give it back, and his results land in the shared folder. He can look at his own screen when you ask about it.
 - **Simple view**: only him on the screen. Move the mouse for the controls, or just start typing.
 - **Desktop app**: he floats above your other apps without a window around him. In a browser, a small window does the same.
 
@@ -67,7 +69,7 @@ The same container can run on another computer, such as a Nebius virtual machine
 
 1. His computer on Nebius AI Cloud, so nobody needs Docker.
 2. A demo that judges can open online.
-3. PDF and Word files on the table.
+3. Word and Excel files on the table.
 4. An installer, so nobody needs Node.js.
 
 ## Development

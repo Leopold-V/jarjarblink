@@ -72,11 +72,23 @@ def act(a):
         subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         time.sleep(1.5)
     elif kind == "save":
-        shared(a["file"]).write_text(str(a["text"])[:200_000])
+        file = shared(a["file"])
+        # The mark at the start makes every program read accents and signs correctly in a web page.
+        file.write_text(str(a["text"])[:200_000], encoding="utf-8-sig" if file.suffix.lower() in (".html", ".htm") else "utf-8")
+    elif kind == "pdf":
+        file = shared(a["file"])
+        if file.suffix.lower() not in (".html", ".htm") or file.is_symlink() or not file.is_file():
+            raise ValueError("give an HTML file from the Shared folder")
+        made = subprocess.run(["weasyprint", "--quiet", str(file), str(file.with_suffix(".pdf"))], capture_output=True, timeout=90)
+        if made.returncode:
+            raise ValueError("the PDF could not be made: " + made.stderr.decode("utf-8", "replace")[-200:])
     elif kind == "read":
         file = shared(a["file"])
         if file.is_symlink() or not file.is_file():
             raise ValueError("no such file")
+        if file.suffix.lower() == ".pdf":
+            text = subprocess.run(["pdftotext", "-layout", "-l", "30", str(file), "-"], check=True, capture_output=True, timeout=30).stdout
+            return text.decode("utf-8", "replace")[:12000] or "(no text in this PDF: open it in the browser to see it)"
         data = file.read_bytes()[:20_000]
         if b"\0" in data:
             raise ValueError("not a text file: open it in a program instead")

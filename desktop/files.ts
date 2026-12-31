@@ -1,0 +1,55 @@
+import { app, shell } from 'electron';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { extname, join, parse } from 'node:path';
+
+/** Brings files from his computer to yours. They were made by an AI that reads the web, so they are treated like any download. */
+const OPENS = new Set(['.pdf', '.txt', '.md', '.csv', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.xlsx', '.ods', '.docx', '.odt', '.pptx']);
+const LIMIT = 50_000_000;
+
+/** A name that is safe on every system */
+export function safeName(name: string) {
+  const { name: base, ext } = parse(name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '').slice(-150));
+  return `${!base || base.startsWith('.') || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(base) ? `_${base}` : base}${ext}`;
+}
+
+export class Handover {
+  private home: string;
+  private temp = '';
+  constructor(home: string) { this.home = home; }
+
+  private async fetch(name: string) {
+    const r = await fetch(`${this.home}/api/computer/files/${encodeURIComponent(name)}`, { headers: { 'X-Buddy': '1' } });
+    if (!r.ok) throw new Error('his computer did not give the file');
+    const data = Buffer.from(await r.arrayBuffer());
+    if (data.length > LIMIT) throw new Error('too large');
+    return data;
+  }
+  /** Saves without ever replacing something you have. */
+  private async save(folder: string, name: string, data: Buffer) {
+    await mkdir(folder, { recursive: true });
+    const { name: base, ext } = parse(safeName(name));
+    for (let i = 1; ; i++) {
+      const path = join(folder, i === 1 ? base + ext : `${base} (${i})${ext}`);
+      try { await writeFile(path, data, { flag: 'wx' }); } catch (e) { if ((e as { code?: string }).code === 'EEXIST' && i < 500) continue; throw e; }
+      // Windows then knows it did not come from this computer, and opens it with care.
+      if (process.platform === 'win32') await writeFile(`${path}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => {});
+      return path;
+    }
+  }
+  async take(name: string) {
+    const path = await this.save(join(app.getPath('downloads'), 'Buddy'), name, await this.fetch(name));
+    if (OPENS.has(extname(path).toLowerCase())) { if (await shell.openPath(path)) shell.showItemInFolder(path); } else shell.showItemInFolder(path);
+  }
+  /** The latest version, ready to be dragged */
+  prepare(name: string) {
+    const path = (async () => {
+      this.temp ||= mkdtempSync(join(app.getPath('temp'), 'buddy-'));
+      return this.save(mkdtempSync(join(this.temp, 'f')), name, await this.fetch(name));
+    })();
+    path.then((p) => this.done.set(name, p), () => {});
+  }
+  private done = new Map<string, string>();
+  prepared(name: string) { return this.done.get(name) ?? null; }
+  clear() { if (this.temp) try { rmSync(this.temp, { recursive: true, force: true }); } catch { /* still open in a program */ } }
+}

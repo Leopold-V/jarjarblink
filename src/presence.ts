@@ -106,6 +106,7 @@ export class Manners {
 
   /** gap: shortest time between two remarks, same: before remarking on the same gesture again. */
   constructor(gap = 7000, same = 25_000) { this.gap = gap; this.same = same; }
+  tune(gap: number, same: number) { this.gap = gap; this.same = same; }
   mayTalk(about: string, now: number): boolean {
     if (now - this.lastAny < this.gap || now - (this.last.get(about) ?? -Infinity) < this.same) return false;
     this.lastAny = now;

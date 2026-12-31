@@ -10,6 +10,7 @@ import { claude } from './claude.ts';
 import { Job } from './job.ts';
 import { hearingState, Listener } from './listen.ts';
 import { nebius } from './nebius.ts';
+import { isTune, NORMAL } from './tune.ts';
 import { ProviderError } from './types.ts';
 import { speak, voiceState } from './voice.ts';
 
@@ -114,7 +115,7 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (path === '/api/job' && typeof body.task === 'string' && body.task.trim()) {
     if (job && !job.over) return json(res, 409, { code: 'busy' });
     job = new Job(body.task.trim().slice(0, 6000));
-    void job.run(computer, provider, body.language === 'fr' ? 'fr' : 'en', name);
+    void job.run(computer, provider, body.language === 'fr' ? 'fr' : 'en', name, isTune(body.tune) ? body.tune.freedom : NORMAL.freedom);
     return json(res, 200, {});
   }
   json(res, 400, { code: 'bad_request' });
@@ -125,7 +126,7 @@ async function say(req: IncomingMessage, res: ServerResponse) {
   const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 1500) : '';
   if (!text || (body.language !== 'en' && body.language !== 'fr')) return json(res, 400, { code: 'bad_request' });
   try {
-    const audio = await speak(text, body.language);
+    const audio = await speak(text, body.language, Math.max(.7, Math.min(1.5, Number(body.pace) || 1)));
     if (res.destroyed) return;
     res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length, 'Cache-Control': 'no-store' });
     res.end(audio);
@@ -134,7 +135,7 @@ async function say(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
 async function serveBuilt(req: IncomingMessage, res: ServerResponse) {
   const path = normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname));
   const file = join('dist', path === '/' || path === '\\' ? 'index.html' : path);

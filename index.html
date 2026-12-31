@@ -12,10 +12,12 @@
   <h1 id="name">Buddy</h1>
   <span id="provider"></span>
   <select id="lang" aria-label="Languages: yours and his"><option value="en">English</option><option value="fr-en">I speak French, he speaks English</option><option value="fr">Français</option></select>
+  <button id="tune" aria-pressed="false" title="Settings">Settings</button>
   <button id="computer" aria-pressed="false">His computer</button>
   <button id="simple" aria-pressed="false">Simple view</button>
   <button id="float">Float on top</button>
   <button id="minimize" class="window" hidden aria-label="Minimize">–</button>
+  <button id="fill" class="window" hidden aria-label="Fill the screen" title="Fill the screen"></button>
   <button id="hide" class="window" hidden aria-label="Hide him" title="Hide him">×</button>
 </header>
 <main>
@@ -28,15 +30,23 @@
       <button id="face" aria-label="His face. Click to get his attention, or to stop him talking"></button>
       <p id="say" aria-live="polite"></p>
     </section>
+    <section id="news" hidden aria-live="polite" aria-labelledby="newsTitle">
+      <h2 id="newsTitle"></h2>
+      <p id="newsText"></p>
+      <ul id="newsFiles"></ul>
+      <form id="newsForm"><input id="newsAnswer" autocomplete="off" aria-label="Your answer" placeholder="Your answer"><button class="main">Answer</button></form>
+      <button id="newsOk">Got it</button>
+    </section>
   </div>
   <aside>
+    <section id="tuning" hidden><div class="row"><h2>Settings</h2><button id="tuneClose">Done</button></div><div id="sliders"></div></section>
     <figure id="view" hidden>
       <video id="preview" muted autoplay playsinline></video>
       <figcaption><strong id="sees"></strong><span id="live" class="hint"></span></figcaption>
     </figure>
     <section id="table">
       <div class="row"><h2>On the table</h2><button id="add">Add file</button><input id="picker" type="file" multiple hidden></div>
-      <p class="hint" id="tableHint">Drop a picture, a CSV or a text file anywhere to show him.</p>
+      <p class="hint" id="tableHint">Drop a picture, a PDF, a CSV or a text file anywhere, or right on him.</p>
       <ul id="items"></ul>
     </section>
     <section id="shared" hidden>

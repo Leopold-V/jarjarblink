@@ -1,11 +1,12 @@
-import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray, utilityProcess, type UtilityProcess } from 'electron';
+import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, session, shell, Tray, utilityProcess, type UtilityProcess } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { Handover } from './files.ts';
 
 /** The desktop app: one window that is either just him, floating above everything, or the full view. */
-const ROOT = resolve(__dirname, '..'), PORT = 5180, HOME = `http://localhost:${PORT}`, SUMMON = 'CommandOrControl+Shift+Space';
+const ROOT = resolve(__dirname, '..'), PORT = 5180, HOME = `http://localhost:${PORT}`, SUMMON = 'CommandOrControl+Shift+Space', ICON = join(ROOT, 'desktop', 'icon.png');
 /** In the small view he is in the middle, with free room above and below for words and buttons. Must match --side and --him in style.css. */
-const HIM = { width: 360, height: 272 }, SIDE = 172, SMALL = { width: HIM.width, height: HIM.height + 2 * SIDE };
+const HIM = { width: 360, height: 272 }, SIDE = 236, SMALL = { width: HIM.width, height: HIM.height + 2 * SIDE };
 type Box = { x: number; y: number; width: number; height: number };
 type Zone = Box & { round: boolean };
 /** spot: where he is, without the room around him */
@@ -13,7 +14,9 @@ type Memory = { spot: { x: number; y: number } | null; full: Box | null };
 const file = () => join(app.getPath('userData'), 'window.json');
 let memory: Memory = { spot: null, full: null };
 // He always starts in the small view.
-let compact = true, up = false, through = false, zones: Zone[] = [];
+let compact = true, up = false, big = false, through = false, zones: Zone[] = [];
+const files = new Handover(HOME);
+let notice: Notification | null = null;
 let win: BrowserWindow | null = null, tray: Tray | null = null, server: UtilityProcess | null = null;
 let shown = false, quitting = false, chosen: string | null = null;
 
@@ -52,8 +55,15 @@ function place() {
 }
 function keepPlace() {
   if (!win || win.isMinimized() || !win.isVisible()) return;
-  if (!compact) memory.full = win.getBounds();
+  if (!compact && !big) memory.full = win.getBounds();
   remember();
+}
+/** Fills the screen, or goes back. Done by hand, because Windows does not maximize see-through windows properly. */
+function fill(on: boolean) {
+  if (!win || compact || on === big) return;
+  if (on) { keepPlace(); big = true; win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea); }
+  else { big = false; place(); }
+  win.webContents.send('big', big);
 }
 /** The empty room around him must not get in the way: clicks there go to whatever is behind. */
 function letThrough(on: boolean) {
@@ -94,8 +104,17 @@ function openWindow() {
   });
   place();
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win?.hide(); } });
-  win.on('moved', keepPlace);
-  win.on('resized', keepPlace);
+  // A double click on the top bar asks Windows to maximize: do it our way.
+  win.on('maximize', () => { win?.unmaximize(); fill(true); });
+  // Moved or resized by hand: that is his new normal size.
+  const byHand = () => {
+    if (!win) return;
+    const b = win.getBounds(), w = screen.getDisplayMatching(b).workArea;
+    if (big && (Math.abs(b.x - w.x) > 8 || Math.abs(b.y - w.y) > 8 || Math.abs(b.width - w.width) > 16 || Math.abs(b.height - w.height) > 16)) { big = false; win.webContents.send('big', false); }
+    keepPlace();
+  };
+  win.on('moved', byHand);
+  win.on('resized', byHand);
   // Only his own page runs in this window. Links open in the normal browser.
   win.webContents.on('will-navigate', (e, url) => { if (new URL(url).origin !== HOME) e.preventDefault(); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
@@ -130,6 +149,7 @@ function listen() {
   ipcMain.on('compact', (e, on: unknown) => {
     if (!fromHim(e) || on === compact) return;
     keepPlace();
+    fill(false);
     compact = on === true;
     place();
     remember();
@@ -145,6 +165,29 @@ function listen() {
   });
   ipcMain.on('moved', (e) => { if (fromHim(e)) keepPlace(); });
   ipcMain.on('hide', (e) => { if (fromHim(e)) win?.hide(); });
+  const named = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length < 260;
+  ipcMain.handle('take', async (e, name: unknown) => {
+    if (!fromHim(e) || !named(name)) return false;
+    return files.take(name).then(() => true, (x) => { console.error('File:', x instanceof Error ? x.message : x); return false; });
+  });
+  ipcMain.on('prepare', (e, name: unknown) => { if (fromHim(e) && named(name)) files.prepare(name); });
+  ipcMain.on('carry', (e, name: unknown) => {
+    const path = fromHim(e) && named(name) ? files.prepared(name) : null;
+    if (path) e.sender.startDrag({ file: path, icon: nativeImage.createFromPath(ICON).resize({ width: 48, height: 48 }) });
+  });
+  ipcMain.on('news', (e, title: unknown, text: unknown, muted: unknown) => {
+    if (!fromHim(e)) return;
+    notice?.close();
+    notice = null;
+    tray?.setToolTip(named(title) ? `Buddy: ${title}` : 'Buddy');
+    // When you can see and hear him, that is enough.
+    if (!named(title) || typeof text !== 'string' || !Notification.isSupported()) return;
+    if (muted !== true && win?.isVisible() && !win.isMinimized()) return;
+    notice = new Notification({ title, body: text.slice(0, 300), icon: ICON, silent: true });
+    notice.on('click', () => { if (win?.isMinimized()) win.restore(); win?.show(); win?.focus(); });
+    notice.show();
+  });
+  ipcMain.on('fill', (e) => { if (fromHim(e)) fill(!big); });
   ipcMain.on('minimize', (e) => { if (fromHim(e)) win?.minimize(); });
   ipcMain.handle('sources', async (e) => {
     if (!fromHim(e)) return [];
@@ -158,6 +201,7 @@ function openTray() {
   tray = new Tray(nativeImage.createFromPath(join(ROOT, 'desktop', 'icon.png')).resize({ width: 32, height: 32 }));
   const menu = () => tray?.setContextMenu(Menu.buildFromTemplate([
     { label: 'Call him (Ctrl+Shift+Space)', click: summon },
+    { label: 'Settings', click: () => { if (win?.isMinimized()) win.restore(); win?.show(); win?.webContents.send('settings'); } },
     { label: 'Hide', click: () => win?.hide() },
     { type: 'separator' },
     ...(app.isPackaged ? [{ label: 'Start with the computer', type: 'checkbox' as const, checked: app.getLoginItemSettings().openAtLogin, click: (i: Electron.MenuItem) => app.setLoginItemSettings({ openAtLogin: i.checked }) }] : []),
@@ -167,6 +211,9 @@ function openTray() {
   tray.on('click', () => (win?.isVisible() ? win.hide() : summon()));
   menu();
 }
+
+// Windows shows notifications only for a program it can name.
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'app.buddy.desktop' : process.execPath);
 
 void app.whenReady().then(async () => {
   try { memory = { ...memory, ...JSON.parse(readFileSync(file(), 'utf8')) }; } catch { /* first start */ }
@@ -183,6 +230,7 @@ app.on('before-quit', (e) => {
   if (quitting && !server) return;
   quitting = true;
   globalShortcut.unregisterAll();
+  files.clear();
   if (!server) return;
   // Give the helper time to switch off his computer.
   e.preventDefault();

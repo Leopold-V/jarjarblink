@@ -1,3 +1,5 @@
+import type { Tune } from './tune.ts';
+
 export type Turn = { role: 'user' | 'assistant'; text: string };
 export type ChatRequest = {
   language: 'en' | 'fr';
@@ -5,6 +7,8 @@ export type ChatRequest = {
   files: { name: string; text: string }[];
   images: { label: string; dataUrl: string }[];
   senses: { camera: boolean; screen: boolean };
+  /** How he behaves. Without it, he is his normal self. */
+  tune?: Tune;
   /** What he noticed by himself lately */
   noticed: string[];
   /** His own computer, when it is on */

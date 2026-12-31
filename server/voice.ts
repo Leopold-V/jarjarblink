@@ -42,8 +42,8 @@ export function voiceState(lang: VoiceLang): VoiceState {
   return states[lang] ?? { state: 'loading', progress: 0 };
 }
 
-export async function speak(text: string, lang: VoiceLang): Promise<Buffer> {
-  const audio = await (await engine(lang)).generateAsync({ text, sid: 0, speed: VOICES[lang].speed, enableExternalBuffer: false });
+export async function speak(text: string, lang: VoiceLang, pace = 1): Promise<Buffer> {
+  const audio = await (await engine(lang)).generateAsync({ text, sid: 0, speed: VOICES[lang].speed * pace, enableExternalBuffer: false });
   return wav(audio);
 }
 

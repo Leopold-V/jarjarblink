@@ -5,6 +5,11 @@ const HEADERS = { 'X-Buddy': '1', 'Content-Type': 'application/json' };
 /** Speaks sentences one after another, with a voice made on this computer. */
 export class Mouth {
   muted = false;
+  /** How fast he speaks, 1 is normal */
+  pace = 1;
+  private loudness = 1;
+  private out: GainNode | null = null;
+  set volume(v: number) { this.loudness = v; if (this.out) this.out.gain.value = 2.1 * v; }
   onWord: () => void = () => {};
   /** 'own' is his voice, 'system' a voice of this computer when his could not load. */
   private kind: Record<Lang, 'waiting' | 'own' | 'system'> = { en: 'waiting', fr: 'waiting' };
@@ -66,7 +71,7 @@ export class Mouth {
     if (this.ctx) return this.ctx;
     const ctx = (this.ctx = new AudioContext());
     // Two faint, slightly drifting copies of his voice and a short echo: calm, and not quite human.
-    const input = new GainNode(ctx), mix = new GainNode(ctx), comp = new DynamicsCompressorNode(ctx, { threshold: -22, ratio: 3, attack: .004, release: .16 }), out = new GainNode(ctx, { gain: 2.1 }), warm = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 210, gain: 2.5 });
+    const input = new GainNode(ctx), mix = new GainNode(ctx), comp = new DynamicsCompressorNode(ctx, { threshold: -22, ratio: 3, attack: .004, release: .16 }), out = (this.out = new GainNode(ctx, { gain: 2.1 * this.loudness })), warm = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 210, gain: 2.5 });
     input.connect(new GainNode(ctx, { gain: .72 })).connect(mix);
     for (const [delay, gain, speed, depth] of [[.014, .24, .25, .0004], [.023, .17, .18, .00055]] as const) {
       const copy = new DelayNode(ctx, { delayTime: delay, maxDelayTime: .05 }), drift = new OscillatorNode(ctx, { frequency: speed });
@@ -82,7 +87,7 @@ export class Mouth {
     return ctx;
   }
   private async make(text: string, lang: Lang) {
-    const r = await fetch('/api/speak', { method: 'POST', headers: HEADERS, body: JSON.stringify({ text, language: lang }), signal: this.cancel.signal });
+    const r = await fetch('/api/speak', { method: 'POST', headers: HEADERS, body: JSON.stringify({ text, language: lang, pace: this.pace }), signal: this.cancel.signal });
     if (!r.ok) throw new Error('no voice');
     return this.open().decodeAudioData(await r.arrayBuffer());
   }
@@ -113,6 +118,8 @@ export class Mouth {
       u.voice = voices.find((v) => /\b(guy|david|mark|ryan|george|paul|henri|daniel|thomas)\b|english male/i.test(v.name)) ?? voices[0]!;
       u.lang = u.voice.lang;
       u.pitch = .85;
+      u.rate = this.pace;
+      u.volume = Math.min(1, this.loudness);
       u.onboundary = () => this.onWord();
       // Some voices never report the end, so don't wait forever.
       const guard = setTimeout(done, text.length * 165 + 5000);
