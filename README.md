@@ -33,6 +33,7 @@ To use him as a web page instead, run `npm run dev` and open http://localhost:51
 - **Interrupting**: just talk. He lowers his voice, falls silent and listens, and a "hmm" doesn't stop him. While he is still thinking, you can add to what you said. Or press Escape, click his face, or raise a hand to the camera.
 - **Files, both ways**: drop pictures, PDFs, CSV, text and code right on him, or paste them. PDFs are read on your computer. Word, Excel and PowerPoint files he opens on his own, which starts by itself for that. When he finishes something, he hands it to you: click the file to open it from your Downloads, or drag it where you want it.
 - **News you can't miss**: when he has a question or is done, a card stays next to him until you have seen it, even when he is muted. If he is muted or hidden, you also get a notification.
+- **Memory**: he remembers your projects, how you like things done and what you did lately, and picks up what was left unfinished. It is one text file on your computer that you can read and change, in the settings or by hand. Say "remember that" or "forget that", or switch it off.
 - **Settings**: sliders for how much he speaks up by himself, how closely he watches you and your screen, his humour, the length of his answers, how much he decides alone, and his sound.
 - **Reflexes**: with the camera on, he follows your face and hands, tilts his head and leans in when you do, and reacts to nods, head shakes, waves, thumbs, a fist, a victory sign and pointing. A nod or a thumb answers his question. Gestures also get a short spoken remark that fits the conversation.
 - **He has weight**: drag him and his thread trails behind, let go and he wobbles, throw him and he flies on and bounces off the edge of the screen. Shake him at your own risk.
@@ -53,7 +54,7 @@ Every answer comes from **Nemotron 3.5 Super VL**, called directly on the **Nebi
 
 - Face and hand tracking runs in your browser. It doesn't score expressions or guess emotions.
 - A picture leaves your computer only when he looks, or when you drop one. He looks when you ask, when you say yes to his question, or by himself while live vision is on. Those looks are small pictures, sent only when something changes and at most every 5 seconds. The panel counts them and shows what he noticed. A gesture sends the AI a short description in words, not a picture.
-- The conversation and files on the table go to the AI provider with each message. Nothing is saved on disk.
+- The conversation, files on the table and his notes go to the AI provider with each message. After a conversation, he sends it once more to bring his notes up to date. Only those notes are saved, in `memory/Memory.md` on your computer: no passwords or account numbers, and no profiles of the people you mention. Conversations themselves are not saved.
 - What you say is turned into text on your computer, and the sound is thrown away. Only the text goes to the AI provider.
 - His voice is made on your computer. What he says is not sent anywhere for that.
 - In the desktop app, sharing your screen always starts with your choice of a screen or window.
