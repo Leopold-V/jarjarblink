@@ -366,7 +366,8 @@ test('closed, it does nothing, and a wrong branch never opens it', async () => {
   const w = new Workshop({ repository: app, author: me, folder: temp(), url: temp() });
   expect(await w.act({ action: 'files' })).toEqual({ ok: false, text: 'The workshop is not open.' });
   await expect(w.open('main')).rejects.toThrow(/main branch is never changed/);
-  expect(w.status.state).toBe('failed');
+  // It is refused before Docker is asked: a test must never close a workshop that is really open.
+  expect(w.status.state).toBe('off');
   expect(() => new Workshop({ repository: app, author: { name: 'a\nb', email: 'x' } })).toThrow();
   expect(() => new Workshop({ repository: app, author: me, check: [] })).toThrow();
 });
