@@ -43,12 +43,15 @@ export class Mouth {
     onProgress(null);
   }
 
-  say(text: string, lang: Lang, onStart: () => void): Promise<void> {
+  /** ready: what he waits for before this sentence, such as being next to what it is about */
+  say(text: string, lang: Lang, onStart: () => void, ready: () => Promise<unknown> = async () => {}): Promise<void> {
     const run = this.run;
     // Each sentence is prepared while the one before is still playing.
     const sound = this.muted || this.kind[lang] !== 'own' ? Promise.resolve(null) : this.make(text, lang).catch(() => null);
     return (this.queue = this.queue.then(async () => {
       const audio = await sound;
+      if (run !== this.run) return;
+      await ready();
       if (run !== this.run) return;
       onStart();
       if (audio && !this.muted) return this.play(audio);

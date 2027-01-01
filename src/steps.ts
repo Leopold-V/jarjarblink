@@ -65,6 +65,15 @@ export function covers(him: Found | null, place: Found | null): Found[] {
   const l = Math.min(x, place.x - edge), t = Math.min(y, place.y - edge), r = Math.max(x, place.x + place.width + edge), b = Math.max(y, place.y + place.height + edge);
   return [him, { x: l, y: t, width: r - l, height: b - t }];
 }
+/** The points of a small picture (48 by 32) of this place that he does not cover himself. The picture leaves out a tenth on each side. */
+export function uncovered(place: Found, hidden: Found[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < 48 * 32; i++) {
+    const x = place.x + place.width * (.1 + .8 * ((i % 48) + .5) / 48), y = place.y + place.height * (.1 + .8 * (Math.floor(i / 48) + .5) / 32);
+    if (!hidden.some((h) => x >= h.x && x <= h.x + h.width && y >= h.y && y <= h.y + h.height)) out.push(i);
+  }
+  return out;
+}
 const canvas = typeof document === 'undefined' ? null : Object.assign(document.createElement('canvas'), { width: W, height: H });
 export function small(from: CanvasImageSource): Uint8Array {
   const g = canvas!.getContext('2d', { willReadFrequently: true })!;

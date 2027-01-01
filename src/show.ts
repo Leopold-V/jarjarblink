@@ -1,6 +1,6 @@
 import type { Found } from '../server/find.ts';
 import { fit, type Fitted } from './fit.ts';
-import { covered } from './steps.ts';
+import { covered, covers, uncovered } from './steps.ts';
 import type { SharedScreen } from './eyes.ts';
 import type { Show } from './reply.ts';
 
@@ -29,20 +29,25 @@ export class Guide {
 
   constructor(host: BuddyApp, screen: SharedScreen) { this.host = host; this.screen = screen; setInterval(() => this.watch(), 400); }
 
-  /** Looks from close by. A second, wider look when it is not where he thought. */
-  async find(show: Show): Promise<Fitted | null> {
-    // Before he flies there himself and covers part of it.
-    const whole = this.screen.copy();
+  /** Looks from close by. A second, wider look when it is not where he thought, or when the first one failed.
+   * whole: the screen before he flew anywhere, because he would cover part of it himself. */
+  async find(show: Show, whole = this.screen.copy()): Promise<Fitted | null> {
+    if (!whole) return null;
+    await this.free();
+    try { return await this.search(show, whole); } finally { this.searches--; this.waiting.shift()?.(); }
+  }
+  /** Three searches at a time: more at once only slow each other down. */
+  private searches = 0;
+  private waiting: (() => void)[] = [];
+  private async free() { while (this.searches >= 3) await new Promise<void>((r) => this.waiting.push(r)); this.searches++; }
+  private async search(show: Show, whole: HTMLCanvasElement): Promise<Fitted | null> {
     for (const part of [.36, .8]) {
-      const crop = this.screen.closeUp(show.x, show.y, part);
-      if (!crop) return null;
+      const crop = this.screen.closeUp(whole, show.x, show.y, part);
       const found = await fetch('/api/find', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Buddy': '1' }, body: JSON.stringify({ what: show.what, picture: crop.picture }), signal: AbortSignal.timeout(25_000) })
         .then((r) => (r.ok ? (r.json() as Promise<{ found: Found | null }>) : null)).catch(() => null);
-      if (!found) return null;
-      const f = found.found;
+      const f = found?.found;
       if (!f) continue;
       const place = { x: crop.x + f.x * crop.width, y: crop.y + f.y * crop.height, width: f.width * crop.width, height: f.height * crop.height };
-      if (!whole) return place;
       // Where it reaches the edge of the close-up, it goes on outside.
       const cut = { left: f.x < .025 && crop.x > 0, top: f.y < .025 && crop.y > 0, right: f.x + f.width > .975 && crop.x + crop.width < .999, bottom: f.y + f.height > .975 && crop.y + crop.height < .999 };
       return fit(whole.getContext('2d')!.getImageData(0, 0, whole.width, whole.height), place, cut);
@@ -52,12 +57,38 @@ export class Guide {
   /** Sets off towards the rough place. His thread waits until the exact one is found. */
   approach(at: { x: number; y: number }) { this.away = true; this.quietSince = performance.now(); this.host.approach(at.x, at.y); }
   /** Goes there, unless you or he moved on in the meantime. Showing the wrong place would be worse than showing none. */
-  async show(what: string, where: Promise<Fitted | null>, before: () => Promise<void>) {
-    const mine = ++this.turn, place = await where;
-    if (mine !== this.turn) return;
-    if (!place) { this.onLost(what); return; }
-    await before();
-    if (mine !== this.turn) return;
+  async show(show: Show, where: Promise<Fitted | null>, before: () => Promise<void>, whole: HTMLCanvasElement | null = null) {
+    const mine = ++this.turn;
+    this.coming = mine;
+    try {
+      let place = await where;
+      if (mine !== this.turn) return;
+      if (place) await before();
+      // You scrolled since he looked: he searches again.
+      if (place && whole && mine === this.turn && (await this.moved(place, whole))) place = await this.find(show);
+      if (mine !== this.turn) return;
+      if (!place) { this.onLost(show.what); return; }
+      this.go(place);
+    } finally { if (this.coming === mine) this.coming = 0; }
+  }
+  /** The place he is about to show, or 0 */
+  private coming = 0;
+  private async moved(place: Fitted, whole: HTMLCanvasElement) {
+    const him = await this.host.where().catch(() => null), v = this.screen.picture;
+    if (!v?.videoWidth) return false;
+    // Only what he doesn't cover himself. When he covers nearly all of it, he can't tell.
+    const free = uncovered(place, covers(him, this.at));
+    return free.length > 48 * 32 * .2 && share(this.sample(whole, whole.width, whole.height, place), this.sample(v, v.videoWidth, v.videoHeight, place), free) > .12;
+  }
+  private landed: () => void = () => {};
+  private landing: Promise<void> = Promise.resolve();
+  /** He has arrived, and you had a moment to look at it. */
+  async settled() {
+    await Promise.race([this.landing, pause(3000)]);
+    if (this.showing) await pause(this.arrived + 1400 - performance.now());
+  }
+  private go(place: Fitted) {
+    this.landing = new Promise((r) => { this.landed = r; });
     this.place = place;
     this.seen = null;
     this.changes = 0;
@@ -69,8 +100,11 @@ export class Guide {
   end() { this.back(false); }
   /** Takes his thread back and waits right there for the next step. */
   pause() { this.back(true); }
-  private back(stay: boolean) {
-    this.turn++;
+  /** What he shows is no longer there. If he is about to show the next thing, he goes on with that. */
+  private lose() { if (this.coming) this.back(true, true); else this.end(); }
+  private back(stay: boolean, goesOn = false) {
+    if (!goesOn) this.turn++;
+    this.landed();
     if (!(stay ? this.showing : this.away)) return;
     const was = this.showing;
     this.showing = false;
@@ -108,13 +142,12 @@ export class Guide {
     if (!this.seen) { if (now - this.arrived > 1300) this.seen = look; return; }
     if (this.patient) return;
     this.changes = share(this.seen, look) > (this.place.lines ? .15 : .08) ? this.changes + 1 : 0;
-    if (this.changes >= 2) this.end();
+    if (this.changes >= 2) this.lose();
   }
   private arrived = 0;
   /** The app says when he is there and his thread goes out. */
-  there() { this.quietSince = this.arrived = performance.now(); this.seen = null; }
-  private sample(from: CanvasImageSource, width: number, height: number) {
-    const p = this.place!;
+  there() { this.landed(); this.quietSince = this.arrived = performance.now(); this.seen = null; }
+  private sample(from: CanvasImageSource, width: number, height: number, p: Found = this.place!) {
     // Only its inside: his thread runs along the edge. First in full size, so that a video and a copy of it give the same picture.
     const w = Math.max(2, Math.round(p.width * width * .8)), h = Math.max(2, Math.round(p.height * height * .8));
     part.width = w; part.height = h;
@@ -124,9 +157,12 @@ export class Guide {
     return g.getImageData(0, 0, 48, 32).data;
   }
 }
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
 /** How much of two small pictures is different, from 0 to 1 */
-function share(a: Uint8ClampedArray, b: Uint8ClampedArray) {
+function share(a: Uint8ClampedArray, b: Uint8ClampedArray, only?: number[]) {
   let n = 0;
-  for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!) > 60) n++;
+  if (only) { for (const k of only) if (differs(a, b, k * 4)) n++; return n / only.length; }
+  for (let i = 0; i < a.length; i += 4) if (differs(a, b, i)) n++;
   return n / (a.length / 4);
 }
+const differs = (a: Uint8ClampedArray, b: Uint8ClampedArray, i: number) => Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!) > 60;
