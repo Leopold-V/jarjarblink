@@ -373,10 +373,17 @@ export const holdsKey = (text: string) => flatten(text).flat.search(KEYS) >= 0;
 function flatten(text: string) {
   let flat = '';
   const from: number[] = [], to: number[] = [];
-  for (let i = 0; i < text.length;) {
+  // Before `solid` no gap can begin: without this, every space of a long run would look through the next 200 again.
+  for (let i = 0, solid = 0; i < text.length;) {
     GAP.lastIndex = PIECE.lastIndex = i;
-    const gap = GAP.exec(text);
+    const gap = i < solid ? null : GAP.exec(text);
     if (gap) { i += gap[0].length; continue; }
+    if (i >= solid && (text[i] === ' ' || text[i] === '\t')) {
+      let end = i + 1;
+      while (text[end] === ' ' || text[end] === '\t') end++;
+      // GAP takes at most 200 spaces before a line break, so in a longer run only the last 200 can still belong to one.
+      solid = end - i > 200 ? end - 200 : end;
+    }
     const p = PIECE.exec(text), code = p && (p[5] ? Number(p[5]) : parseInt(p[1] ?? p[2] ?? p[3] ?? p[4]!, 16)), size = p && code! < 128 ? p[0].length : 1;
     flat += size > 1 ? String.fromCharCode(code!) : text[i]!;
     from.push(i);
