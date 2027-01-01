@@ -45,9 +45,9 @@ export class Hands {
     const stop = speaking && s.sign === 'Open_Palm';
     // These signs point up when they are meant. A hand seen from above or from the side only looks like one.
     const sign = clear && h.size >= .13 && score >= (stop ? .5 : .6) && (up || fist || s.sign.startsWith('Thumb')) && !(talking && !stop && !s.sign.startsWith('Thumb')) ? s.sign : '';
-    const shown = this.held.update(sign, now, stop ? 300 : talking ? 800 : 500, h);
+    const shown = this.held.update(sign, now, stop ? 300 : talking ? 800 : fist ? 700 : 500, h);
     // To take hold of him, the fist has to be there first and wait a moment: one that flies past is not meant.
-    if (this.fists.update(clear && fist && score >= .6 ? 'Closed_Fist' : '', now, talking ? 600 : 260, h, 2)) this.ready = true;
+    if (this.fists.update(clear && fist && score >= .6 ? 'Closed_Fist' : '', now, talking ? 600 : 420, h, 3)) this.ready = true;
     if (clear && (fist || s.fingers === 0)) this.fistAt = now;
     if (now - this.fistAt > 300) this.ready = false;
     return {
@@ -117,9 +117,10 @@ export class Smile {
       if (more < enough * .5) { this.on = false; this.endedAt = now; this.sure = 0; }
       return false;
     }
-    const counts = more > enough && facing && now - this.talkedAt > 800 && now - this.endedAt > 1500;
+    // The smoothed value lags behind, so a twitch that is already over must not go on counting.
+    const counts = more > enough && v - rest > enough * .6 && facing && now - this.talkedAt > 800 && now - this.endedAt > 1500;
     this.sure = Math.max(0, this.sure + (counts ? dt : -dt * 1.5));
-    if (this.sure < 700) return false;
+    if (this.sure < 800) return false;
     return (this.on = true);
   }
 }

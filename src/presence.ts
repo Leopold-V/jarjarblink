@@ -42,8 +42,9 @@ export class HeldSign {
     // After a long gap nobody knows what the hand did meanwhile.
     const dt = Math.min(now - this.last, 250);
     this.last = now;
-    const strayed = !!hand && !!this.at && Math.hypot(hand.x - this.at.x, hand.y - this.at.y) > .22;
-    if (this.sign && sign === this.sign && !(strayed && !this.fired)) { this.sure = Math.min(hold, this.sure + dt); this.seen++; }
+    // Once it has counted, a sign may move: only letting go ends it, or it would count twice.
+    const strayed = !this.fired && !!hand && !!this.at && Math.hypot(hand.x - this.at.x, hand.y - this.at.y) > .22;
+    if (this.sign && sign === this.sign && !strayed) { this.sure = Math.min(hold, this.sure + dt); this.seen++; }
     else if (this.sign && !strayed && (this.sure -= dt * (sign ? 3 : 1.5)) > 0) return null;
     else { this.sign = sign; this.sure = 0; this.seen = sign ? 1 : 0; this.fired = false; this.at = sign ? hand : null; }
     if (!this.sign || this.fired || this.sure < hold || this.seen < pictures) return null;

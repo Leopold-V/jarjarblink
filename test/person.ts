@@ -94,3 +94,31 @@ export function play(scene: Scene, who: { update(s: HandSight, t: number, seen: 
   for (let t = 0; t < ms; t += 1000 / fps) { const seen = at(t); out.push(...who.update(seen.hand, t, seen)); }
   return out;
 }
+
+/** You at your desk in a tiny picture, as live vision compares them. Hands and their sleeves are lighter than you. */
+const WIDE = 48, HIGH = 32;
+export function picture(r: () => number, hand: { x: number; y: number; size: number } | null, cup = false): Uint8Array {
+  const out = new Uint8Array(WIDE * HIGH * 3);
+  for (let y = 0; y < HIGH; y++) for (let x = 0; x < WIDE; x++) {
+    // What he sees is mirrored, the picture is not.
+    const hx = hand ? (1 - hand.x) / 2 * WIDE : 0, hy = hand ? (1 + hand.y) / 2 * HIGH : 0, half = hand ? hand.size / 2 * WIDE * .8 : 0;
+    const on = !!hand && Math.abs(x - hx) < half && y > hy - hand.size / 2 * HIGH, mug = cup && x > 4 && x < 14 && y > 20;
+    const v = mug ? 220 : on ? 190 : Math.abs(x - 24) < 9 && y > 8 ? 90 : 60;
+    out.fill(Math.max(0, Math.min(255, v + (r() - .5) * 6)), (y * WIDE + x) * 3, (y * WIDE + x) * 3 + 3);
+  }
+  return out;
+}
+/** How often live vision looks in a minute of a scene. He finds nothing worth saying, unless `interesting`. */
+export function looks(w: { update(p: Uint8Array, t: number, cover?: Uint8Array | null): boolean; looked(t: number): void; result(i: boolean): void }, scene: Scene, seed: number, cover: ((h: { x: number; y: number; size: number }[]) => Uint8Array | null) | null, interesting = false) {
+  const r = rng(seed), at = scene(r), times: number[] = [];
+  let hands: { x: number; y: number; size: number; t: number }[] = [];
+  for (let t = 0; t < 60_000; t += 150) {
+    const hand = at(t).hand.hand;
+    // One picture in four, the hand is not found.
+    if (hand && r() > .25) hands.push({ ...hand, t });
+    if (t % 300) continue;
+    hands = hands.filter((h) => t - h.t < 2000);
+    if (w.update(picture(r, hand), t, cover?.(hands) ?? null)) { w.looked(t); w.result(interesting); if (t > 0) times.push(t); }
+  }
+  return times.length;
+}

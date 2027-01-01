@@ -746,7 +746,8 @@ let hands = new Hands(), lips = new Lips(), smile = new Smile(), posture = new P
 /** Somebody else may sit down next, so what he learned about a face goes with it. */
 function forgetFace() { hands = new Hands(); lips = new Lips(); smile = new Smile(); posture = new Posture(); facts.clear(); seenHands = []; box = null; lipsMove = false; owes = -Infinity; }
 /** Small answers without words have their own manners: he is no mirror. */
-const facts = new Facts(), gently = new Manners(6000, 20_000), asks = new Manners(0, 60_000);
+const facts = new Facts(), gently = new Manners(6000, 20_000), smiles = new Manners(0, 20_000), asks = new Manners(0, 60_000);
+const SMILED_AT_SCREEN = 'they smiled, facing their screen, long after your last words';
 type FaceSeen = NonNullable<Extract<Sight, { kind: 'face' }>['face']>;
 let box: { at: number; is: NonNullable<FaceSeen['box']> } | null = null, seenHands: { x: number; y: number; size: number; at: number }[] = [], handAtFace = -Infinity, lipsMove = false, hisLast = -Infinity, owes = -Infinity;
 /** You are talking, to him or to anybody. His own voice in the microphone does not count. */
@@ -803,18 +804,19 @@ function person(f: FaceSeen, now: number): boolean {
   if (f.looks) lipsMove = lips.update(f.looks.jaw, now);
   const talking = youTalk(now), away = posture.update(f, now - handAtFace < 1200, talking || now - typedAt < 2500, now);
   if (away !== null && away > 4000 && !current && gently.mayTalk('back', now)) show('curious', 900);
-  if (posture.state === 'turned') facts.add(`they were turned away from you${talking ? ' and talking, so probably to somebody else' : ''}`, now);
+  if (posture.state === 'turned') facts.add(`they were turned away from you${talking ? ' and talking' : ''}`, now);
   if (f.looks && smile.update(f.looks.smile, f.facing, talking, now)) {
     const whose = belongs({ facing: f.facing, talking, silent: now - hisLast, screen: screen.on });
-    if (whose === 'him') facts.add(now - hisLast < 6000 ? 'they smiled just after your last words' : 'they smiled at you', now);
+    if (whose === 'him') facts.add(now - hisLast < 6000 ? 'they smiled just after your last words' : 'they smiled, facing you', now);
     if (whose === 'screen') {
-      facts.add('they smiled while looking at their screen, long after your last words', now);
+      facts.add(SMILED_AT_SCREEN, now);
       // He may look at what it was, in place of the next look and never more often.
       if (live && settings.screen > 0 && settings.initiative > 0 && asks.mayTalk('smile', now)) watchers.screen.ask();
     }
-    if (whose !== 'nobody' && gently.mayTalk('smile', now)) owes = now;
+    if (whose !== 'nobody' && smiles.mayTalk('smile', now)) owes = now;
   }
-  // In the middle of a sentence he finishes it first.
+  // In the middle of a sentence he finishes it first. If you still smile then, it still counts.
+  if (current && smile.on && owes > 0) owes = now;
   if (!current && now - owes < 4000) { owes = -Infinity; show('happy', 2200); }
   return posture.state === 'quiet' && posture.holds && !current;
 }
@@ -827,18 +829,20 @@ function onSight(s: Sight) {
   }
   if (s.kind === 'face') {
     const f = s.face;
-    if (now - handAt > 600) sees(f ? (!f.facing ? 'You are looking away' : smile.on ? 'You are smiling' : 'He sees you') : 'He is looking for you');
+    if (now - handAt > 600) sees(f ? (!f.facing ? 'You are looking away' : smile.on ? 'You are smiling' : posture.state === 'quiet' && posture.holds ? 'He keeps still for you' : 'He sees you') : 'He is looking for you');
     const nod = nodding.update(f?.facing ? f.pitch : null, now), shake = shaking.update(f ? f.turn : null, now);
     if (f) {
       lastActive = faceAt = now;
       const quiet = person(f, now);
-      if (now - handAt > 400) face.lookAt(quiet ? 0 : f.x * 1.4, quiet ? 0 : f.y * 1.2, 700);
+      if (now - handAt > 400 && !(quiet && face.busy)) face.lookAt(quiet ? 0 : f.x * 1.4, quiet ? 0 : f.y * 1.2, 700);
       // Your usual distance is learned slowly, so leaning in stands out.
       usualSize = usualSize ? usualSize + (f.size - usualSize) * 0.004 : f.size;
       const closer = Math.max(-1, Math.min(1, (f.size / usualSize - 1) * 2.2));
       if (!quiet) face.mirror(Math.max(-14, Math.min(14, f.tilt)), closer);
-      if (nod && !answer(true, 'you nodded')) { face.play('nod'); sees('You nodded'); }
-      if (shake && !answer(false, 'you shook your head')) { face.play('shake'); show('worried', 1200); sees('You shook your head'); }
+      // While you talk your head moves anyway. What you say with the microphone on counts more than a nod.
+      const talking = youTalk(now);
+      if (nod && !(talking && ears.on) && !answer(true, 'you nodded') && !talking) { face.play('nod'); sees('You nodded'); }
+      if (shake && !(talking && ears.on) && !answer(false, 'you shook your head') && !talking) { face.play('shake'); show('worried', 1200); sees('You shook your head'); }
     }
     const event = presence.update(!!f, now);
     if (event === 'arrived') { if (!greet(LINES[lang].there)) face.play('nod'); }
@@ -870,7 +874,7 @@ function onSight(s: Sight) {
   }
   else face.catch_('none');
   const { sign, waved } = meant;
-  if (youTalk(now) && s.hand && !meant.face) facts.add('they moved their hands while talking, which was not a sign to you', now);
+  if (youTalk(now) && s.hand && !meant.face) facts.add('they moved their hands while talking', now);
   // A hand that types, scratches or helps you talk is yours alone: he keeps looking at your face.
   if (!s.hand || !(meant.raised || sign || waved)) return;
   const appeared = now - handAt > 1500;
@@ -1007,7 +1011,7 @@ async function glance(source: 'camera' | 'screen') {
     seen: camera.on ? facts.recent(now) : [],
   };
   // You smiled at something on your screen: your face and the screen belong together. The second picture takes the place of the earlier one.
-  if (source === 'screen' && camera.on && settings.camera > 0 && body.seen!.some((f) => f.includes('looking at their screen'))) { const you = camera.glimpse(); if (you) { body.also = you; body.before = null; } }
+  if (source === 'screen' && camera.on && settings.camera > 0 && body.seen!.some((f) => f.endsWith(SMILED_AT_SCREEN))) { const you = camera.glimpse(); if (you) { body.also = you; body.before = null; } }
   before[source] = shot;
   // Only in the small view: he never changes the view by himself.
   if (source === 'screen' && guide && page.contains('simple')) body.canShow = await window.buddyApp!.canShow().catch(() => false);

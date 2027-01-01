@@ -14,7 +14,7 @@ export type GlanceRequest = {
   noticed: { text: string; ago: number }[];
   turns: Turn[];
   sinceSpoke: number;
-  /** What could be seen of the user just now, in plain words. Never numbers, never a guess about feelings. */
+  /** What could be seen of the user just now, in plain words. No measurements of a face, and never a guess about feelings. */
   seen?: string[];
   /** With the screen: the user at the same moment. Only when both are switched on, and instead of `before`. */
   also?: string;
