@@ -997,6 +997,7 @@ function deskView(on: boolean) {
   document.body.classList.toggle('computer', on);
   $('desk').hidden = $('shared').hidden = !on;
   press($('computer'), on, 'His computer');
+  press($('withHim'), !on, 'Him');
 }
 /** Lets you drag one of his files out of the app, to your desktop or into another program. */
 function carry(el: HTMLElement, name: string) {
@@ -1174,11 +1175,14 @@ desk.onEvent = (e) => {
   void speakUp();
 };
 $('computer').addEventListener('click', () => {
-  if (document.body.classList.contains('computer')) { queued = null; line.length = 0; deskView(false); sounds.play('off'); void desk.close(); return; }
   if (window.buddyApp && page.contains('simple')) simple(false);
+  if (desk.on) return deskView(true);
   startDesk();
   void desk.open();
 });
+// Looking away never switches anything off: he goes on working.
+$('withHim').addEventListener('click', () => { if (desk.yours) void desk.control(false); deskView(false); });
+$('deskOff').addEventListener('click', () => { queued = null; line.length = 0; deskView(false); sounds.play('off'); void desk.close(); });
 function startDesk() {
   deskView(true);
   $('control').hidden = !desk.ready;
@@ -1204,7 +1208,7 @@ function simple(on: boolean) {
   if (window.buddyApp) {
     // In the app's small view all buttons sit in one row.
     if (on) document.querySelector('.senses')!.append($('tune'), $('simple'), $('hide'));
-    else document.querySelector('header')!.append($('tune'), $('computer'), $('simple'), $('minimize'), $('fill'), $('hide'));
+    else document.querySelector('header')!.append($('tune'), $('simple'), $('minimize'), $('fill'), $('hide'));
   }
   // His screen has no place in the app's small view. He keeps working, and it is there again in the full one.
   if (on && window.buddyApp && desk.yours) void desk.control(false);
@@ -1470,6 +1474,10 @@ setInterval(() => {
   if (current || desk.job || performance.now() - Math.max(answeredAt, heardAt, typedAt) < 45_000) return;
   void notes.learn(turns, lang).then((learned) => { for (const l of learned) log('event', `He will remember: ${l}`); });
 }, 5000);
+
+/* His light falls on the room around him. */
+let lit = '';
+setInterval(() => { if (face.light !== lit) document.documentElement.style.setProperty('--glow', (lit = face.light)); }, 400);
 
 /* ---------- start ---------- */
 ui.say.textContent = LINES[lang].hello;

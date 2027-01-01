@@ -61,6 +61,8 @@ export class Face {
   voice: (() => number[]) | null = null;
   private glass = new Glass();
   private shape = Object.fromEntries((['w', 'h', 'arch', 'tilt', 'odd'] as const).map((k) => [k, new Spring(LOOKS.sleepy[k], 190, 17)])) as Record<'w' | 'h' | 'arch' | 'tilt' | 'odd', Spring>;
+  /** The colour of his mood */
+  get light() { return LOOKS[this.mood].bottom; }
   private top = rgb(LOOKS.sleepy.top);
   private bottom = rgb(LOOKS.sleepy.bottom);
   private gx = new Spring(0, 260, 25);

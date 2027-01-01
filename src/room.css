@@ -1,0 +1,154 @@
+/*
+ * The full view: a dark room with one light in it, and that is him.
+ * Nothing here has a box of its own unless you can press it or type in it.
+ */
+@property --glow { syntax: '<color>'; inherits: true; initial-value: #6ea6ff; }
+:root { --glow: #6ea6ff; transition: --glow 1.6s; }
+body:not(.simple) {
+  --ground: #0c0e17; --panel: #131623; --control: #1a1e2e; --line: #262b3f; --soft: #9ba3bd; --ink: #eef0f8;
+  grid-template: 52px auto minmax(0, 1fr) auto auto / minmax(0, 1fr) clamp(320px, 27vw, 420px);
+  background:
+    radial-gradient(58vw 46vh at 36% 46%, color-mix(in oklab, var(--glow) 13%, transparent), transparent 72%),
+    radial-gradient(44vw 15vh at 36% 84%, color-mix(in oklab, var(--glow) 11%, transparent), transparent 74%),
+    var(--ground);
+}
+body.computer:not(.simple) { background: radial-gradient(34vw 34vh at 88% 16%, color-mix(in oklab, var(--glow) 12%, transparent), transparent 74%), var(--ground); }
+body:not(.simple) :is(main, footer) { display: contents; }
+
+/* The top: who he is, what you look at, the window */
+body:not(.simple) header { grid-area: 1 / 1 / 2 / 3; display: grid; grid-auto-flow: column; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); grid-auto-columns: auto; gap: 4px; align-items: center; padding: 0 8px 0 20px; }
+body:not(.simple) h1 { font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
+body:not(.simple) #provider { padding-left: 10px; margin: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body:not(.simple) header #tune { justify-self: end; }
+#places { display: flex; gap: 22px; }
+#places button { position: relative; min-height: 52px; padding: 0 4px; background: none; color: var(--soft); font-size: 15px; font-weight: 550; }
+#places button:hover { background: none; color: var(--ink); }
+#places button[aria-pressed=true] { background: none; color: var(--ink); }
+/* His thread, under the place where you are */
+#places button::after { content: ''; position: absolute; inset: auto 0 9px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #7be7ff, #b39bff 55%, #ffb27a); scale: 0 1; transition: scale .35s cubic-bezier(.2, .8, .2, 1); }
+#places button[aria-pressed=true]::after { scale: 1; }
+.simple #places { display: none; }
+html:not(.app) .simple #places { display: flex; }
+/* Symbols say enough here. The words stay for screen readers, and show when you point at them. */
+body:not(.simple) header :is(#tune, #simple, .window) { display: grid; place-items: center; width: 40px; min-width: 0; min-height: 36px; padding: 0; border-radius: 9px; background: none; color: var(--soft); font-size: 0; }
+body:not(.simple) header .window[hidden] { display: none; }
+body:not(.simple) header :is(#tune, #simple, .window):hover { background: var(--control); color: var(--ink); }
+body:not(.simple) header #tune[aria-pressed=true] { background: var(--control); color: var(--ink); }
+body:not(.simple) header :is(#tune, #simple)::before, #add::before, #send::before, body:not(.simple) #hide::before, #minimize::before { content: ''; width: 18px; height: 18px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
+body:not(.simple) #simple { margin-right: 10px; }
+#minimize { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E"); }
+body:not(.simple) #fill::before { width: 11px; height: 11px; border-width: 1.6px; }
+.app body.big:not(.simple) #fill::before { width: 9px; height: 9px; box-shadow: 2.5px -2.5px 0 -1px var(--ground), 2.5px -2.5px 0 .4px currentColor; }
+
+/* Him */
+/* His light reaches beyond him, but it must never catch a click meant for something else. */
+body:not(.simple) #face canvas { pointer-events: none; }
+body:not(.simple) :is(header, .senses, #form, aside) { position: relative; z-index: 1; }
+body:not(.simple) #home { grid-area: 2 / 1 / 4 / 2; min-height: 0; }
+body:not(.simple) #stage { padding: 0 24px; }
+body:not(.simple) #say { max-width: 30em; margin: 0 auto; font-size: clamp(20px, 2.1vw, 32px); font-weight: 380; line-height: 1.28; letter-spacing: -.012em; scrollbar-width: none; }
+
+/* What he can hear and see: what is on is lit */
+body:not(.simple) .senses { grid-area: 4 / 1; flex-wrap: nowrap; justify-content: center; gap: 4px; padding: 10px 16px 4px; }
+body:not(.simple) #type { display: none; }
+body:not(.simple) .senses button { display: grid; justify-items: center; align-content: center; gap: 7px; min-width: 96px; min-height: 64px; padding: 0 8px; border-radius: 14px; background: none; color: var(--soft); font-size: 13px; font-weight: 500; line-height: 1.1; white-space: nowrap; }
+body:not(.simple) .senses button::before { content: ''; width: 22px; height: 22px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
+body:not(.simple) .senses button:hover { background: var(--control); color: var(--ink); }
+body:not(.simple) .senses button[aria-pressed=true] { background: color-mix(in oklab, var(--glow) 17%, transparent); color: color-mix(in oklab, var(--glow) 45%, #fff); }
+body:not(.simple) #note { grid-area: 5 / 1; min-height: 34px; padding: 4px 24px 12px; text-align: center; font-size: 13px; }
+
+/* The conversation, with your files and your words right under it */
+body:not(.simple) aside { grid-area: 2 / 2 / 4 / 3; background: none; border-radius: 0; padding: 0 20px 0 8px; }
+body:not(.simple) aside section { padding: 0; overflow: visible; }
+body:not(.simple) :is(#talk, #table) > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+body:not(.simple) #talk { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 8px 10px 12px 0; display: flex; flex-direction: column; }
+body:not(.simple) #log { margin-top: auto; gap: 14px; }
+#talk:not(:has(li))::after { content: 'What you say to each other appears here. He can read a file if you drop it anywhere in this window.'; margin: auto 0 0; max-width: 32ch; color: var(--soft); font-size: 14px; line-height: 1.5; }
+body:not(.simple) #log li { font-size: 15.5px; line-height: 1.5; }
+body:not(.simple) #log li.you { justify-self: end; max-width: 86%; padding: 9px 14px; border-radius: 16px 16px 4px 16px; background: color-mix(in oklab, var(--glow) 11%, var(--control)); }
+body:not(.simple) #log li.him { padding: 0; max-width: 60ch; }
+body:not(.simple) #log li.event { font-size: 13px; line-height: 1.4; }
+body:not(.simple) #log li.event + li.event { margin-top: -8px; }
+body:not(.simple) #log img { width: min(240px, 100%); border-radius: 10px; }
+
+body:not(.simple) #table { max-height: 124px; border: 0; padding: 0 10px 0 0; overflow: auto; scrollbar-width: thin; }
+body:not(.simple) #tableHint { display: none; }
+body:not(.simple) #items { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding-bottom: 10px; }
+body:not(.simple) #items:empty { display: none; }
+body:not(.simple) #items li { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; max-width: 100%; padding: 4px; border-radius: 10px; background: var(--control); font-size: 14px; }
+body:not(.simple) :is(#items img, #items i) { width: 28px; height: 28px; border-radius: 7px; font-size: 10px; line-height: 28px; background: var(--line); }
+body:not(.simple) #items button { min-height: 28px; padding: 0 9px; border-radius: 7px; background: none; color: var(--soft); font-size: 13px; }
+body:not(.simple) #items button:hover { background: var(--line); color: var(--ink); }
+
+body:not(.simple) #form { grid-area: 4 / 2; align-self: end; display: flex; align-items: center; gap: 4px; margin: 0 20px 0 8px; padding: 6px; border-radius: 18px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .2s; }
+body:not(.simple) #form:focus-within { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--glow) 65%, var(--line)); }
+body:not(.simple) #text { min-height: 44px; padding: 0 6px; border: 0; background: none; outline: 0; font-size: 16px; }
+body:not(.simple) #form button { display: grid; place-items: center; flex: none; width: 44px; min-height: 44px; padding: 0; border-radius: 13px; font-size: 0; }
+#add { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E"); }
+#send { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5.5 11.5 12 5l6.5 6.5'/%3E%3C/svg%3E"); }
+body:not(.simple) #add { background: none; color: var(--soft); }
+body:not(.simple) #add:hover { background: var(--control); color: var(--ink); }
+body:not(.simple) #form:has(#text:placeholder-shown) #send { background: var(--control); color: var(--soft); }
+.simple #add, .simple #send::before { display: none; }
+
+/* The camera picture and the lists above the conversation */
+body:not(.simple) #view { flex: none; padding: 4px 10px 14px 0; border: 0; grid-template-columns: 112px minmax(0, 1fr); align-items: center; }
+body:not(.simple) :is(#shared, #reminders) { flex: none; max-height: 168px; margin: 0 10px 10px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow: auto; scrollbar-width: thin; }
+body:not(.simple) :is(#shared, #reminders) h2 { font-size: 14px; font-weight: 600; color: var(--soft); }
+body:not(.simple) #shared .row { position: sticky; top: 0; background: var(--ground); }
+body:not(.simple) :is(#sharedItems, #reminderItems) { gap: 2px; margin-top: 2px; }
+body:not(.simple) :is(#sharedItems, #reminderItems) li { font-size: 14px; }
+body:not(.simple) :is(#shared, #reminders) button { min-height: 32px; padding: 0 10px; border-radius: 8px; background: none; color: var(--soft); font-size: 13px; }
+body:not(.simple) :is(#shared, #reminders) button:hover { background: var(--control); color: var(--ink); }
+
+/* His computer takes the room, and he watches from the corner */
+body.computer:not(.simple) #desk { grid-area: 2 / 1 / 4 / 2; display: grid; grid-template-rows: minmax(0, 1fr) 52px; gap: 0; min-height: 0; padding: 0 12px 0 20px; }
+body:not(.simple) #desk .row { order: 2; gap: 8px; }
+body:not(.simple) #desk .row button { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
+body:not(.simple) #deskOff { background: none; color: var(--soft); }
+body:not(.simple) #deskOff:hover { background: var(--control); color: var(--ink); }
+body:not(.simple) #doing { font-size: 15px; }
+body:not(.simple) #monitor { border-radius: 12px; background: #06070c; }
+body.computer:not(.simple) #home { grid-area: 2 / 2; display: grid; grid-template: auto auto / minmax(0, 1fr); gap: 10px; padding: 0 20px 12px 8px; }
+body.computer:not(.simple) #stage { grid-template: 132px auto / minmax(0, 1fr); height: auto; padding: 0; }
+body.computer:not(.simple) #say { min-height: 0; max-height: 4.2em; font-size: 16px; font-weight: 450; letter-spacing: 0; }
+body.computer:not(.simple) aside { grid-area: 3 / 2; }
+/* What he said last stands in the conversation right below */
+body.computer.hushed:not(.simple) #say { display: none; }
+
+/* His cards */
+body:not(.simple) #news { width: min(460px, 100%); padding: 16px 18px; gap: 10px; border: 0; border-radius: 18px; background: var(--panel); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--glow) 60%, var(--line)), 0 18px 50px -20px color-mix(in oklab, var(--glow) 40%, transparent); }
+body:not(.simple) #news h2 { font-size: 17px; line-height: 1.3; }
+body:not(.simple) #newsSign { gap: 8px; }
+body:not(.simple) :is(#newsSign input, #newsAnswer) { min-height: 44px; }
+body:not(.simple).news:not(.computer) #home { padding-bottom: 8px; }
+
+/* Settings take the place of the conversation */
+body.tuning:not(.simple) aside > :not(#tuning) { display: none; }
+body.tuning:not(.simple) aside { grid-area: 2 / 2 / 6 / 3; }
+body.tuning:not(.simple) :is(#form) { display: none; }
+body.tuning.computer:not(.simple) #home { display: none; }
+body:not(.simple) aside #tuning { padding: 4px 12px 24px 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+body:not(.simple) #tuning > .row:first-child { position: sticky; top: 0; z-index: 1; padding-bottom: 8px; background: linear-gradient(var(--ground) 80%, transparent); }
+body:not(.simple) #tuning h2 { font-size: 20px; font-weight: 550; }
+body:not(.simple) #tuning h3 { margin: 26px 0 8px; padding: 0; border: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
+body:not(.simple) #tuning button { min-height: 38px; font-size: 14px; }
+#languages { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; margin: 6px 0 10px; font-size: 14px; }
+#languages select { width: 100%; min-height: 40px; font-size: 14px; font-weight: 500; text-overflow: ellipsis; }
+
+@media (max-width: 860px) {
+  body:not(.simple) { grid-template: 52px minmax(160px, 38%) minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+  body:not(.simple) header { grid-area: 1 / 1; }
+  body:not(.simple) #provider { visibility: hidden; }
+  body:not(.simple) :is(#home, #desk), body.computer:not(.simple) #desk { grid-area: 2 / 1; }
+  body.computer:not(.simple) #home { display: none; }
+  body.computer.news:not(.simple) #home { display: grid; z-index: 1; align-self: end; }
+  body.computer.news:not(.simple) #stage { display: none; }
+  body:not(.simple) aside, body.computer:not(.simple) aside { grid-area: 3 / 1; padding-left: 20px; }
+  body.tuning:not(.simple) aside { grid-area: 2 / 1 / 6 / 2; }
+  body:not(.simple) #form { grid-area: 4 / 1; margin-left: 20px; }
+  body:not(.simple) .senses { grid-area: 5 / 1; }
+  body:not(.simple) .senses button { min-width: 0; flex: 1; white-space: normal; text-align: center; }
+  body:not(.simple) #note { display: none; }
+}
+body:not(.simple) #float { min-height: 36px; padding: 0 12px; background: none; color: var(--soft); font-size: 14px; }

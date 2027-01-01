@@ -22,7 +22,8 @@ export class Desk {
   onEvent: (e: JobEvent) => void = () => {};
   onStatus: (s: ComputerState) => void = () => {};
   private rfb: RFB | null = null;
-  private on = false;
+  /** Switched on, or starting */
+  on = false;
   private target: HTMLElement;
 
   constructor(target: HTMLElement) { this.target = target; }

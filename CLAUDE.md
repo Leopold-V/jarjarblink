@@ -39,6 +39,7 @@ AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11
 - News from a job (`tell` in `src/main.ts`) stays on its card until the user has seen it, because he may be muted or hidden.
 - `desktop/files.ts` brings files from his computer to the user's. Treat them as downloads: only plain documents open by themselves, nothing is ever replaced.
 - He has no frame, screen or body: only his eyes and one single thread of light, floating. Only he looks like glass. Keep the interface around him flat and quiet.
+- The full view (`src/room.css`, only under `body:not(.simple)`) is a dark room with him as its one light: `--glow` follows his mood (`Face.light`). No boxes around things that can't be pressed or typed in. "Him" and "His computer" at the top only change what you look at: only "Switch off" stops his computer. His canvas is larger than he is, so it must never catch clicks there. The small view stays in `src/style.css`.
 - His design is original: don't make him look like a known film robot, and don't imitate an actor's voice.
 - Don't add emotion detection from the camera.
 - Don't commit `.env`.
