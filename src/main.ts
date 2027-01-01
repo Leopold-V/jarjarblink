@@ -629,6 +629,7 @@ async function takeText(text: string) {
 }
 /** Something of his that you are dragging away: it must not come back to him as a gift. */
 let leaving = false;
+let onTheWay: { names: string[]; until: number } = { names: [], until: 0 };
 const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
 const hasFiles = (e: DragEvent) => !leaving && !!e.dataTransfer && (e.dataTransfer.types.includes('Files') || (!typing(e.target) && (e.dataTransfer.types.includes('text/plain') || e.dataTransfer.types.includes('text/uri-list'))));
 let beforeDrop: Mood = 'calm';
@@ -649,6 +650,8 @@ function dropped(e: DragEvent) {
   setTimeout(() => face.ripple(0, 0), 180);
   from = { x: e.clientX, y: e.clientY };
   const files = [...e.dataTransfer!.files];
+  // You let go of his file over his own window.
+  if (files.length && performance.now() < onTheWay.until && files.every((f) => onTheWay.names.includes(f.name))) return;
   // His own file, dragged out and dropped here again
   if (files.length && files.every((f) => desk.files.some((d) => d.name === f.name) && !given.has(f.name))) return;
   if (files.length) void take(files); else void takeText(textOf(e.dataTransfer));
@@ -1273,6 +1276,7 @@ setInterval(() => {
   face.ripple(0, 0);
 }, 500);
 
+desk.watchEdge(note, (names) => { onTheWay = { names, until: performance.now() + 60_000 }; });
 desk.onChange = () => {
   drawDesk();
   // Answered, by voice, by hand or in the other box

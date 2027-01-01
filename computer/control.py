@@ -1,6 +1,6 @@
 """Runs inside Buddy's computer. Takes pictures of the screen, moves the mouse, types, and holds the shared folder.
 Every request needs the token that was made when this computer started."""
-import csv, datetime, hmac, http.client, io, ipaddress, json, os, re, shutil, socket, subprocess, tempfile, threading, time, urllib.error, urllib.request
+import csv, ctypes, datetime, hmac, http.client, io, ipaddress, json, os, re, shutil, socket, subprocess, tempfile, threading, time, urllib.error, urllib.request
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -334,6 +334,61 @@ def act(a):
     return None
 
 
+def held():
+    """The addresses of what the mouse is dragging on this screen right now. Programs offer them to whoever asks during a drag."""
+    x, ulong, ptr = ctypes.CDLL("libX11.so.6"), ctypes.c_ulong, ctypes.c_void_p
+    x.XOpenDisplay.restype = ptr
+    for name in ("XInternAtom", "XGetSelectionOwner", "XDefaultRootWindow", "XCreateSimpleWindow"):
+        getattr(x, name).restype = ulong
+    # An error must not end this service.
+    quiet = ctypes.CFUNCTYPE(ctypes.c_int, ptr, ptr)(lambda *_: 0)
+    x.XSetErrorHandler.restype = ptr
+    x.XSetErrorHandler(quiet)
+    held.keep = quiet
+    d = x.XOpenDisplay(None)
+    if not d:
+        return []
+    d = ptr(d)
+    try:
+        root, atom = ulong(x.XDefaultRootWindow(d)), lambda n: ulong(x.XInternAtom(d, n.encode(), 0))
+        a, b, mask, at = ulong(), ulong(), ctypes.c_uint(), [ctypes.c_int() for _ in range(4)]
+        x.XQueryPointer(d, root, ctypes.byref(a), ctypes.byref(b), *map(ctypes.byref, at), ctypes.byref(mask))
+        drag, kind, place = atom("XdndSelection"), atom("text/uri-list"), atom("JAR_HELD")
+        if not mask.value & 256 or not x.XGetSelectionOwner(d, drag):
+            return []
+        me = ulong(x.XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, ulong(0), ulong(0)))
+        x.XConvertSelection(d, drag, kind, place, me, ulong(0))
+        x.XFlush(d)
+        event = (ctypes.c_long * 24)()
+        for _ in range(50):
+            if x.XCheckTypedWindowEvent(d, me, 31, event):
+                break
+            time.sleep(.02)
+        else:
+            return []
+        real, size, count, rest, data = ulong(), ctypes.c_int(), ulong(), ulong(), ctypes.POINTER(ctypes.c_char)()
+        x.XGetWindowProperty(d, me, place, ctypes.c_long(0), ctypes.c_long(16384), 1, ulong(0), ctypes.byref(real), ctypes.byref(size), ctypes.byref(count), ctypes.byref(rest), ctypes.byref(data))
+        text = ctypes.string_at(data, count.value).decode("utf-8", "replace") if data and size.value == 8 else ""
+        if data:
+            x.XFree(data)
+        return [line for line in text.splitlines() if line.startswith("file://")]
+    finally:
+        x.XCloseDisplay(d)
+
+
+def liftable(address, home=Path.home()):
+    """Only his ordinary files may leave with your mouse: nothing hidden, such as where his browser keeps your sign-ins."""
+    try:
+        path, home = Path(unquote(urlparse(address).path)).resolve(), home.resolve()
+        inside = path.relative_to(home).parts
+    except (ValueError, OSError):
+        return None
+    return path if inside and not any(p.startswith(".") for p in inside) and path.exists() else None
+
+
+lifted = []
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -361,6 +416,15 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/files":
                 files = [p for p in SHARED.iterdir() if p.is_file() and not p.is_symlink() and not p.name.startswith(".")]
                 return self.reply(200, [{"name": p.name, "size": p.stat().st_size, "at": p.stat().st_mtime} for p in sorted(files, key=lambda p: -p.stat().st_mtime)[:200]])
+            if method == "GET" and path == "/held":
+                found = [p for p in map(liftable, held()) if p]
+                lifted[:] = [p for p in found if p.is_file() and p.stat().st_size <= LIMIT][:10]
+                return self.reply(200, {"files": [p.name for p in lifted], "left": len(found) - len(lifted)})
+            if method == "GET" and re.fullmatch(r"/held/\d", path):
+                file = lifted[int(path[6:])] if int(path[6:]) < len(lifted) else None
+                if not file or liftable(file.as_uri()) != file or not file.is_file():
+                    return self.reply(404, {"error": "file"})
+                return self.reply(200, file.read_bytes(), "application/octet-stream")
             if path.startswith("/files/"):
                 file = shared(unquote(path[7:]))
                 if method == "PUT":
