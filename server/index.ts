@@ -6,6 +6,7 @@ import { buildPrompt, buildStep, isChatRequest, stepSystem } from './prompt.ts';
 import { WebSocketServer, createWebSocketStream } from 'ws';
 import { Computer } from './computer.ts';
 import { buildGlance, isGlanceRequest, parseGlance } from './glance.ts';
+import { CLOSED, Door } from './door.ts';
 import { buildFind, FIND, isFind, parseFind } from './find.ts';
 import { claude, warmUp } from './claude.ts';
 import { Job } from './job.ts';
@@ -27,6 +28,9 @@ const dev = process.argv.includes('--dev'), inApp = !!process.parentPort;
 const testing = dev || (inApp && process.env.BUDDY_TESTING === '1');
 const port = Number(env.PORT || 5173);
 const name = env.HIS_NAME || 'Jarjarblink';
+const door = new Door(port, env.BUDDY_KEY);
+// Docker, git and other programs that are started from here have no business with it.
+delete env.BUDDY_KEY;
 const which = env.AI_PROVIDER || 'nebius';
 if (which !== 'nebius' && which !== 'claude') throw new Error(`AI_PROVIDER must be "nebius" or "claude", not "${which}"`);
 if (which === 'claude' && !testing) throw new Error('The Claude provider is for local testing only. Use "npm run app" or "npm run dev", or set AI_PROVIDER=nebius.');
@@ -298,7 +302,7 @@ server.on('request', (req, res) => {
   if (host !== 'localhost' && host !== '127.0.0.1') return json(res, 403, { code: 'local_only' });
   if (req.url?.startsWith('/api/')) {
     // A custom header can't be sent by another website without our permission.
-    if (req.headers['x-buddy'] !== '1') return json(res, 403, { code: 'forbidden' });
+    if (req.headers['x-buddy'] !== '1' || !door.knows(req)) return json(res, 403, { code: 'forbidden' });
     if (req.url === '/api/info') return json(res, 200, { name, provider: which, ready: which === 'claude' || !!env.NEBIUS_API_KEY });
     if (req.url === '/api/chat' && req.method === 'POST') return void chat(req, res);
     if (req.url === '/api/find' && req.method === 'POST') return void find(req, res);
@@ -316,6 +320,9 @@ server.on('request', (req, res) => {
   // Your own browser comes back here from GitHub. What counts is the secret in the address, used once.
   if (req.url?.startsWith('/github/') && req.method === 'GET')
     return void account.visit(new URL(req.url, 'http://localhost')).then((p) => { res.writeHead(p.code, p.headers); res.end(p.body); }, () => json(res, 500, { code: 'failed' }));
+  const url = new URL(req.url ?? '/', 'http://localhost'), enter = req.method === 'GET' ? door.enter(url) : null;
+  if (enter) { res.writeHead(302, enter); return void res.end(); }
+  if (/^\/(index\.html)?$/.test(url.pathname) && !door.knows(req)) { res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return void res.end(CLOSED); }
   if (vite) return vite.middlewares(req, res);
   void serveBuilt(req, res);
 });
@@ -335,7 +342,7 @@ microphones.on('connection', (ws) => {
 });
 server.on('upgrade', (req, socket, head) => {
   if (!req.url?.startsWith('/api/')) return;
-  if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(req.headers.origin ?? '')) return void socket.destroy();
+  if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(req.headers.origin ?? '') || !door.knows(req)) return void socket.destroy();
   if (req.url === '/api/listen') return microphones.handleUpgrade(req, socket, head, (ws) => microphones.emit('connection', ws, req));
   if (req.url !== '/api/computer/screen' || computer.status.state !== 'ready') return void socket.destroy();
   screens.handleUpgrade(req, socket, head, (ws) => {
@@ -358,5 +365,5 @@ process.parentPort?.on('message', (e) => {
 
 server.listen(port, '127.0.0.1', () => {
   process.parentPort?.postMessage('ready');
-  console.log(`\n${name} is at his desk: http://localhost:${port}\nThinking with: ${which}${which === 'nebius' && !env.NEBIUS_API_KEY ? ' (add NEBIUS_API_KEY to .env)' : ''}\n`);
+  console.log(`\n${name} is at his desk${inApp ? '' : `: http://localhost:${port}${door.way}\nOpen him with exactly this link. It is new each time and lets in whoever has it`}\nThinking with: ${which}${which === 'nebius' && !env.NEBIUS_API_KEY ? ' (add NEBIUS_API_KEY to .env)' : ''}\n`);
 });
