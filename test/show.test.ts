@@ -4,6 +4,7 @@ import { beside, reach } from '../desktop/point.ts';
 import { buildFind, isFind, parseFind } from '../server/find.ts';
 import { buildPrompt } from '../server/prompt.ts';
 import type { ChatRequest } from '../server/types.ts';
+import { parseStep } from '../server/job.ts';
 import { buildGlance, parseGlance, type GlanceRequest } from '../server/glance.ts';
 import { uncovered } from '../src/steps.ts';
 import { MAX_SHOWS, parseReply, takeSentences } from '../src/reply.ts';
@@ -81,6 +82,13 @@ test('he shows by himself, and says how to let him when he can not see the scree
   expect(can).not.toContain('press the screen button');
   expect(app).toContain('press the screen button');
   expect(buildPrompt({ ...r, couldShow: false }, 'B').system).not.toContain('press the screen button');
+});
+test('with nothing to say he stays silent, and never reads his private lines aloud', () => {
+  const before = 'SEE: a table\nMOOD: calm\nMOVE: nod\nDRAW: none\n';
+  for (const end of ['SAY:\nPLACE:', 'SAY: \nPLACE: 512, 340: the total', '**SAY:**\n**PLACE:** nothing', 'SAY:\r\nPLACE: nothing', 'SAY: nothing PLACE: 5, 5: x', 'SAY:\n\nPLACE: nothing']) expect(parseGlance(before + end).say, end).toBeNull();
+  expect(parseGlance(`${before}SAY: This one skips a row. PLACE: 330, 152: the cell`)).toMatchObject({ say: 'This one skips a row.', place: { what: 'the cell' } });
+  expect(parseGlance('SEE:\nMOOD: calm\nMOVE:\nDRAW: cup\nSAY: A good place: the corner.')).toMatchObject({ see: '', move: null, draw: 'cup', say: 'A good place: the corner.' });
+  expect(parseStep('NOTE:\nFACT:\nDO: {"action":"see"}')).toMatchObject({ note: '', fact: '' });
 });
 test('what he notices by himself can have a place, but only on a screen he can fly over', () => {
   const g: GlanceRequest = { language: 'en', source: 'screen', now: 'data:image/jpeg;base64,AA', before: null, noticed: [], turns: [], sinceSpoke: 99 };
