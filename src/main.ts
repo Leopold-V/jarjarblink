@@ -210,7 +210,9 @@ async function begin(job: string | null, extra: string | null) {
   if (queued) { queued += `\nAlso: ${more}`; log('event', `He took note: ${more}`); return; }
   if (desk.job && (await desk.tell(more))) { log('event', `He took note: ${more}`); return; }
   // The job ended just before your words arrived: they become the next one.
-  let task = job ?? `${more} (this adds to the job you have just finished: its files are in the Shared folder)`;
+  const unfinished = job === null ? desk.unfinished : null, resume = unfinished !== null;
+  // After a problem, your words let him go on where he was.
+  let task = job ?? (resume ? `${unfinished}\nAlso: ${more}` : `${more} (this adds to the job you have just finished: its files are in the Shared folder)`);
   if (!desk.ready) {
     queued = task;
     startDesk();
@@ -220,7 +222,7 @@ async function begin(job: string | null, extra: string | null) {
     queued = null;
     if (!desk.ready) { line.length = 0; log('event', 'He could not start the job'); desk.onEvent({ kind: 'failed', text: /^Docker/.test(whyOff) ? LINES[lang].docker : LINES[lang].off }); return; }
   }
-  const ok = await desk.start(task, lang, tuneOf(settings));
+  const ok = await desk.start(task, lang, tuneOf(settings), resume);
   sounds.play(ok ? 'start' : 'trouble');
   log('event', ok ? `He started a job: ${task}` : 'He could not start the job');
 }
@@ -334,7 +336,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
       const raw = await think({
         language: lang, tune: tuneOf(settings), turns, senses, ...(notes.on ? { notes: known.map((n) => n.text) } : {}), noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
-        computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line } : null,
+        computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line, unfinished: desk.unfinished } : null,
         reminders: promised.map((x) => ({ when: moment(x, 'en'), text: x.text })),
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
         images: [...pictures, ...extra], canShow, ...(spot && extra.some((x) => x.label === 'pointed') ? { pointing: spot } : {}), couldShow: !!window.buddyApp, ...(step && walk ? { step: true } : {}), ...(walk ? { guide: { goal: walk.goal, steps: walk.steps, ...(walk.kept ? { kept: walk.kept.foreign && !inert ? { ...walk.kept, steps: [] } : walk.kept } : {}) } } : {}),

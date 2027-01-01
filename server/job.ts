@@ -168,7 +168,18 @@ export class Job {
   private listeners = new Set<() => void>();
   private answerTo: ((text: string) => void) | null = null;
 
-  constructor(task: string) { this.task = task; }
+  /** from: a job that failed. He goes on with what he did and found, instead of starting over. */
+  constructor(task: string, from: Job | null = null) {
+    this.task = task;
+    if (!from) return;
+    this.facts = [...from.facts];
+    this.added = [...from.added];
+    this.given = [...from.given];
+    this.coding = from.coding;
+    this.steps = [...from.steps, { note: 'I was interrupted here, and now I go on', action: 'check what is already done, and do not start over' }];
+  }
+  /** Ended by a problem: not finished, and not stopped by you */
+  get failed() { return this.events.at(-1)?.kind === 'failed'; }
   private emit(e: JobEvent) {
     this.events.push(e);
     if (e.kind === 'done' || e.kind === 'failed' || e.kind === 'stopped') this.over = true;

@@ -13,6 +13,8 @@ export class Desk {
   /** You have the mouse */
   yours = false;
   job: string | null = null;
+  /** The last job, if a problem ended it: he can go on with it */
+  unfinished: string | null = null;
   doing: string | null = null;
   waiting = false;
   /** The card that needs your hand: a yes, or a sign-in */
@@ -102,10 +104,11 @@ export class Desk {
     await call('/api/job/control', { yours });
   }
 
-  async start(task: string, language: string, tune: Tune): Promise<boolean> {
-    const r = await call('/api/job', { task, language, tune });
+  async start(task: string, language: string, tune: Tune, resume = false): Promise<boolean> {
+    const r = await call('/api/job', { task, language, tune, resume });
     if (!r.ok) return false;
     this.job = task;
+    this.unfinished = null;
     this.doing = null;
     this.onChange();
     void this.follow();
@@ -122,7 +125,7 @@ export class Desk {
         this.waiting = e.kind === 'ask' || !!this.needs;
         const over = e.kind === 'done' || e.kind === 'failed' || e.kind === 'stopped';
         if (e.kind === 'hand' && e.text === undefined) await this.refresh();
-        if (over) { this.job = this.doing = null; await this.refresh(); }
+        if (over) { this.unfinished = e.kind === 'failed' ? this.job : null; this.job = this.doing = null; await this.refresh(); }
         this.onChange();
         this.onEvent(e);
         if (over) return;
