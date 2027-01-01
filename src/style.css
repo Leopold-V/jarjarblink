@@ -231,7 +231,7 @@ html:not(.app) .simple #news { position: fixed; z-index: 2; inset: auto 0 128px;
 .app .simple.agree:is(.hushed, .telling):not(.typing) .senses { display: none; }
 .app .simple.agree:not(.typing) #news#news { max-height: 234px; translate: none; }
 #newsLook { margin-right: auto; }
-body:not(.simple) #newsLook, html:not(.app) #newsLook { display: none; }
+body:not(.simple) #newsLook:not(.always), html:not(.app) #newsLook:not(.always) { display: none; }
 .app .simple #newsTitle { font-size: 13px; }
 .app .simple #newsText { margin-top: 2px; font-size: 15px; line-height: 1.38; max-height: none; }
 .app .simple #news:is([data-kind=needs], [data-kind=keep]) #newsTitle { font-size: 15px; line-height: 1.3; }

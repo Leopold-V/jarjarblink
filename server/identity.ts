@@ -19,6 +19,14 @@ export function note(id: number, pem: string, now = Date.now()) {
   const t = Math.floor(now / 1000), body = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iat: t - 60, exp: t + 540, iss: String(id) })}`;
   return `${body}.${createSign('RSA-SHA256').update(body).sign(createPrivateKey(pem), 'base64url')}`;
 }
+/** One question to GitHub. It never says what GitHub answered when something went wrong: there may be a key in it. */
+export async function hub(get: typeof fetch, path: string, key: string | null, method = 'GET', body?: object): Promise<{ status: number; data: any }> {
+  const r = await get(API + path, {
+    method, redirect: 'manual', signal: AbortSignal.timeout(20_000), ...(body ? { body: JSON.stringify(body) } : {}),
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'jarjarblink', ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+  }).catch(() => { throw new NotNow('GitHub did not answer. Is the internet working?'); });
+  return { status: r.status, data: r.ok ? await r.json().catch(() => null) : null };
+}
 function readKept(text: string | null): Kept | null {
   try {
     const k = JSON.parse(text ?? 'null');
@@ -46,6 +54,8 @@ export class Account {
   private now: () => number;
   private going: { state: string; repository: string; until: number } | null = null;
   private kept: Promise<Kept | null> | null = null;
+  private key: { app: number; until: number; token: string } | null = null;
+  private bot: { app: number; id: number; login: string } | null = null;
   /** What could not be kept or made, said once more in the settings */
   private last = '';
   /** safe: null in a browser, where there is no good place for a key. home: where this server is. */
@@ -55,14 +65,7 @@ export class Account {
   private mine() {
     return (this.kept ??= this.safe!.load().then(readKept, () => { this.kept = null; throw new NotNow('The safe of your computer could not be opened, so his key is out of reach.'); }));
   }
-  /** Never says what GitHub answered: there may be a key in it. */
-  private async ask(path: string, key: string | null, method = 'GET', body?: object) {
-    const r = await this.get(API + path, {
-      method, redirect: 'manual', signal: AbortSignal.timeout(20_000), ...(body ? { body: JSON.stringify(body) } : {}),
-      headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'jarjarblink', ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    }).catch(() => { throw new NotNow('GitHub did not answer. Is the internet working?'); });
-    return { status: r.status, data: (r.ok ? await r.json().catch(() => null) : null) as any };
-  }
+  private ask(path: string, key: string | null, method = 'GET', body?: object) { return hub(this.get, path, key, method, body); }
 
   /** Starts it all. Gives back the page to open in your normal browser, where you are signed in to GitHub. */
   async begin(project: unknown): Promise<string> {
@@ -121,15 +124,24 @@ export class Account {
     return { status: r.status, id: r.data?.id as number, wide: r.data?.repository_selection === 'all', asleep: !!r.data?.suspended_at };
   }
   /** For the connector. Every key is checked again by `tokens`. */
-  async access(): Promise<{ who: Setup; keys: Tokens }> {
+  async access(known?: Awaited<ReturnType<Account['place']>>): Promise<{ who: Setup; keys: Tokens }> {
     const k = this.safe && (await this.mine());
     if (!k) throw new NotNow('He has no account on GitHub yet.');
-    const at = await this.place(k);
+    const at = known ?? (await this.place(k));
     if (at.status !== 200 || at.asleep || !Number.isSafeInteger(at.id)) throw new NotNow('He is not let into the project.');
-    const keys = tokens(repository(k.repository), (ask) => this.mint(k, at.id, ask), this.now);
-    const { data } = await this.ask(`/users/${encodeURIComponent(`${k.slug}[bot]`)}`, await keys.token());
-    return { who: setup({ repository: k.repository, bot: { id: data?.id, login: data?.login }, owner: k.owner }), keys };
+    const fresh = tokens(repository(k.repository), (ask) => this.mint(k, at.id, ask), this.now);
+    // Good for an hour. Making a new one for every question made everything slow.
+    const keys: Tokens = Object.freeze({ token: async () => {
+      if (!this.key || this.key.app !== k.id || this.now() > this.key.until) this.key = { app: k.id, until: this.now() + 45 * 60_000, token: await fresh.token() };
+      return this.key.token;
+    } });
+    const key = await keys.token();
+    // His number never changes.
+    if (this.bot?.app !== k.id) { const { data } = await this.ask(`/users/${encodeURIComponent(`${k.slug}[bot]`)}`, key); this.bot = { app: k.id, id: data?.id, login: data?.login }; }
+    return { who: setup({ repository: k.repository, bot: { id: this.bot.id, login: this.bot.login }, owner: k.owner }), keys };
   }
+  /** The project he has an account for, without asking GitHub. */
+  async project(): Promise<string | null> { return this.safe ? this.mine().then((k) => k?.repository ?? null, () => null) : null; }
 
   /** How things stand, asked of GitHub each time. */
   async look(guess = ''): Promise<Identity> {
@@ -144,7 +156,7 @@ export class Account {
       if (at.status === 404) return { ...base, stage: 'made' };
       if (at.status !== 200) return { ...base, stage: 'wrong', why: 'GitHub did not say how things stand. Try again later.' };
       if (at.asleep) return { ...base, stage: 'wrong', why: 'You suspended him on GitHub.' };
-      const { keys } = await this.access(), key = await keys.token(), repo = await this.ask(`/repos/${k.repository}`, key), main = repo.data?.default_branch;
+      const { keys } = await this.access(at), key = await keys.token(), repo = await this.ask(`/repos/${k.repository}`, key), main = repo.data?.default_branch;
       let guarded: boolean | null = null;
       if (typeof main === 'string') {
         const [branch, rules] = await Promise.all([this.ask(`/repos/${k.repository}/branches/${encodeURIComponent(main)}`, key), this.ask(`/repos/${k.repository}/rules/branches/${encodeURIComponent(main)}`, key)]);
@@ -158,7 +170,7 @@ export class Account {
   /** Forgets his key on this computer. The app on GitHub stays until you delete it there. */
   async disconnect() {
     if (!this.safe) return;
-    this.going = null;
+    this.going = this.key = this.bot = null;
     this.last = '';
     await this.safe.clear();
     this.kept = Promise.resolve(null);

@@ -316,3 +316,31 @@ body:not(.simple) :is(#form button, header #tune, header #simple, header .window
 #github .row button:last-child { background: none; color: var(--soft); }
 #github .row button:last-child:hover { background: var(--control); color: var(--ink); }
 #github .row button:only-child { margin-left: -14px; }
+
+/* Everything he wants to send, to read before you agree */
+#review { width: min(980px, calc(100vw - 48px)); height: min(900px, calc(100vh - 48px)); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 18px; background: #11141f; color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 30px 90px #000a; }
+#review[open] { display: flex; flex-direction: column; }
+#review::backdrop { background: #05070dc4; }
+#review > header { display: flex; align-items: start; justify-content: space-between; gap: 20px; padding: 20px 20px 14px 28px; }
+#review h2 { margin: 4px 0 0; font-size: 20px; font-weight: 550; line-height: 1.35; letter-spacing: -.01em; overflow-wrap: anywhere; }
+#review button { min-height: 38px; flex: none; font-size: 14px; }
+#review .pages { flex: 1; min-height: 0; overflow: auto; padding: 0 28px 24px; outline-offset: -3px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#review .words { margin: 0 0 16px; max-width: 68ch; font-size: 15px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+#review ul { margin: 0; padding: 0; list-style: none; }
+#review .facts { display: grid; gap: 3px; margin-bottom: 18px; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
+#review .facts .bad { color: #ffc48a; }
+#review .flags { margin-bottom: 18px; padding: 14px 16px; border-radius: 12px; background: #2a2118; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+#review .flags h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: #ffc48a; }
+#review .flags b { font-weight: 550; }
+#review details { margin-top: 10px; border-radius: 12px; background: #0b0d16; overflow: hidden; }
+#review summary { display: flex; justify-content: space-between; gap: 16px; padding: 11px 16px; font-size: 14px; font-weight: 500; cursor: pointer; overflow-wrap: anywhere; }
+#review summary small { flex: none; max-width: 50%; font-size: 13px; font-weight: 400; color: var(--soft); white-space: pre-wrap; }
+#review pre { margin: 0; padding: 4px 0 12px; overflow-x: auto; font: 12.5px/1.6 ui-monospace, 'Cascadia Mono', Consolas, monospace; tab-size: 2; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#review pre span { display: block; width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 16px; color: #aab2c8; white-space: pre; min-height: 1.6em; }
+#review pre .plus { background: #12301f; color: #c9f2d6; }
+#review pre .minus { background: #371b21; color: #ffd0d3; }
+#review pre .gap { color: #69718c; }
+#review > footer { display: flex; align-items: center; gap: 8px; padding: 14px 20px 16px 28px; border-top: 1px solid var(--line); }
+#review > footer p { flex: 1; margin: 0; font-size: 13.5px; color: var(--soft); }
+#review > footer .main { background: color-mix(in oklab, var(--glow) 12%, #f4f6fb); color: #12151d; }
+#review button:disabled { opacity: .55; }

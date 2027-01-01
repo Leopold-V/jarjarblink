@@ -20,6 +20,8 @@ export type ChatRequest = {
   guides?: { list: { name: string; goal: string }[]; keepable: boolean };
   /** He looks by himself between two steps of a guide */
   step?: boolean;
+  /** The project on GitHub that he has an account for. Set by the server */
+  project?: string | null;
   /** How he behaves. Without it, he is his normal self. */
   tune?: Tune;
   /** What he remembers from earlier days. Left out when remembering is switched off. */

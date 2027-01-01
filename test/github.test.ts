@@ -31,11 +31,21 @@ const card = async (f: Fake, asked: unknown = ask) => { const r = await f.rules.
 
 test('the normal way: a card, your yes, and exactly one write', async () => {
   const f = new Fake(), c = await card(f);
-  expect(c.plan).toEqual({ kind: 'change', repository: 'leo/app', branch: ask.branch, base: 'main', baseSha: sha('b'), from: sha('b'), was: null, head: sha('a'), title: `Jarjarblink: ${ask.title}`, text: `${MARK.text}${ask.text}` });
+  expect(c.plan).toEqual({ kind: 'change', repository: 'leo/app', branch: ask.branch, base: 'main', baseSha: sha('b'), from: sha('b'), was: null, head: sha('a'), draft: true, title: `Jarjarblink: ${ask.title}`, text: `${MARK.text}${ask.text}` });
   expect(f.writes).toEqual([]);
   expect(f.rules.yours.yes(c.id, c.print)).toBe(true);
   expect((await f.send(c.id, ask)).ok).toBe(true);
   expect(f.writes).toEqual([`${ask.branch} ${sha('a')}`]);
+});
+test('a draft unless his checks passed, and a yes counts only for what it was', async () => {
+  const f = new Fake();
+  f.work.passed = true;
+  const c = await card(f);
+  expect(c.plan).toMatchObject({ draft: false });
+  f.rules.yours.yes(c.id, c.print);
+  f.work.passed = false;
+  expect((await f.send(c.id, ask)).ok).toBe(false);
+  expect(f.writes).toEqual([]);
 });
 test('the repository comes from the settings and from nowhere else', async () => {
   for (const s of ['', 'leo', 'leo/app/x', 'https://github.com/leo/app', 'leo/..', 'leo/app.git', '-leo/app', 'leo/app\n', 'leo/a b']) expect(() => repository(s), s).toThrow();
