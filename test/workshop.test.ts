@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, expect, test, vi } from 'vitest';
 import { broker, repository, setup, type Remote } from '../server/github.ts';
-import { bundleHead, Copy, countOf, parseCommit, parseRaw, readAction, run, Workshop, workshopTag } from '../server/workshop.ts';
+import { bundleHead, Copy, countOf, parseCommit, parseRaw, readAction, reason, run, Workshop, workshopTag } from '../server/workshop.ts';
 import { act, matcher, open, state, type Ask, type Place } from '../workshop/tools.ts';
 
 // Each test starts git many times, which is slow on Windows.
@@ -370,4 +370,16 @@ test('closed, it does nothing, and a wrong branch never opens it', async () => {
   expect(w.status.state).toBe('off');
   expect(() => new Workshop({ repository: app, author: { name: 'a\nb', email: 'x' } })).toThrow();
   expect(() => new Workshop({ repository: app, author: me, check: [] })).toThrow();
+});
+test('he hears why something failed, without a key or the name of somebody', () => {
+  const key = `ghs_${'a1B2'.repeat(9)}`;
+  const said = reason(new Error(`docker exec failed: node:fs:440\n    return binding.readFileUtf8(path);\nError: EAGAIN: resource temporarily unavailable, read\n    at C:\\Users\\Leo Martin\\AppData\\x and /home/leo/y with ${key}\nNode.js v22`));
+  expect(said).toMatch(/^docker exec failed.*EAGAIN: resource temporarily unavailable/);
+  expect(said).not.toMatch(/ghs_a|Leo|Martin|\/leo/);
+  expect(reason(new Error('x '.repeat(5000))).length).toBeLessThanOrEqual(900);
+});
+test('what comes in is waited for, however Docker hands it over', () => {
+  // A pipe that does not wait can't be made here, so this only keeps the trap from coming back.
+  const code = readFileSync('workshop/tools.ts', 'utf8').replace(/\/\*\*[^]*?\*\//g, '');
+  expect(code).not.toMatch(/readFileSync\(0|stdio: \['inherit'/);
 });

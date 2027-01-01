@@ -18,6 +18,15 @@ export const LIMITS = { repository: 1000 * MB, bundle: 50 * MB, file: 5 * MB, fi
 /** Something that may be shown as it is. */
 export class Problem extends Error {}
 const CLOSED = 'The workshop was closed.';
+/**
+ * What went wrong, for him and for you, when it was nothing we have words for. Without keys, and without the name in a folder such as C:\Users\Leo.
+ * Only the end: that is where Docker and git say what it was.
+ */
+export function reason(e: unknown): string {
+  const text = redact(e instanceof Error ? e.message : String(e)).replace(/[a-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\\/"'`:\n]+|(?:\/home\/|\/Users\/)[^/\s"'`:]+/gi, '~').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/[^\P{C}\n]/gu, '');
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean), told = lines.filter((l) => /error|fatal|denied|failed|cannot|not found|no such/i.test(l));
+  return [...new Set([lines[0] ?? '', ...told.slice(-4), ...lines.slice(-2)])].map((l) => l.slice(0, 300)).join(' | ').slice(0, 900);
+}
 
 type Ran = { code: number; out: Buffer; err: string; ended: null | 'time' | 'size' | 'stopped' };
 type How = { cwd?: string; env?: NodeJS.ProcessEnv; input?: string | Buffer | Readable; ms?: number; most?: number; signal?: AbortSignal; heard?: (piece: Buffer) => void; tooMuch?: () => boolean };
@@ -96,6 +105,8 @@ export function bundleHead(bundle: Buffer, branch: string): { head: string; pack
   return { head: m[1]!, pack: bundle.subarray(end + 2) };
 }
 
+/** On Windows a folder can't go while a file in it is still being closed. Something left behind must never count as a failure, or hide the real one. */
+function tidy(folder: string) { try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { console.error('Left behind:', reason(e)); } }
 function sizeOf(folder: string): number {
   let size = 0;
   // Files come and go while git works.
@@ -413,7 +424,7 @@ export class Workshop {
         return this.opened;
       } catch (e) {
         await this.sweep().catch(() => {});
-        const shown = life.signal.aborted ? CLOSED : e instanceof Problem ? e.message : 'The workshop could not open. The terminal shows why.';
+        const shown = life.signal.aborted ? CLOSED : e instanceof Problem ? e.message : `The workshop could not open. ${reason(e)}`;
         if (!(e instanceof Problem) && !life.signal.aborted) console.error('The workshop could not open:', e instanceof Error ? e.message : e);
         // Closed on purpose is not a failure.
         this.status = life.signal.aborted ? { state: 'off', detail: '' } : { state: 'failed', detail: shown };
@@ -438,7 +449,7 @@ export class Workshop {
       const file = join(temp, 'code.bundle');
       await this.copy.pack(start, file, signal);
       await this.inside(['open', branch], { input: createReadStream(file), ms: LIMITS.git });
-    } finally { rmSync(temp, { recursive: true, force: true }); }
+    } finally { tidy(temp); }
     return { branch, from, head: start };
   }
   /** Installs the workshop when it is new, or when the packages of the main branch have changed. */
@@ -463,7 +474,7 @@ export class Workshop {
       } });
       if (r.ended === 'stopped') throw new Problem(CLOSED);
       if (r.code || r.ended) throw new Error(`docker build stopped:\n${last}`);
-    } finally { rmSync(temp, { recursive: true, force: true }); }
+    } finally { tidy(temp); }
     // Each is large, and only the newest is of any use.
     if (old.length) await this.docker(['image', 'rm', ...old]);
     return tag;
@@ -493,7 +504,7 @@ export class Workshop {
       } catch (e) {
         if (e instanceof Problem) return { ok: false, text: e.message };
         console.error('The workshop:', e instanceof Error ? e.message : e);
-        return { ok: false, text: 'That did not work. The terminal of your colleague shows why.' };
+        return { ok: false, text: `That did not work. ${reason(e)}` };
       }
     });
   }
