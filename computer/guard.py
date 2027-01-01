@@ -7,9 +7,68 @@ from urllib.parse import urlparse
 
 from browse import popup
 
+# Which words do something. This part needs no page, so test/hub.test.ts runs it as it is.
+RULES = r"""
+const words = (list) => new RegExp(`(?<![\\p{L}\\d])(?:${list})(?![\\p{L}\\d])`, 'iu');
+const DOES = words([
+  "send|resend|publish|post|tweet|buy|pay|purchase|place (?:your |my |the )?order|order(?: now)?(?! by)|book(?: now)?|reserve|donate|transfer|sign ?up|register|create (?:an |my |your |a )?(?:new |free )?account|subscribe|unsubscribe|join|accept|agree|consent|authori[sz]e|allow|approve|confirm|submit|delete|remove|erase|empty|deactivate|cancel (?:my |your |the )?(?:subscription|order|booking|reservation|plan|account|membership)|apply now|sign (?:here|now|document)|withdraw|place bid|upgrade|start (?:my |your )?(?:free )?trial",
+  "merge (?:pull|merge) requests?|^merge$|(?:squash|rebase|confirm|enable) (?:and |auto-?)?merge|confirm (?:squash|rebase) and merge|commit changes|push (?:to|changes|commits?)|create (?:a |draft )?(?:pull|merge) request|request changes|re-?open|run (?:workflow|pipeline)|close (?:issue|(?:pull|merge) request)",
+  "envoyer|renvoyer|envoie|publier|poster|tweeter|acheter|payer|commander|passer (?:la |ma |votre )?commande|réserver|faire un don|virer|transférer|s['’]inscrire|je m['’]inscris|créer (?:un |mon |votre |ton )?(?:nouveau )?compte|s['’]abonner|je m['’]abonne|se désabonner|désabonner|désinscrire|rejoindre|accepter|j['’]accepte|autoriser|approuver|confirmer|je confirme|valider|soumettre|supprimer|effacer|retirer|vider|résilier|annuler (?:la |ma |mon |votre |l['’])?(?:commande|réservation|abonnement|compte)|signer|enchérir|postuler",
+  "fusionner (?:la |une )?(?:demande|pull request|merge request)|^fusionner$|valider les modifications|créer une (?:pull request|merge request|demande)|demander des (?:modifications|changements)|rouvrir|fermer (?:le ticket|l['’]issue|la (?:demande|pull request|merge request))|exécuter le workflow",
+  "senden|absenden|veröffentlichen|kaufen|jetzt kaufen|bezahlen|bestellen|buchen|registrieren|konto erstellen|abonnieren|akzeptieren|zustimmen|bestätigen|löschen|entfernen|^zusammenführen$|(?:pull|merge)[ -]request (?:erstellen|zusammenführen|schließen)|änderungen (?:committen|anfordern)|(?:issue|ticket) schließen|wieder öffnen",
+  "enviar|publicar|comprar|pagar|reservar|registrarse|crear (?:una )?cuenta|criar conta|suscribirse|aceptar|aceitar|confirmar|eliminar|excluir|borrar|^fusionar$|fusionar (?:la )?(?:pull request|solicitud)|confirmar cambios|solicitar cambios|solicitar alterações|crear (?:una )?(?:pull request|solicitud)|criar pull request|reabrir",
+  "invia|pubblica|acquista|paga|prenota|registrati|accetta|conferma|elimina|verzenden|kopen|betalen|boeken|accepteren|bevestigen|verwijderen|^unisci$|unisci (?:la )?pull request|richiedi modifiche|riapri|^samenvoegen$|pull request (?:samenvoegen|maken)|wijzigingen (?:aanvragen|vastleggen)|heropenen"].join('|'));
+// A link that only leads to another page may be called "Book" or "Subscribe" without doing it.
+const LINK = words("unsubscribe|delete|confirm|pay|désabonner|désinscrire|supprimer|confirmer|payer|löschen|bestätigen|eliminar|confirmar");
+const SEARCH = /search|recherch|such(e|en)|buscar|cerca|zoek|query|(^|[^a-z])q([^a-z]|$)|filter|filtr/i;
+// GitHub changes things with words that are harmless elsewhere ("Close", "Star", "Watch"). So there it is the other way round:
+// what only reads or opens something is known and free, and everything else asks.
+const hubHost = (host) => /^(?:[a-z0-9_-]+\.)*github\.com$/i.test(String(host).replace(/\.$/, ''));
+const HUB_DOES = words([
+  "merge|squash|rebase|commit|push|fork|star|unstar|watch|unwatch|follow|unfollow|close|re-?open|comment|reply|create|approve|request (?:changes|review)|submit|start (?:a )?review|delete|publish|run (?:workflow|job)|re-?run|revert|update branch|save|enable|disable|lock|unlock|pin|unpin|convert|transfer|archive|unarchive|rename|resolve|unresolve|mark (?:as|all)|ready for review|cancel (?:workflow|run)|dismiss (?:review|alert)|hide comment|ignore",
+  "fusionner|valider|pousser|dupliquer|bifurquer|suivre|ne plus suivre|fermer|rouvrir|commenter|répondre|créer|approuver|demander des (?:modifications|changements)|publier|exécuter|relancer|enregistrer|activer|désactiver|verrouiller|épingler|archiver|renommer|résoudre|marquer",
+  "zusammenführen|committen|pushen|forken|beobachten|schließen|wieder öffnen|kommentieren|antworten|erstellen|genehmigen|änderungen anfordern|veröffentlichen|ausführen|speichern|aktivieren|deaktivieren|archivieren|umbenennen",
+  "fusionar|bifurcar|seguir|cerrar|fechar|reabrir|comentar|responder|crear|criar|aprobar|aprovar|solicitar cambios|solicitar alterações|ejecutar|executar|guardar|salvar|activar|desactivar|archivar",
+  "unisci|segui|chiudi|riapri|commenta|rispondi|crea|approva|richiedi modifiche|esegui|salva|attiva|disattiva|samenvoegen|volgen|sluiten|heropenen|reageren|beantwoorden|maken|goedkeuren|wijzigingen aanvragen|uitvoeren|opslaan"].join('|'));
+// Begins like this: it shows something, or takes it along. What comes after is only what it is about ("View commit", "Copy comment link").
+const READS = /^(?:show|view|see|expand|collapse|copy|copied|download|raw|blame|history|preview|load|toggle|sort|filter|search|find|go to|jump to|next|previous|older|newer|back|scroll|zoom|wrap|resize|unified|split|open (?:menu|navigation|global navigation|user navigation|search|sidebar|file tree|details|command palette|actions menu)|switch (?:branch|branches|tag|to)|(?:not )?viewed|skip|select (?:all|a? ?file|a? ?line)|refresh|more(?: (?:actions|options|details))?|quote reply|(?:afficher|voir|développer|réduire|replier|déplier|copier|télécharger|historique|aperçu|charger|trier|filtrer|rechercher|chercher|aller à|suivant|précédent|ouvrir (?:le menu|la recherche)|plus d['’](?:actions|options))|(?:anzeigen|einblenden|ausblenden|kopieren|herunterladen|verlauf|vorschau|sortieren|filtern|suchen|weiter|zurück)|(?:mostrar|ver|copiar|descargar|baixar|historial|ordenar|filtrar|buscar|siguiente|anterior)|(?:mostra|visualizza|copia|scarica|cronologia|ordina|filtra|cerca|toon|bekijk|kopieer|downloaden|geschiedenis|sorteren|filteren|zoeken))(?![\p{L}\d])/iu;
+// Opens something to write in. Sending it is another button.
+const OPENS = /^(?:edit|new (?:issue|pull request|branch|file|release|repository|discussion)|write|hide(?! comment)|modifier|nouveau|nouvelle|écrire|masquer(?! le commentaire)|bearbeiten|editar|modifica|bewerken)(?![\p{L}\d])/iu;
+const SHUT = /^(?:close|dismiss|fermer|schließen|cerrar|fechar|chiudi|sluiten|[x×✕])(?: (?:this |the |la |le |cette |ce )?(dialog|menu|window|panel|sidebar|side panel|search|notice|message|banner|alert message|navigation|file tree|tooltip|dialogue|fenêtre|panneau|recherche|bannière))?$/i;
+const CANCEL = /^(?:cancel|annuler|abbrechen|cancelar|annulla|annuleren)$/i;
+// Lists that only change what you look at
+const SIGHTS = /^(?:switch branch|switch tag|sort|filter(?! labels| milestones| projects)|order by|go to|jump to|view options|diff (?:view|settings)|display|changer de branche|trier|filtrer|sortieren|ordenar|ordina|sorteren)/i;
+const MAKES = /^(?:create|créer|erstellen|neu|crear|criar|crea|maken)(?![\p{L}\d])/iu;
+const TICKS = /^(?:select|viewed|show|hide|ignore whitespace|sélectionner|vu|afficher|masquer|auswählen|seleccionar|seleziona|selecteren)(?![\p{L}\d])/iu;
+const hubSettings = (path) => /^\/(?:settings|account|sessions|(?:organizations|enterprises)\/[^/]+\/settings|[^/]+\/[^/]+\/settings)(?:\/|$)/i.test(path);
+// f: what the page shows of this control. true: his colleague has to say yes first.
+const hubAsks = (f) => {
+  const label = (f.label || '').trim(), all = label + ' | ' + (f.text || ''), does = HUB_DOES.test(all) || DOES.test(all);
+  if (f.method) return true;
+  if (f.kind === 'link') return /\/(?:unsubscribe[\w-]*|logout)(?:\/|$)/i.test(f.to || '');
+  if (/^(?:tree|tab|summary)$/.test(f.kind) || (f.search && !does)) return false;
+  if (f.login && !does) return false;
+  if (/^(?:not )?viewed$|^vu$/i.test(label)) return false;
+  if (f.kind === 'pick') return f.settings || f.auto || f.task || !(f.saves || TICKS.test(label));
+  if (!f.post && SIGHTS.test(f.list || '') && !MAKES.test(label)) return false;
+  // What is in a list may be called anything: a label can have the name "search".
+  if (f.kind === 'option') return !f.opens;
+  // Words of a text or of a program are only there to be read. An ordinary box counts when it reacts to the mouse, and a line number only marks a line.
+  if (f.kind === 'plain' && (/^[\d\s+-]+$/.test(label) || (f.prose && !f.pointer))) return false;
+  const sends = f.submit && f.post, shut = SHUT.exec(label);
+  if (shut) return sends || !(shut[1] || f.boxed);
+  if (sends) return true;
+  if (CANCEL.test(label) || f.opens || f.toolbar || READS.test(label) || (OPENS.test(label) && !f.submit)) return false;
+  if (does) return true;
+  if (f.open || f.get) return false;
+  return f.kind !== 'plain' || !!f.pointer;
+};
+"""
+
 # Finds what an action would do. how: "number", "point" (on the screen) or "focus" (what has the keyboard).
+# enter: false for a click, true for the key Enter, "pick" for a choice in a list, "drop" for the end of a drag.
 WHAT = r"""
-const [how, a, b, enter] = arguments;
+let [how, a, b, enter] = arguments;
 const tidy = (t, n = 80) => (t || '').replace(/\s+/g, ' ').trim().slice(0, n);
 const shown = (e) => e.getClientRects().length > 0;
 const deep = (root, find) => { let e = find(root); while (e && e.shadowRoot) { const inner = find(e.shadowRoot); if (!inner || inner === e) break; e = inner; } return e; };
@@ -20,16 +79,7 @@ if (e.tagName === 'IFRAME' || e.tagName === 'FRAME') return { state: 'frame', e 
 const up = (from, what) => { for (let n = from; n; n = n.parentElement || (n.getRootNode() || {}).host) if (n.matches && n.matches(what)) return n; return null; };
 const name = (x) => tidy(x.getAttribute('aria-label') || (x.getAttribute('aria-labelledby') || '').split(/\s+/).map((i) => i && (document.getElementById(i) || {}).innerText || '').join(' ').trim() || (/^(submit|button|reset)$/.test(x.type || '') && x.tagName === 'INPUT' ? x.value : '') || x.innerText || x.title || x.getAttribute('data-tooltip') || x.alt || (x.querySelector('img[alt]') || {}).alt || (x.querySelector('svg title') || {}).textContent || '');
 const field = (x) => tidy(x.getAttribute('aria-label') || (x.labels && x.labels[0] && x.labels[0].innerText) || x.placeholder || x.getAttribute('data-placeholder') || x.name || x.id || '', 40);
-const words = (list) => new RegExp(`(?<![\\p{L}\\d])(?:${list})(?![\\p{L}\\d])`, 'iu');
-const DOES = words([
-  "send|resend|publish|post|tweet|buy|pay|purchase|place (?:your |my |the )?order|order(?: now)?(?! by)|book(?: now)?|reserve|donate|transfer|sign ?up|register|create (?:an |my |your |a )?(?:new |free )?account|subscribe|unsubscribe|join|accept|agree|consent|authori[sz]e|allow|approve|confirm|submit|delete|remove|erase|empty|deactivate|cancel (?:my |your |the )?(?:subscription|order|booking|reservation|plan|account|membership)|apply now|sign (?:here|now|document)|withdraw|place bid|upgrade|start (?:my |your )?(?:free )?trial",
-  "envoyer|renvoyer|envoie|publier|poster|tweeter|acheter|payer|commander|passer (?:la |ma |votre )?commande|réserver|faire un don|virer|transférer|s['’]inscrire|je m['’]inscris|créer (?:un |mon |votre |ton )?(?:nouveau )?compte|s['’]abonner|je m['’]abonne|se désabonner|désabonner|désinscrire|rejoindre|accepter|j['’]accepte|autoriser|approuver|confirmer|je confirme|valider|soumettre|supprimer|effacer|retirer|vider|résilier|annuler (?:la |ma |mon |votre |l['’])?(?:commande|réservation|abonnement|compte)|signer|enchérir|postuler",
-  "senden|absenden|veröffentlichen|kaufen|jetzt kaufen|bezahlen|bestellen|buchen|registrieren|konto erstellen|abonnieren|akzeptieren|zustimmen|bestätigen|löschen|entfernen",
-  "enviar|publicar|comprar|pagar|reservar|registrarse|crear (?:una )?cuenta|criar conta|suscribirse|aceptar|aceitar|confirmar|eliminar|excluir|borrar",
-  "invia|pubblica|acquista|paga|prenota|registrati|accetta|conferma|elimina|verzenden|kopen|betalen|boeken|accepteren|bevestigen|verwijderen"].join('|'));
-// A link that only leads to another page may be called "Book" or "Subscribe" without doing it.
-const LINK = words("unsubscribe|delete|confirm|pay|désabonner|désinscrire|supprimer|confirmer|payer|löschen|bestätigen|eliminar|confirmar");
-const SEARCH = /search|recherch|such(e|en)|buscar|cerca|zoek|query|(^|[^a-z])q([^a-z]|$)|filter|filtr/i;
+RULES
 const WRITE = /message|messag|comment|reply|répon|respon|chat|write|écri|post|tweet|nachricht|mensaje/i;
 const editable = (x) => x.isContentEditable || x.tagName === 'TEXTAREA' || (x.getAttribute('role') === 'textbox' && x.tagName !== 'INPUT');
 const inputs = (box) => [...box.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=image]),textarea,select,[contenteditable=true],[contenteditable=""],[role=textbox]')].filter(shown);
@@ -48,9 +98,12 @@ const answer = (kind, label, from) => {
   if (!about.length) { const line = up(from, 'li,tr,article,[role=row],[role=listitem],[role=dialog],dialog'); if (line) about.push(tidy(line.innerText, 160)); }
   return { state: 'ask', kind, label: tidy(label, 60) || '?', about };
 };
+// Some sites make links that send something instead of only opening a page.
+const sends = (x) => { const m = x.getAttribute('data-method') || x.getAttribute('data-turbo-method'); return !!m && !/^get$/i.test(m); };
 const press = (x) => {
+  if (HUB) return hub(x);
   const form = x.form || up(x, 'form'), label = name(x), start = label.slice(0, 60);
-  const link = x.tagName === 'A' && /^https?:/.test(x.href || '') && x.getAttribute('role') !== 'button' && !x.hasAttribute('onclick') && new URL(x.href).href.split('#')[0] !== location.href.split('#')[0];
+  const link = x.tagName === 'A' && /^https?:/.test(x.href || '') && x.getAttribute('role') !== 'button' && !x.hasAttribute('onclick') && !sends(x) && new URL(x.href).href.split('#')[0] !== location.href.split('#')[0];
   if (link) return LINK.test(start) && label.length < 40 ? answer('press', label, x) : { state: 'free' };
   if (form && searching(form)) return { state: 'free' };
   if (/filter|filtre/i.test(label) || /^(no|non|don['’]?t|do not|ne pas|sans|not now|pas maintenant|later|plus tard)(?![\p{L}])/iu.test(label)) return { state: 'free' };
@@ -60,10 +113,57 @@ const press = (x) => {
   if (submits && !logging(form) && personal(form)) return answer('press', label || 'OK', x);
   return { state: 'free' };
 };
+const CONTROL = 'button,a,input,summary,label,textarea,select,[role=button],[role=link],[role=menuitem],[role=option],[role=tab],[contenteditable=true],[onclick]', HUB = hubHost(location.hostname);
+const HUB_CONTROL = CONTROL + ',[role=menuitemradio],[role=menuitemcheckbox],[role=treeitem],[role=checkbox],[role=radio],[role=switch]';
+const typed = (x) => editable(x) || (x.tagName === 'INPUT' && !/^(submit|button|image|reset|checkbox|radio|file|range|color)$/.test(x.type));
+// The list or window a control stands in, and what it is called. A list without a name has that of the window around it.
+const around = (x) => up(x.parentElement, '[role=menu],[role=listbox],[role=dialog],dialog,details-menu,[popover]');
+const named = (x) => { for (; x; x = around(x)) { const by = document.getElementById((x.getAttribute('aria-labelledby') || '').split(/\s+/)[0] || '\0'), t = tidy(x.getAttribute('aria-label') || (by || x.querySelector('h1,h2,h3,[class*=title]') || {}).innerText); if (t) return t; } return ''; };
+function hub(x) {
+  if (x.tagName === 'LABEL' && x.control) x = x.control;
+  if (typed(x)) return { state: 'free' };
+  let role = x.getAttribute('role') || '';
+  // An entry of a list often only wraps the real link or button.
+  if (/^(option|menuitem|menuitemradio|menuitemcheckbox)$/.test(role) && !/^(A|BUTTON)$/.test(x.tagName)) { const inside = x.querySelectorAll('a[href],button'); if (inside.length === 1) x = inside[0]; }
+  const form = x.form || up(x, 'form'), submit = !!form && ((x.tagName === 'BUTTON' && x.type === 'submit') || (x.tagName === 'INPUT' && /^(submit|image)$/.test(x.type)));
+  const post = !!form && /^post$/i.test((submit && x.getAttribute('formmethod')) || form.getAttribute('method') || ''), goes = form && (x.getAttribute('formaction') || form.getAttribute('action'));
+  const pick = x.tagName === 'SELECT' || (x.tagName === 'INPUT' && /^(checkbox|radio|range|color)$/.test(x.type)) || /^(checkbox|radio|switch)$/.test(role), label = (pick && x.labels && x.labels[0] && tidy(x.labels[0].innerText)) || name(x) || (pick ? field(x) : '');
+  const address = x.tagName === 'A' && /^https?:$/.test(x.protocol) ? x.pathname : null, same = address !== null && x.href.split('#')[0] === location.href.split('#')[0], acts = HUB_DOES.test(label) || DOES.test(label);
+  const link = address !== null && role !== 'button' && !x.hasAttribute('onclick') && !(/#$/.test(x.href) || (same && x.hash && acts));
+  // Somewhere else the ordinary rules for links count.
+  if (link && !sends(x) && !hubHost(x.hostname)) return LINK.test(label.slice(0, 60)) && label.length < 40 ? answer('press', label, x) : { state: 'free' };
+  const menu = around(x), popup = x.getAttribute('aria-haspopup'), command = x.getAttribute('command') || '';
+  const asks = hubAsks({
+    label, text: tidy(x.innerText), to: address || '', method: sends(x), submit, post, get: submit && !post && !!goes && !/^javascript:/i.test(goes),
+    kind: link ? 'link' : pick ? 'pick' : role === 'treeitem' ? 'tree' : role === 'tab' ? 'tab' : x.tagName === 'SUMMARY' ? 'summary' : /^(option|menuitemradio|menuitemcheckbox)$/.test(role) ? 'option' : x.matches(HUB_CONTROL.replace(',[onclick]', '')) ? 'button' : 'plain',
+    opens: (!!popup && popup !== 'false') || /^(show-modal|show-popover|toggle-popover)$/.test(command) || x.hasAttribute('popovertarget') || x.hasAttribute('data-show-dialog-id'), open: x.hasAttribute('aria-expanded'),
+    boxed: !!up(x, 'dialog,[role=dialog],[role=alertdialog],[role=menu],[popover],[role=alert],[role=status],.flash,details-dialog,[class*=Overlay],[class*=Banner],[class*=SelectMenu]'), list: named(menu),
+    settings: hubSettings(location.pathname), auto: x.matches('[data-auto-submit],[data-autosubmit],.js-auto-submit,[onchange]') || !!(form && form.matches('[data-auto-submit],[data-autosubmit],.js-auto-submit,[data-autosubmit-form]')), task: x.matches('.task-list-item-checkbox') || !!up(x, '.task-list-item,.contains-task-list,.markdown-body'),
+    saves: !!form && [...form.elements].some((y) => /^(submit|image)$/.test(y.type) && shown(y)), toolbar: !!up(x, 'markdown-toolbar,[role=toolbar][aria-label*=ormat]'), search: !!form && !post && searching(form), login: submit && logging(form),
+    pointer: getComputedStyle(x).cursor === 'pointer' || x.hasAttribute('onclick'), prose: !!up(x, '.markdown-body,pre,code,table'),
+  });
+  return asks ? answer('press', label, x) : { state: 'free' };
+}
+function hubEnter(x) {
+  // In a list you type in, Enter takes the entry that is lit up.
+  const lit = x.getAttribute('aria-activedescendant'), entry = lit && (x.getRootNode().getElementById ? x.getRootNode() : document).getElementById(lit);
+  if (entry) return hub(up(entry, HUB_CONTROL) || entry);
+  if (editable(x)) return answer('enter', field(x) || '…', x);
+  const form = x.form, post = !!form && /^post$/i.test(form.getAttribute('method') || '');
+  if (!typed(x)) return x.tagName === 'INPUT' && form && /^(checkbox|radio)$/.test(x.type) ? answer('enter', field(x) || '…', x) : hub(x);
+  if (form && logging(form)) return { state: 'free' };
+  const about = [x.name, x.id, field(x)].join(' '), menu = around(x), looks = (SEARCH.test(about) || /go to|jump|find|aller à/i.test(about)) && !/creat|cré|neu|nuev|nuov|nieuw/i.test(about);
+  if (!post && looks && ((form && searching(form)) || !menu || SIGHTS.test(named(menu)) || SIGHTS.test(field(x)))) return { state: 'free' };
+  return answer('enter', field(x) || '…', x);
+}
+if (enter === 'drop') { if (HUB) return answer('press', 'drag and drop', e); enter = false; }
+// Filling something in: only a field takes words. On anything else they would be key presses.
+if (enter === 'pick') return typed(e) ? { state: 'free' } : HUB ? hub(e) : /^(SELECT|INPUT)$/.test(e.tagName) && !/^(submit|button|image|reset)$/.test(e.type) ? { state: 'free' } : press(e);
 if (how !== 'focus') {
-  const x = up(e, 'button,a,input,summary,label,textarea,select,[role=button],[role=link],[role=menuitem],[role=option],[role=tab],[contenteditable=true],[onclick]') || plain(e);
+  const x = up(e, HUB ? HUB_CONTROL : CONTROL) || plain(e);
   if (!x) return { state: 'free' };
   if (enter) return enterIn(x);
+  if (HUB) return hub(x);
   if (editable(x) || (x.tagName === 'INPUT' && !/^(submit|button|image|reset)$/.test(x.type)) || x.tagName === 'SELECT') return { state: 'free' };
   return press(x.tagName === 'LABEL' && x.control ? x.control : x);
 }
@@ -73,6 +173,7 @@ function plain(x) {
   return x === document.body || x === document.documentElement || (x.innerText || '').trim().length > 60 ? null : x;
 }
 function enterIn(x) {
+  if (HUB) return hubEnter(x);
   if (editable(x)) return answer('enter', field(x) || '…', x);
   if (x.tagName === 'INPUT' && !/^(submit|button|image|reset|checkbox|radio)$/.test(x.type)) {
     const form = x.form;
@@ -83,9 +184,9 @@ function enterIn(x) {
   return press(x);
 }
 if (enter) return enterIn(e);
-if (e === document.body || e === document.documentElement) return { state: 'none', here: document.hasFocus() };
-return { state: editable(e) || e.tagName === 'INPUT' || e.tagName === 'SELECT' ? 'field' : 'other', here: document.hasFocus() };
-"""
+if (e === document.body || e === document.documentElement) return { state: 'none', here: document.hasFocus(), hub: HUB };
+return { state: (HUB ? typed(e) : editable(e) || e.tagName === 'INPUT' || e.tagName === 'SELECT') ? 'field' : 'other', here: document.hasFocus(), hub: HUB, line: e.tagName === 'INPUT' && typed(e), picks: HUB && (e.tagName === 'SELECT' || e.type === 'radio') };
+""".replace("RULES", RULES)
 
 # The boxes of a sign-in: a name, a password, a code. Never a new account and never a payment.
 SIGN = r"""
@@ -134,8 +235,15 @@ return n;
 """
 WIDTH = 1280
 CODES = re.compile(r"[\ue000-\uf8ff\r\n\t\0]")
-ENTER = re.compile(r"(^|\+)(Return|KP_Enter|ISO_Enter|Linefeed)$")
-PRESS = re.compile(r"(^|\+)(space|Return|KP_Enter|ISO_Enter|Linefeed)$")
+ENTER = re.compile(r"(^|\+)(return|enter|(kp|iso|3270)_enter|linefeed)$", re.I)
+PRESS = re.compile(r"(^|\+)((kp_)?space|return|enter|(kp|iso|3270)_enter|linefeed)$", re.I)
+# A key by its number could be any key, also Enter.
+NUMBER = re.compile(r"(^|\+)(0x\w*|\d{2,}|U[0-9a-f]{3,})(\+|$)", re.I)
+WITH = re.compile(r"(^|\+)(ctrl|control|alt|super|meta|hyper)(_[lr])?\+", re.I)
+CHOICE = re.compile(r"^(KP_)?(Up|Down|Left|Right|Home|End|Page_Up|Page_Down|Prior|Next)$")
+# On GitHub every letter can be a shortcut, such as "e" for done. These keys only move.
+MOVES = re.compile(r"^((shift|Shift_[LR])\+)?((KP_)?(Up|Down|Left|Right|Home|End|Page_Up|Page_Down|Prior|Next|Tab|Delete)|ISO_Left_Tab|Escape|BackSpace|F\d+)$")
+SHORTCUTS = 'no field is selected: "tap" one first. Shortcuts of a page are off, because they can send or delete'
 TOOLS = re.compile(r"^(F12|(ctrl|control|Control_L)\+(shift|Shift_L)\+[ijkcemIJKCEM]|(shift|Shift_L)\+(ctrl|control|Control_L)\+[ijkcemIJKCEM]|(shift|Shift_L)\+F\d+|(ctrl|control)\+[uU]|F10|Menu|Alt_[LR]|alt|(alt|Alt_L)\+[a-zA-Z])$")
 OWN = "the menus of the browser itself are off for you: use \"go\", \"tap\" and \"back\""
 
@@ -278,24 +386,43 @@ class Guard:
                 return None
             if TOOLS.match(keys):
                 raise ValueError("these tools of the browser are switched off")
+            if NUMBER.search(keys):
+                raise ValueError('write the name of the key, such as "Return"')
             # The key before this one may still be on its way, such as Tab: what counts is where this one will land.
             time.sleep(.25)
             self.front()
             text = str(a.get("text", ""))
-            enter = bool(ENTER.search(keys)) and not re.search("shift", keys, re.I) or kind == "type" and re.search(r"[\r\n]", text)
+            # Shift with Enter is only a new line. With Ctrl as well it sends: on GitHub it also closes the issue.
+            enter = bool(ENTER.search(keys)) and (not re.search("shift", keys, re.I) or bool(WITH.search(keys))) or kind == "type" and re.search(r"[\r\n]", text)
             if enter or PRESS.search(keys):
                 found = self.what("focus", enter=True) if enter else self.what("focus")
-                if not enter and found.get("state") == "other":
+                # In a field with one line there is no new line: it sends.
+                if not enter and (found.get("state") == "other" or found.get("line") and ENTER.search(keys)):
                     found = self.what("focus", enter=True)
                 if found.get("state") == "ask":
                     return self.gate(found)
+            if CHOICE.match(keys):
+                found = self.what("focus")
+                if found.get("picks"):
+                    found = self.what("focus", enter="pick")
+                    if found.get("state") == "ask":
+                        return self.gate(found)
+            elif kind == "type" or not WITH.search(keys) and not PRESS.search(keys) and not MOVES.match(keys):
+                found = self.what("focus")
+                if found.get("hub") and found.get("here") and found.get("state") != "field":
+                    raise ValueError(SHORTCUTS)
+                # A space among the words would press the button that has the keyboard.
+                if kind == "type" and found.get("state") == "other" and re.search(r"\s", text):
+                    found = self.what("focus", enter=True)
+                    if found.get("state") == "ask":
+                        return self.gate(found)
             if kind == "type" or len(keys) == 1 or keys in ("numbersign", "exclam", "Delete", "BackSpace"):
                 found = self.what("focus")
                 main = ask_x("getactivewindow", "getwindowname").strip().endswith("Mozilla Firefox")
                 if main and found.get("state") in ("none", "outside"):
                     if not found.get("here"):
                         raise ValueError('nothing on the page is selected: use "go" for an address, or "tap" a field first')
-                    raise ValueError('no field is selected: "tap" one first. Shortcuts of a page are off, because they can send or delete')
+                    raise ValueError(SHORTCUTS)
                 if keys == "Delete" and found.get("state") == "other":
                     return self.gate({"kind": "press", "label": "Delete", "about": []})
             return None
@@ -306,7 +433,7 @@ class Guard:
             if kind == "right_click":
                 raise ValueError(OWN)
             self.front()
-            found = self.what("point", *spot)
+            found = self.what("point", *spot, "drop" if kind == "drag" else False)
             # The menu button, at the right end of the bar with the address
             if found.get("state") == "outside" and spot[0] > WIDTH - 60 and spot[1] > 56:
                 raise ValueError(OWN)
@@ -314,9 +441,12 @@ class Guard:
             spot = self.browser.find(a["on"])
             self.site()
             found = self.what("number", spot["local"])
-        elif kind == "fill" and a.get("enter") is True:
+        elif kind == "fill":
             spot = self.browser.find(a["on"])
-            found = self.what("number", spot["local"], None, True)
+            self.site()
+            found = self.what("number", spot["local"], None, "pick")
+            if found.get("state") != "ask" and a.get("enter") is True:
+                found = self.what("number", spot["local"], None, True)
             # What he is about to write belongs to the question.
             if found.get("state") == "ask":
                 found["about"] = [str(a.get("text", ""))[:220], *found["about"]]
