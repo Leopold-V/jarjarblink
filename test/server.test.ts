@@ -213,6 +213,26 @@ test('after a problem he goes on with what he did and found, and only then', asy
   await new Job('the weather').run(still, thinks as unknown as Provider, 'en', 'B');
   expect(seen[1]).not.toContain('Get the forecast');
 });
+test('he knows that code without a commit is gone when he goes on', async () => {
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const hands = { repository: 'leo/app', act: async () => ({ ok: true, text: 'done' }), send: async () => ({ ok: true, text: '' }), end: async () => {}, halt() {} };
+  let n = 0;
+  const breaks = async function* () { if (++n > 1) throw new ProviderError('bad_key', 'no'); yield 'NOTE: x\nDO: {"action":"project","do":"replace","path":"a","find":"x","with":"y"}'; };
+  const broken = new Job('fix it');
+  await broken.run(still, breaks as unknown as Provider, 'en', 'B', undefined, '', hands);
+  const seen: string[] = [], again = new Job('fix it', broken);
+  // What you say now stands on its own, and counts more than the first request.
+  again.tell('And send nothing before Friday');
+  await again.run(still, (async function* (p: { message: string }) { seen.push(p.message); yield 'NOTE: x\nDO: {"action":"done","text":"Ready."}'; }) as unknown as Provider, 'en', 'B', undefined, '', hands);
+  expect(seen[0]).toMatch(/open the same branch again\. Only what I committed is still there/);
+  expect(seen[0]).toMatch(/counts more than the first request:\n- And send nothing before Friday/);
+  quiet.mockRestore();
+});
+test('an unfinished job is checked like everything else from the page', () => {
+  const from = (unfinished: unknown) => isChatRequest({ ...ask({}), computer: { job: null, doing: null, files: [], unfinished } });
+  expect([undefined, null, 'compare three laptops'].map(from)).toEqual([true, true, true]);
+  expect([5, {}, ['x'], 'x'.repeat(10_001)].map(from)).toEqual([false, false, false, false]);
+});
 test('Nebius is asked once more when it is busy', async () => {
   const answers = [new Response('', { status: 429 }), new Response('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n')];
   vi.stubGlobal('fetch', async () => answers.shift()!);
