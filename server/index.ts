@@ -253,6 +253,8 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (path === '/api/job' && typeof body.task === 'string' && body.task.trim()) {
     if (job && !job.over) return json(res, 409, { code: 'busy' });
     job = new Job(body.task.trim().slice(0, 6000), body.resume === true && job?.failed ? job : null);
+    // Beside the task and not at its end, where a long one would be cut off: what you said last counts most.
+    if (typeof body.more === 'string' && body.more.trim()) job.tell(body.more.trim().slice(0, 4000));
     const hands = await connector.his();
     void job.run(computer, provider, body.language === 'fr' ? 'fr' : 'en', name, isTune(body.tune) ? body.tune.freedom : NORMAL.freedom, env.TAVILY_API_KEY, hands);
     return json(res, 200, {});

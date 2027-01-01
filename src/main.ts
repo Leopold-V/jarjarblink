@@ -210,9 +210,9 @@ async function begin(job: string | null, extra: string | null) {
   if (queued) { queued += `\nAlso: ${more}`; log('event', `He took note: ${more}`); return; }
   if (desk.job && (await desk.tell(more))) { log('event', `He took note: ${more}`); return; }
   // The job ended just before your words arrived: they become the next one.
-  const unfinished = job === null ? desk.unfinished : null, resume = unfinished !== null;
+  const unfinished = job === null ? desk.unfinished : null;
   // After a problem, your words let him go on where he was.
-  let task = job ?? (resume ? `${unfinished}\nAlso: ${more}` : `${more} (this adds to the job you have just finished: its files are in the Shared folder)`);
+  let task = job ?? (unfinished !== null ? `${unfinished}\nAlso: ${more}` : `${more} (this adds to the job you have just finished: its files are in the Shared folder)`);
   if (!desk.ready) {
     queued = task;
     startDesk();
@@ -222,7 +222,7 @@ async function begin(job: string | null, extra: string | null) {
     queued = null;
     if (!desk.ready) { line.length = 0; log('event', 'He could not start the job'); desk.onEvent({ kind: 'failed', text: /^Docker/.test(whyOff) ? LINES[lang].docker : LINES[lang].off }); return; }
   }
-  const ok = await desk.start(task, lang, tuneOf(settings), resume);
+  const ok = await (unfinished !== null ? desk.start(unfinished, lang, tuneOf(settings), task.slice(unfinished.length).trim()) : desk.start(task, lang, tuneOf(settings)));
   sounds.play(ok ? 'start' : 'trouble');
   log('event', ok ? `He started a job: ${task}` : 'He could not start the job');
 }

@@ -176,7 +176,7 @@ export class Job {
     this.added = [...from.added];
     this.given = [...from.given];
     this.coding = from.coding;
-    this.steps = [...from.steps, { note: 'I was interrupted here, and now I go on', action: 'check what is already done, and do not start over' }];
+    this.steps = [...from.steps, { note: 'I was interrupted here, and now I go on', action: `check what is already done, and do not start over${from.coding ? '. The workshop was closed meanwhile: open the same branch again. Only what I committed is still there, so every change after the last commit has to be made again, and the checks have to run again' : ''}` }];
   }
   /** Ended by a problem: not finished, and not stopped by you */
   get failed() { return this.events.at(-1)?.kind === 'failed'; }

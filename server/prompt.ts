@@ -20,7 +20,7 @@ export function isChatRequest(x: unknown): x is ChatRequest {
     (r.notes === undefined || (Array.isArray(r.notes) && r.notes.length <= 200 && r.notes.every((n) => typeof n === 'string' && n.length <= 1000))) &&
     (r.reminders === undefined || (Array.isArray(r.reminders) && r.reminders.length <= 40 && r.reminders.every((x) => typeof x?.when === 'string' && typeof x.text === 'string'))) &&
     Array.isArray(r.noticed) && r.noticed.length <= 20 && r.noticed.every((n) => typeof n === 'string') &&
-    (r.computer === null || (!!r.computer && Array.isArray(r.computer.files) && r.computer.files.every((f) => typeof f === 'string') && (r.computer.next === undefined || (Array.isArray(r.computer.next) && r.computer.next.every((n) => typeof n === 'string'))) && [r.computer.job, r.computer.doing].every((x) => x === null || typeof x === 'string')))
+    (r.computer === null || (!!r.computer && Array.isArray(r.computer.files) && r.computer.files.every((f) => typeof f === 'string') && (r.computer.next === undefined || (Array.isArray(r.computer.next) && r.computer.next.every((n) => typeof n === 'string'))) && (r.computer.unfinished === undefined || r.computer.unfinished === null || (typeof r.computer.unfinished === 'string' && r.computer.unfinished.length <= 10_000)) && [r.computer.job, r.computer.doing].every((x) => x === null || typeof x === 'string')))
   );
 }
 

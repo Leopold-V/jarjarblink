@@ -104,8 +104,9 @@ export class Desk {
     await call('/api/job/control', { yours });
   }
 
-  async start(task: string, language: string, tune: Tune, resume = false): Promise<boolean> {
-    const r = await call('/api/job', { task, language, tune, resume });
+  /** more: what you said when he goes on with a job that a problem ended */
+  async start(task: string, language: string, tune: Tune, more: string | null = null): Promise<boolean> {
+    const r = await call('/api/job', { task, language, tune, ...(more === null ? {} : { resume: true, more }) });
     if (!r.ok) return false;
     this.job = task;
     this.unfinished = null;
