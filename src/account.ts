@@ -29,8 +29,9 @@ export class AccountView {
   }
   private get open() { return this.box.closest('details')?.open && this.box.getClientRects().length > 0; }
   async refresh() {
+    if (!this.now) { this.sum.textContent = 'Looking it up'; this.box.replaceChildren(hint('Looking it up on GitHub…', 'status')); }
     const r = await fetch('/api/github', { headers: HEADERS }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Identity | null;
-    if (!r) { if (!this.now) this.box.replaceChildren(hint('His account could not be looked up. Close this part and open it again.')); return; }
+    if (!r) { if (!this.now) this.box.replaceChildren(hint('His account could not be looked up. Close this part and open it again.')); this.sum.textContent = ''; return; }
     const changed = JSON.stringify(r) !== JSON.stringify(this.now);
     this.now = r;
     this.sum.textContent = brief(r);
@@ -64,7 +65,7 @@ export class AccountView {
         go(r.open);
         this.watch();
       };
-      return this.box.replaceChildren(hint('An account of his own, so that what he suggests for your project carries his name and not yours. For now this only sets up the account: he cannot change anything on GitHub yet.'), form, say);
+      return this.box.replaceChildren(hint('An account of his own, so that what he suggests for your project carries his name and not yours. He shows you every change first, and only you can merge.'), form, say);
     }
     const off = make('button', { textContent: 'Disconnect' });
     let sure = false;
@@ -97,7 +98,7 @@ export class AccountView {
         fix.onclick = () => { go(`https://github.com/${i.repository}/settings/branches`); };
         all.push(hint(i.guarded === false ? 'Your main branch has no protection yet. Protect it before he starts, so that GitHub itself stops anything that skips you.' : 'He could not see whether your main branch is protected.'));
         row.append(fix);
-      } else all.push(hint('Your main branch has rules on GitHub, so everything is ready. He cannot change anything there yet: that comes with an update.'));
+      } else all.push(hint('Your main branch has rules on GitHub, so everything is ready. Ask him for a small change to begin with. He shows you all of it before it goes to GitHub.'));
       if (i.wide) { const less = make('button', { textContent: 'Limit him to this project' }); less.onclick = () => go(i.install!); all.push(hint('You let him into all your projects. He uses only this one, but his key could open the others.')); row.append(less); }
     }
     row.append(off);

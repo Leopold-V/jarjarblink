@@ -4,7 +4,7 @@ import { createReadStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, rm
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
-import { badBranch, badPath, MOST, type Change, type Person, type Remote, type Repository, type Work } from './github.ts';
+import { badBranch, badPath, MOST, type Change, type Person, type Remote, type Repository, type Work, redact } from './github.ts';
 
 /**
  * The workshop: where he edits the code of one repository and runs its checks, and the way in and out.
@@ -133,12 +133,12 @@ export class Copy {
     if (r.ended || r.code) throw new Error(`git ${args[0]} ${r.ended ? `was ended (${r.ended})` : `failed: ${r.err.trim()}`}`);
     return r.out.toString();
   }
-  private async raw(args: string[], how: How): Promise<Ran> {
+  private async raw(args: string[], how: How, more: NodeJS.ProcessEnv = {}): Promise<Ran> {
     const env: NodeJS.ProcessEnv = {}, empty = join(this.folder, 'empty');
     // Only what a program needs to start, and the way to the network. In particular none of the keys in .env.
     for (const [k, v] of Object.entries(process.env)) if (/^(path|pathext|systemroot|windir|comspec|temp|tmp|tmpdir|https?_proxy|all_proxy|no_proxy|ssl_cert_file|ssl_cert_dir|git_ssl_cainfo)$/i.test(k)) env[k] = v;
     Object.assign(env, { HOME: empty, USERPROFILE: empty, XDG_CONFIG_HOME: empty, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(this.folder, 'no-settings'), GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GCM_INTERACTIVE: 'never',
-      GIT_ALLOW_PROTOCOL: this.protocol, GIT_PROTOCOL_FROM_USER: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_LITERAL_PATHSPECS: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' });
+      GIT_ALLOW_PROTOCOL: this.protocol, GIT_PROTOCOL_FROM_USER: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_LITERAL_PATHSPECS: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', ...more });
     const settings = ['core.hooksPath=' + empty, 'core.attributesFile=' + join(this.folder, 'no-settings'), 'core.fsmonitor=false', 'core.quotePath=false', 'core.bigFileThreshold=5m', 'credential.helper=', 'http.followRedirects=false', 'http.lowSpeedLimit=1000', 'http.lowSpeedTime=30',
       'transfer.fsckObjects=true', 'fetch.fsckObjects=true', 'submodule.recurse=false', 'fetch.recurseSubmodules=false', 'gc.auto=0', 'maintenance.auto=false', ...(process.platform === 'win32' ? ['http.sslBackend=schannel'] : [])];
     return run('git', [...settings.flatMap((s) => ['-c', s]), `--git-dir=${this.folder}`, ...args], { ...how, cwd: this.folder, env }).catch((e: NodeJS.ErrnoException) => { throw e.code === 'ENOENT' ? new Problem('Git is not installed on this computer. Install it from git-scm.com, then try again.') : e; });
@@ -170,6 +170,20 @@ export class Copy {
     this.main = main;
     // Every commit of his comes as a small pack of its own.
     if (readdirSync(join(this.folder, 'objects', 'pack')).length > 100) await this.try(['gc', '-q'], { signal, ms: LIMITS.fetch });
+  }
+  /**
+   * Sends exactly this version to one of his branches, and only if that branch is still as you saw it. Called only with a plan that has your yes.
+   * The key goes to git in its surroundings: never in a command, an address or a file.
+   */
+  async push(branch: string, head: string, was: string | null, key: string) {
+    const bad = badBranch(branch, this.main || 'main');
+    if (bad || ![head, ...(was === null ? [] : [was])].every((s) => SHA.test(s))) throw new Problem(bad ?? 'a version has no proper number');
+    if ((await this.at(`refs/workshop/${branch}`)) !== head || (was !== null && !(await this.contains(head, was)))) throw new Problem('His work is no longer what you agreed to.');
+    const r = await this.raw(['push', '-q', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=refs/heads/${branch}:${was ?? ''}`, '--', this.url, `${head}:refs/heads/${branch}`], { ms: LIMITS.fetch },
+      { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader', GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${key}`).toString('base64')}` });
+    if (!r.code && !r.ended) return;
+    console.error('Sending his work:', redact(r.err.trim()));
+    throw new Problem(/stale info|fetch first|non-fast-forward/i.test(r.err) ? 'The branch on GitHub changed in the meantime, so nothing was sent.' : /protected|rule violations|GH0\d\d/i.test(r.err) ? 'A rule of the project on GitHub refused it, so nothing was sent.' : 'GitHub did not take it, so nothing was sent.');
   }
   /** The version behind a name, or null. */
   async at(name: string) { const r = await this.try(['rev-parse', '-q', '--verify', '--end-of-options', `${name}^{commit}`]); return r.code ? null : r.out.toString().trim(); }

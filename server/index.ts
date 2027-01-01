@@ -11,6 +11,7 @@ import { claude, warmUp } from './claude.ts';
 import { Job } from './job.ts';
 import { buildTidy, Guides, isShown, parseTidy } from './guides.ts';
 import { readGuide } from '../src/guide.ts';
+import { Connector } from './connector.ts';
 import { Account, NotNow, type Safe } from './identity.ts';
 import { hearingState, Listener } from './listen.ts';
 import { applyLearned, buildLearn, apply, isChange, Memory, shorten } from './memory.ts';
@@ -45,6 +46,7 @@ const wish = (what: 'save' | 'load' | 'clear', text?: string) => new Promise<str
 });
 const safe: Safe | null = inApp ? { save: async (t) => { await wish('save', t); }, load: () => wish('load'), clear: async () => { await wish('clear'); } } : null;
 const account = new Account(safe, `http://localhost:${port}`, name);
+const connector = new Connector(account, join(dirname(memory.file), 'repository'));
 /** The project this folder comes from, as a first guess. */
 const origin = async () => /url = (?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\s*$/im.exec(await readFile('.git/config', 'utf8').catch(() => ''))?.[1] ?? '';
 
@@ -72,6 +74,8 @@ const warm = (system: string) => { if (which === 'claude') void warmUp(system, e
 async function chat(req: IncomingMessage, res: ServerResponse) {
   const body: unknown = await readBody(req).catch(() => null);
   if (!isChatRequest(body)) return json(res, 400, { code: 'bad_request' });
+  // Said by this program, never by the page
+  const project = await account.project();
   const abort = new AbortController();
   res.on('close', () => abort.abort());
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
@@ -81,7 +85,7 @@ async function chat(req: IncomingMessage, res: ServerResponse) {
     if (body.canShow && body.images.some((i) => i.label === 'screen')) warm(FIND);
     const step = !!body.step && !!body.guide, t0 = performance.now();
     let said = '';
-    for await (const text of provider(step ? buildStep({ ...body, guide: body.guide! }, name) : buildPrompt(body, name), abort.signal)) { said += text; send({ text }); }
+    for await (const text of provider(step ? buildStep({ ...body, guide: body.guide! }, name) : buildPrompt({ ...body, project }, name), abort.signal)) { said += text; send({ text }); }
     if (step) console.log(`Next step: thought about in ${seconds(t0)}`);
     // The second step follows soon after the first one of a guide that he kept.
     if (!step && body.guide?.kept) warm(stepSystem(body.guide.goal, body.language, name));
@@ -184,7 +188,7 @@ async function identity(req: IncomingMessage, res: ServerResponse) {
   const body = req.method === 'POST' ? await readBody(req, 1000).catch(() => null) : null;
   try {
     if (body && req.url === '/api/github/begin') return json(res, 200, { open: await account.begin(body.project) });
-    if (body && req.url === '/api/github/disconnect') { await account.disconnect(); return json(res, 200, {}); }
+    if (body && req.url === '/api/github/disconnect') { job?.stop(); await connector.forget(); await account.disconnect(); return json(res, 200, {}); }
   } catch (e) { return json(res, 409, { why: e instanceof NotNow ? e.message : 'That did not work.' }); }
   json(res, 400, { code: 'bad_request' });
 }
@@ -227,6 +231,12 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (path === '/api/job/decide' && Number.isInteger(body.id) && typeof body.yes === 'boolean') {
     const values: unknown = body.values, fine = values === undefined || (Array.isArray(values) && values.length > 0 && values.length <= 3 && values.every((v) => typeof v === 'string' && v.length > 0 && v.length <= 300));
     if (!fine) return json(res, 400, { code: 'bad_request' });
+    // A yes for GitHub counts only for the very card that was in front of you, and the rules hear it before the job does.
+    const open = job?.proposal;
+    if (open && open.id === body.id) {
+      if (!body.yes) await connector.no(open.card);
+      else if (typeof body.print !== 'string' || !(await connector.yes(open.card, body.print))) { job!.tooOld(body.id); return json(res, 409, {}); }
+    }
     return json(res, job?.decide(body.id, body.yes, values as string[] | undefined) ? 200 : 409, {});
   }
   if (path === '/api/job/answer' && typeof body.text === 'string') { job?.answer(body.text.slice(0, 4000)); return json(res, 200, {}); }
@@ -243,7 +253,8 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (path === '/api/job' && typeof body.task === 'string' && body.task.trim()) {
     if (job && !job.over) return json(res, 409, { code: 'busy' });
     job = new Job(body.task.trim().slice(0, 6000));
-    void job.run(computer, provider, body.language === 'fr' ? 'fr' : 'en', name, isTune(body.tune) ? body.tune.freedom : NORMAL.freedom, env.TAVILY_API_KEY);
+    const hands = await connector.his();
+    void job.run(computer, provider, body.language === 'fr' ? 'fr' : 'en', name, isTune(body.tune) ? body.tune.freedom : NORMAL.freedom, env.TAVILY_API_KEY, hands);
     return json(res, 200, {});
   }
   json(res, 400, { code: 'bad_request' });

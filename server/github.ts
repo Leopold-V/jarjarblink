@@ -34,7 +34,7 @@ export type Person = { name: string; email: string };
  * commits: every one that GitHub does not have yet, with what it changed, because something taken out again later would still be sent. For a merge: what differs from all its parents.
  * from: where his work left the default branch. onto: it contains all that is already on his branch on GitHub.
  */
-export type Work = { head: string; from: string; onto: boolean; changes: Change[]; commits: { sha: string; message: string; author: Person; committer: Person; changes: Change[] }[]; diff: string };
+export type Work = { head: string; from: string; onto: boolean; changes: Change[]; commits: { sha: string; message: string; author: Person; committer: Person; changes: Change[] }[]; diff: string; /** His checks passed on exactly this head. Only what he reports */ passed?: boolean };
 export type Account = { id: number; login: string; type: string };
 /** A pull request, as GitHub describes it. from: the repository its branch is in. */
 export type Pull = { repository: string; number: number; author: Account; from: string; branch: string; open: boolean; locked: boolean };
@@ -46,7 +46,7 @@ export type Sources = {
 
 /** What you have to know before you say yes. */
 export type Flag = { path: string; why: 'runs by itself' | 'packages' | 'git' | 'can be run' | 'instructions' | 'reviewers' | 'mentions' | 'closes' | 'skips checks' | 'email' | 'phone number' | 'path with a name' | 'network address'; what?: string };
-export type PullPlan = { readonly kind: 'change' | 'request'; readonly repository: string; readonly branch: string; readonly base: string; readonly baseSha: string; readonly from: string; readonly was: string | null; readonly head: string; readonly title: string; readonly text: string };
+export type PullPlan = { readonly kind: 'change' | 'request'; readonly repository: string; readonly branch: string; readonly base: string; readonly baseSha: string; readonly from: string; readonly was: string | null; readonly head: string; /** His checks did not pass, so GitHub shows it as not ready */ readonly draft: boolean; readonly title: string; readonly text: string };
 export type CommentPlan = { readonly kind: 'comment'; readonly repository: string; readonly pull: number; readonly text: string };
 export type Plan = PullPlan | CommentPlan;
 /** plan: word for word what would be sent, with his mark. */
@@ -164,7 +164,7 @@ function imitates(text: string, who: Setup): string | null {
 }
 
 /** Everything a yes stands for. One changed letter makes another print. */
-export const printOf = (p: Plan) => createHash('sha256').update(JSON.stringify(p.kind === 'comment' ? ['jarjarblink comment 1', p.repository, p.pull, p.text] : ['jarjarblink pull request 1', p.kind, p.repository, p.branch, p.base, p.baseSha, p.from, p.was, p.head, p.title, p.text])).digest('hex');
+export const printOf = (p: Plan) => createHash('sha256').update(JSON.stringify(p.kind === 'comment' ? ['jarjarblink comment 1', p.repository, p.pull, p.text] : ['jarjarblink pull request 1', p.kind, p.repository, p.branch, p.base, p.baseSha, p.from, p.was, p.head, p.draft, p.title, p.text])).digest('hex');
 
 type Ask = { kind: 'change' | 'request'; branch: string; title: string; text: string } | { kind: 'comment'; pull: number; text: string };
 /** What he asked for. Any other word is refused, so he cannot even ask for a force push or another repository, or bring a yes of his own. */
@@ -228,7 +228,7 @@ function judge(who: Setup, asked: Extract<Ask, { branch: string }>, remote: Remo
   if (other) why.push(`a commit: ${other}`);
   if ([asked.branch, asked.title, asked.text, work.diff, ...work.commits.map((c) => c.message), ...every.map((c) => c.path)].some(holdsKey)) why.push(KEY);
   if (why.length) return { ok: false, why: why.map(redact) };
-  const plan = Object.freeze({ kind: asked.kind, repository: full, branch: asked.branch, base: remote.defaultBranch, baseSha: remote.base, from: work.from, was: remote.branch, head: work.head, title: MARK.title + asked.title, text: signed(asked.text) });
+  const plan = Object.freeze({ kind: asked.kind, repository: full, branch: asked.branch, base: remote.defaultBranch, baseSha: remote.base, from: work.from, was: remote.branch, head: work.head, draft: asked.kind === 'change' && work.passed !== true, title: MARK.title + asked.title, text: signed(asked.text) });
   const texts: [string, string][] = [['title', asked.title], ['text', asked.text], ...work.commits.map((c): [string, string] => [`commit ${c.sha.slice(0, 7)}`, c.message])];
   const added = work.diff.split('\n').filter((l) => /^\+(?!\+\+ )/.test(l)).map((l) => l.slice(1)).join('\n'), names = [...new Set(every.map((c) => c.path))].join('\n');
   return { plan, files: work.changes, diff: work.diff, flags: [...flagsOf(every), ...texts.flatMap(([w, t]) => [...flagsOfText(w, t), ...privateIn(w, t)]), ...privateIn('changes', added), ...privateIn('file names', names)] };

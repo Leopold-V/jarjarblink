@@ -16,7 +16,7 @@ export class Desk {
   doing: string | null = null;
   waiting = false;
   /** The card that needs your hand: a yes, or a sign-in */
-  needs: Extract<JobEvent, { kind: 'approve' | 'signin' }> | null = null;
+  needs: Extract<JobEvent, { kind: 'approve' | 'signin' | 'propose' }> | null = null;
   files: SharedFile[] = [];
   onChange: () => void = () => {};
   onEvent: (e: JobEvent) => void = () => {};
@@ -118,7 +118,7 @@ export class Desk {
       from += r.events.length;
       for (const e of r.events) {
         if (e.kind === 'step' && e.note) this.doing = e.note;
-        this.needs = e.kind === 'approve' || e.kind === 'signin' ? e : null;
+        this.needs = e.kind === 'approve' || e.kind === 'signin' || e.kind === 'propose' ? e : null;
         this.waiting = e.kind === 'ask' || !!this.needs;
         const over = e.kind === 'done' || e.kind === 'failed' || e.kind === 'stopped';
         if (e.kind === 'hand' && e.text === undefined) await this.refresh();
@@ -135,11 +135,12 @@ export class Desk {
   async pass(name: string, text: string | null) { return call('/api/job/give', { name, text: text?.slice(0, 12_000) ?? null }).then((r) => r.ok, () => false); }
   async answer(text: string) { this.waiting = false; this.needs = null; this.onChange(); await call('/api/job/answer', { text }); }
   async decide(id: number, yes: boolean, values?: string[]) {
-    if (this.needs?.id !== id) return;
+    const asked = this.needs;
+    if (asked?.id !== id) return;
     this.needs = null;
     this.waiting = false;
     this.onChange();
-    await call('/api/job/decide', { id, yes, ...(values ? { values } : {}) }).catch(() => {});
+    await call('/api/job/decide', { id, yes, ...(values ? { values } : {}), ...(asked.kind === 'propose' ? { print: asked.card.print } : {}) }).catch(() => {});
   }
   /** Of every website, on his computer. True when it is certain. */
   async signOut() { return call('/api/computer/signout', {}).then((r) => r.ok, () => false); }
