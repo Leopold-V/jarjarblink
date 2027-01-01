@@ -42,33 +42,49 @@
       <ul id="newsFiles"></ul>
       <form id="newsForm"><input id="newsAnswer" autocomplete="off" aria-label="Your answer" placeholder="Your answer"><button class="main">Answer</button></form>
       <form id="newsSign" hidden autocomplete="off"></form>
-      <div id="newsNeeds" hidden><button id="newsNo" type="button"></button><button id="newsYes" type="button" class="main"></button></div>
-      <div id="newsRow"><button id="newsLater" hidden>In 10 minutes</button><button id="newsOk">Got it</button></div>
+      <div id="newsNeeds" hidden><button id="newsLook" type="button" hidden></button><button id="newsNo" type="button"></button><button id="newsYes" type="button" class="main"></button></div>
+      <div id="newsRow"><button id="newsLater" hidden>In 10 minutes</button><button id="newsOk" class="main">Got it</button></div>
     </section>
   </div>
   <aside>
-    <section id="tuning" hidden><div class="row"><h2>Settings</h2><button id="tuneClose">Done</button></div>
-      <label id="languages">Language<select id="lang" aria-label="Languages: yours and his"><option value="en">English</option><option value="fr-en">I speak French, he speaks English</option><option value="fr">Français</option></select></label>
-      <div id="sliders"></div>
-      <h3>What he remembers</h3>
-      <p class="hint">Kept in a text file on this computer, memory/Memory.md. He sends it to the AI with your messages.</p>
-      <div id="notes"></div>
-      <form id="noteForm"><input id="noteText" autocomplete="off" maxlength="300" aria-label="Something he should remember" placeholder="Add a note"><button>Add</button></form>
-      <h3>Guides he kept</h3>
-      <p class="hint">The steps of things he has shown you, in text files on this computer, memory/guides. He keeps one only when you say yes, and never what you typed.</p>
-      <div id="guides"></div>
-      <div id="openedGuide"></div>
-      <button id="openGuide">Open a file</button><input id="guideFile" type="file" accept=".md,.txt" hidden>
-      <h3>Accounts on his computer</h3>
-      <p class="hint">Where you signed in, he stays signed in. This deletes his browser's cookies, history and site data. His files stay. A job he is doing stops.</p>
-      <div class="row" id="accounts"><button id="signOut">Sign out everywhere</button><span id="signedOut" class="hint" role="status"></span></div>
-      <h3>With the camera on, your hands can</h3>
-      <dl id="signs">
-        <dt>✊ Close your fist and move</dt><dd>grab him and carry him. Open your hand to let go, or throw him</dd>
-        <dt>✋ Raise a hand</dt><dd>stop him while he speaks</dd>
-        <dt>👍 👎 Thumbs</dt><dd>answer yes or no, or put away his news</dd>
-        <dt>🤘 Horns</dt><dd>see for yourself</dd>
-      </dl></section>
+    <section id="tuning" hidden aria-labelledby="tuneTitle">
+      <div class="row"><h2 id="tuneTitle">Settings</h2><button id="tuneClose">Done</button></div>
+      <div id="sliders">
+        <label id="languages">Language<select id="lang" aria-label="Languages: yours and his"><option value="en">English</option><option value="fr-en">I speak French, he speaks English</option><option value="fr">Français</option></select></label>
+        <details name="part"><summary><h3>His attention</h3><p data-sum="company"></p></summary><div class="inside" data-part="company"></div></details>
+        <details name="part"><summary><h3>Humour and answers</h3><p data-sum="character"></p></summary><div class="inside" data-part="character"></div></details>
+        <details name="part"><summary><h3>Voice and sounds</h3><p data-sum="sound"></p></summary><div class="inside" data-part="sound"></div></details>
+        <details name="part"><summary><h3>Work on his computer</h3><p data-sum="work"></p></summary><div class="inside">
+          <div class="set" data-part="work"></div>
+          <h4>Accounts</h4>
+          <p class="hint">Where you signed in, he stays signed in. This deletes his browser's cookies, history and site data. His files stay. A job he is doing stops.</p>
+          <div class="row" id="accounts"><button id="signOut">Sign out everywhere</button><span id="signedOut" class="hint" role="status"></span></div>
+        </div></details>
+        <details name="part"><summary><h3>Hands and throwing</h3><p data-sum="play"></p></summary><div class="inside">
+          <div class="set" data-part="play"></div>
+          <h4>With the camera on, your hands can</h4>
+          <dl id="signs">
+            <dt>✊ Close your fist and move</dt><dd>grab him and carry him. Open your hand to let go, or throw him</dd>
+            <dt>✋ Raise a hand</dt><dd>stop him while he speaks</dd>
+            <dt>👍 👎 Thumbs</dt><dd>answer yes or no, or put away his news</dd>
+            <dt>🤘 Horns</dt><dd>see for yourself</dd>
+          </dl>
+        </div></details>
+        <details name="part"><summary><h3>What he remembers</h3><p><span data-sum="memory"></span><span id="notesCount"></span></p></summary><div class="inside">
+          <div class="set" data-part="memory"></div>
+          <div id="notes"></div>
+          <form id="noteForm"><input id="noteText" autocomplete="off" maxlength="300" aria-label="Something he should remember" placeholder="Add a note"><button>Add</button></form>
+          <p class="hint">Kept in a text file on this computer, memory/Memory.md. He sends it to the AI with your messages.</p>
+        </div></details>
+        <details name="part"><summary><h3>Guides he kept</h3><p id="guidesCount"></p></summary><div class="inside">
+          <div id="guides"></div>
+          <div id="openedGuide"></div>
+          <button id="openGuide">Open a guide from a file</button><input id="guideFile" type="file" accept=".md,.txt" hidden>
+          <p class="hint">The steps of things he has shown you, in text files on this computer, memory/guides. He keeps one only when you say yes, and never what you typed.</p>
+        </div></details>
+        <div id="usualRow"><p class="hint">The middle of each slider is his usual self. Changes count at once.</p><button id="usual">Back to his usual self</button></div>
+      </div>
+    </section>
     <figure id="view" hidden>
       <video id="preview" muted autoplay playsinline></video>
       <figcaption><strong id="sees"></strong><span id="live" class="hint"></span></figcaption>

@@ -9,6 +9,8 @@ const isStage = (t: Turn) => t.role === 'user' && /^\([\s\S]*\)$/.test(t.text.tr
 /** His notes as seen from the page: the list you can change, and the moment he brings it up to date. */
 export class Notes {
   list: Note[] = [];
+  /** How many there are, for the closed part of the settings */
+  onCount: (n: number) => void = () => {};
   /** What was said while he was not to remember stays forgotten. */
   set on(on: boolean) { if (on && !this.active) this.skip = true; this.active = on; }
   get on() { return this.active; }
@@ -29,6 +31,7 @@ export class Notes {
   private set(list: Note[]) {
     const changed = JSON.stringify(list) !== JSON.stringify(this.list);
     this.list = list;
+    this.onCount(list.length);
     // Never redraw under your cursor.
     if (changed && !this.box.contains(document.activeElement)) this.draw();
   }
@@ -40,6 +43,7 @@ export class Notes {
     if (c.op === 'clear') { this.gone.push(...this.list.map((n) => n.text)); this.skip = true; }
     const different = JSON.stringify(r.notes) !== JSON.stringify(this.list);
     this.list = r.notes;
+    this.onCount(r.notes.length);
     if (draw || !this.box.contains(document.activeElement)) this.draw();
     return different;
   }

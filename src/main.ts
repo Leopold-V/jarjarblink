@@ -28,8 +28,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
-  en: { keep: 'Shall I remember how this goes, so I can show you again another day?', keepTitle: 'Keep this guide?', keepWhat: 'I write down the steps, not what you typed.', kept: "Kept. Ask me to show you again whenever you like.", unkept: "I couldn't write that down, so I haven't kept it.", share: 'Share your whole screen first, then I can show you.', may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', hands: 'For you', copy: 'Copy', copied: 'Copied', text: 'Text', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { keep: "Je retiens comment on fait, pour te le remontrer un autre jour ?", keepTitle: 'Garder ce guide ?', keepWhat: "Je note les étapes, pas ce que tu as tapé.", kept: "C'est noté. Demande-moi de te le remontrer quand tu veux.", unkept: "Je n'ai pas réussi à le noter, donc je n'ai rien gardé.", share: "Partage d'abord tout ton écran, et je pourrai te montrer.", may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', press: "Pour ça, appuie sur le bouton, s'il te plaît. J'ai pu mal entendre.", sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', hands: 'Pour toi', copy: 'Copier', copied: 'Copié', text: 'Texte', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { keep: 'Shall I remember how this goes, so I can show you again another day?', keepTitle: 'Keep this guide?', keepWhat: 'I write down the steps, not what you typed.', kept: "Kept. Ask me to show you again whenever you like.", unkept: "I couldn't write that down, so I haven't kept it.", share: 'Share your whole screen first, then I can show you.', may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', hands: 'For you', copy: 'Copy', copied: 'Copied', ok: 'Got it', later: 'In 10 minutes', answer: 'Answer', look: 'See his screen', yourAnswer: 'Your answer', text: 'Text', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { keep: "Je retiens comment on fait, pour te le remontrer un autre jour ?", keepTitle: 'Garder ce guide ?', keepWhat: "Je note les étapes, pas ce que tu as tapé.", kept: "C'est noté. Demande-moi de te le remontrer quand tu veux.", unkept: "Je n'ai pas réussi à le noter, donc je n'ai rien gardé.", share: "Partage d'abord tout ton écran, et je pourrai te montrer.", may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', press: "Pour ça, appuie sur le bouton, s'il te plaît. J'ai pu mal entendre.", sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', hands: 'Pour toi', copy: 'Copier', copied: 'Copié', ok: 'Compris', later: 'Dans 10 minutes', answer: 'Répondre', look: 'Voir son écran', yourAnswer: 'Ta réponse', text: 'Texte', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -722,10 +722,10 @@ let settings: Settings = settingsPanel($('sliders'), (s, changed) => {
   if ((changed === 'pace' || changed === 'voice') && !mouth.muted) void quip(LINES[lang].sample, 'calm');
 });
 function tuning(on: boolean) {
-  if (on && window.buddyApp && document.body.classList.contains('simple')) simple(false);
   document.body.classList.toggle('tuning', on);
   $('tuning').hidden = !on;
   $('tune').setAttribute('aria-pressed', String(on));
+  if (on && window.buddyApp && document.body.classList.contains('simple') && !passage.busy) { sounds.play('grow'); void passage.open(window.buddyApp, page.contains('computer')); }
 }
 $('tune').addEventListener('click', () => tuning(!!$('tuning').hidden));
 $('tuneClose').addEventListener('click', () => tuning(false));
@@ -1121,21 +1121,43 @@ function tell(kind: News['kind'], text: string, files: string[], needs?: Needs, 
 const newsTitle = (n: News) => (n.needs ? wording(n.needs, lang).title : ({ needs: '', hand: LINES[lang].hands, keep: LINES[lang].keepTitle, ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds })[n.kind]);
 function showNews(n: News) {
   news = n;
-  $('newsTitle').textContent = newsTitle(n);
-  $('newsText').textContent = n.text;
+  $('news').dataset.kind = n.kind;
+  // The address may need two lines
+  $('news').classList.toggle('long', n.needs?.kind === 'signin' && newsTitle(n).length > 38);
+  // With a name for it, you know what you are about to paste.
+  $('newsTitle').textContent = n.copy ? `${newsTitle(n)}${lang === 'fr' ? ' :' : ':'} ${n.text}` : newsTitle(n);
+  // A file says its own name
+  $('newsText').textContent = n.kind === 'hand' && n.files[0] === n.text ? '' : n.text;
   $('newsForm').hidden = n.kind !== 'ask';
   $('newsOk').hidden = waits(n) || n.kind === 'keep';
   showNeeds(n.needs ?? null);
   if (n.kind === 'keep') { $('newsNeeds').hidden = false; $('newsYes').textContent = LINES[lang].yes; $('newsNo').textContent = LINES[lang].no; }
   $('newsLater').hidden = n.kind !== 'remind';
-  $<HTMLInputElement>('newsAnswer').value = '';
+  // Before you agree, everything it is about has room, and you can go and look for yourself.
+  const agree = n.needs?.kind === 'approve';
+  page.toggle('agree', agree);
+  $('newsLook').hidden = !agree;
+  $('newsLook').textContent = LINES[lang].look;
+  const l = LINES[lang], answer = $<HTMLInputElement>('newsAnswer');
+  $('newsOk').textContent = l.ok;
+  $('newsLater').textContent = l.later;
+  $('newsForm').querySelector('button')!.textContent = l.answer;
+  answer.placeholder = l.yourAnswer;
+  answer.setAttribute('aria-label', l.yourAnswer);
+  answer.value = '';
   $('newsFiles').replaceChildren(...n.files.map((name) => {
     const li = document.createElement('li'), b = document.createElement('button');
-    b.textContent = name;
+    // A long name gives way in the middle, so you still see what kind of file it is.
+    const dot = name.lastIndexOf('.'), cut = dot > 0 && name.length - dot < 7 ? dot : name.length, stem = document.createElement('span');
+    stem.textContent = name.slice(0, cut);
+    b.setAttribute('aria-label', name);
+    b.append(stem, Object.assign(document.createElement('b'), { textContent: name.slice(cut) }));
     b.title = window.buddyApp ? `Open ${name}, or drag it where you want it` : `Download ${name}`;
     b.onclick = () => void desk.take(name);
     carry(b, name);
     window.buddyApp?.prepare(name);
+    // Only a long name gives up room
+    if (name.length < 15) li.style.flexShrink = '0';
     li.append(b);
     return li;
   }));
@@ -1146,10 +1168,16 @@ function showNews(n: News) {
     copyFrom(b, n.copy, LINES[lang].copy);
     li.append(b);
     $('newsFiles').append(li);
-    $('newsText').textContent = n.copy.length > 400 ? `${n.text}\n${n.copy.slice(0, 400)}…` : n.copy;
+    $('newsText').textContent = n.copy.length > 400 ? `${n.copy.slice(0, 400)}…` : n.copy;
   }
+  // One bright button: the one thing he gives you, or else your answer.
+  const gifts = $('newsFiles').querySelectorAll('button');
+  gifts[0]?.classList.toggle('main', gifts.length === 1);
+  $('newsOk').classList.toggle('main', gifts.length !== 1);
   $('news').hidden = false;
   page.add('news');
+  // He can't go on without you, so open settings must not hide it.
+  if (waits(n) && !$('tuning').hidden && !$('news').getClientRects().length) tuning(false);
 }
 /** The card for a yes, or to sign in. What you type here goes to the page in his browser and nowhere else. */
 function showNeeds(e: Needs | null) {
@@ -1212,6 +1240,7 @@ $('signOut').addEventListener('click', async () => {
   sounds.play(ok ? 'done' : 'trouble');
   if (ok) log('event', 'You signed him out everywhere');
 });
+$('newsLook').addEventListener('click', () => $('computer').click());
 $('newsYes').addEventListener('click', sayYes);
 $('newsSign').addEventListener('submit', (e) => { e.preventDefault(); sayYes(); });
 $('newsNo').addEventListener('click', () => { if (news?.kind === 'keep') return answerKeep(false); const e = news?.needs; if (e) { log('event', `You said no: ${wording(e, lang).title}`); void desk.decide(e.id, false); } });
@@ -1221,7 +1250,7 @@ function heardNews() {
   const next = later.shift();
   if (next) return showNews(next);
   $('news').hidden = true;
-  page.remove('news');
+  page.remove('news', 'agree');
   face.sign('coil', 0);
   window.buddyApp?.news(null, null, false);
 }
@@ -1597,6 +1626,10 @@ setInterval(() => { if (face.light !== lit) document.documentElement.style.setPr
 
 /* ---------- start ---------- */
 ui.say.textContent = LINES[lang].hello;
+notes.onCount = (n) => { $('notesCount').textContent = n ? `, ${n} ${n === 1 ? 'note' : 'notes'}` : ', no notes yet'; };
+kept.onCount = (n) => { $('guidesCount').textContent = n ? `${n} ${n === 1 ? 'guide' : 'guides'}` : 'None yet'; };
+notes.onCount(0);
+kept.onCount(0);
 void notes.refresh();
 kept.draw();
 void kept.refresh();
