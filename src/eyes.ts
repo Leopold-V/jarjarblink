@@ -4,8 +4,11 @@ import { toJpeg } from './files.ts';
 const MODELS = 'https://storage.googleapis.com/mediapipe-models';
 /** Faces and hands are checked in turn, so each sight carries only one of them. */
 export type Sight =
-  | { kind: 'face'; face: { x: number; y: number; facing: boolean; turn: number; pitch: number; tilt: number; size: number } | null }
-  | { kind: 'hand'; hand: { x: number; y: number; size: number } | null; sign: string; /** Fingers stretched out, without the thumb */ fingers: number }
+  | { kind: 'face'; face: { x: number; y: number; facing: boolean; turn: number; pitch: number; tilt: number; size: number;
+      /** The whole face: its middle, and half its width and height */ box?: { x: number; y: number; w: number; h: number };
+      /** What mouth and eyes do, from 0 to 1. up and side: where the eyes turn, from -1 to 1. Used for a moment, then forgotten. */ looks?: { smile: number; jaw: number; up: number; side: number } } | null }
+  | { kind: 'hand'; hand: { x: number; y: number; size: number } | null; sign: string; /** Fingers stretched out, without the thumb */ fingers: number;
+      /** How certain the sign is, from 0 to 1 */ score?: number; /** The knuckles are above the wrist */ up?: boolean }
   | { kind: 'motion'; x: number; y: number };
 export type Tracking = { face: boolean; hands: boolean };
 
@@ -63,15 +66,19 @@ export class Camera {
         // The middle of the palm moves less than any single point when the hand closes or turns.
         const middle = points && [0, 5, 9, 13, 17].map((i) => points[i]!).reduce((a, p) => ({ x: a.x + p.x / 5, y: a.y + p.y / 5 }), { x: 0, y: 0 });
         const xs = points?.map((p) => p.x) ?? [], ys = points?.map((p) => p.y) ?? [];
-        onSight({ kind: 'hand', fingers: points ? stretched(points) : 0, hand: middle ? { x: -(middle.x * 2 - 1), y: middle.y * 2 - 1, size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) } : null, sign: g && g.score > 0.5 && g.categoryName !== 'None' ? g.categoryName : '' });
+        const wrist = points?.[0];
+        onSight({ kind: 'hand', score: g?.score ?? 0, up: !!wrist && !!palm && (wrist.y - palm.y) * .75 > Math.abs(wrist.x - palm.x) * .6, fingers: points ? stretched(points) : 0, hand: middle ? { x: -(middle.x * 2 - 1), y: middle.y * 2 - 1, size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) } : null, sign: g && g.score > 0.5 && g.categoryName !== 'None' ? g.categoryName : '' });
       } else {
-        const p = this.faces!.detectForVideo(this.video, now).faceLandmarks[0];
+        const r = this.faces!.detectForVideo(this.video, now), p = r.faceLandmarks[0];
         if (!p) return onSight({ kind: 'face', face: null });
         this.found = true;
         const nose = p[1]!, left = p[234]!, right = p[454]!, top = p[10]!, chin = p[152]!;
         // Nose near the middle of the cheeks means you are turned towards the screen.
         const turn = (nose.x - left.x) / (right.x - left.x || 1);
-        onSight({ kind: 'face', face: { x: -(nose.x * 2 - 1), y: nose.y * 2 - 1, facing: turn > 0.3 && turn < 0.7, turn,
+        const shape = new Map(r.faceBlendshapes[0]?.categories.map((c) => [c.categoryName, c.score])), both = (a: string, b = a) => ((shape.get(`${a}Left`) ?? 0) + (shape.get(`${b}Right`) ?? 0)) / 2;
+        // Cheeks are left out: this model always gives 0 for them, even in a broad smile.
+        const looks = shape.size ? { smile: both('mouthSmile'), jaw: shape.get('jawOpen') ?? 0, up: both('eyeLookUp') - both('eyeLookDown'), side: both('eyeLookOut', 'eyeLookIn') - both('eyeLookIn', 'eyeLookOut') } : undefined;
+        onSight({ kind: 'face', face: { looks, box: { x: -(left.x + right.x - 1), y: top.y + chin.y - 1, w: Math.abs(right.x - left.x), h: Math.abs(chin.y - top.y) }, x: -(nose.x * 2 - 1), y: nose.y * 2 - 1, facing: turn > 0.3 && turn < 0.7, turn,
           pitch: (nose.y - top.y) / (chin.y - top.y || 1), tilt: -Math.atan2((right.y - left.y) * .75, right.x - left.x) * 57.3, size: Math.abs(right.x - left.x) } });
       }
     };
@@ -104,10 +111,10 @@ export class Camera {
         if (this.card === 'GPU') try { return await make('GPU'); } catch { /* try the processor */ }
         try { return await make('CPU'); } catch (e) { console.warn(`${what} tracking could not load`, e); return null; }
       };
-      // Expression scores stay off on purpose: he follows your face, he doesn't judge it.
+      // How mouth and eyes move is used on this computer to notice a smile or a look aside (src/person.ts). It is never kept or sent.
       this.faces ??= await attempt('Face', (delegate) => FaceLandmarker.createFromOptions(files, {
         baseOptions: { modelAssetPath: `${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, delegate },
-        runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: false,
+        runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true,
       }));
       this.hands ??= await attempt('Hand', (delegate) => GestureRecognizer.createFromOptions(files, {
         baseOptions: { modelAssetPath: `${MODELS}/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task`, delegate },
