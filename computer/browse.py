@@ -59,7 +59,8 @@ WHERE = "const e = (window.__buddy || [])[arguments[0] - 1]; if (!e || !e.isConn
 
 
 # Directly, not inside "alwaysMatch": Firefox ignores them there without a word.
-SETTINGS = {"pageLoadStrategy": "none", "unhandledPromptBehavior": "ignore", "timeouts": {"script": 8000, "pageLoad": 20000, "implicit": 0}}
+# "eager": Firefox itself waits until the new page is there. With "none" he would read the page before it, think nothing happened and try again.
+SETTINGS = {"pageLoadStrategy": "eager", "unhandledPromptBehavior": "ignore", "timeouts": {"script": 8000, "pageLoad": 22000, "implicit": 0}}
 
 
 def popup(problem):
@@ -106,20 +107,26 @@ class Browser:
                 return
             except (OSError, ValueError):
                 self.drop()
-        for attempt in range(60):
+        # The first start can take half a minute on a busy computer. Starting it again meanwhile would only open more windows.
+        end, started = time.time() + 75, 0
+        while time.time() < end:
             try:
                 self.socket = socket.create_connection(("127.0.0.1", self.port), timeout=5)
                 self.receive()
                 self.ask("WebDriver:NewSession", **SETTINGS)
-                self.socket.settimeout(25)
+                self.socket.settimeout(40)
                 self.windows = self.ask("WebDriver:GetWindowHandles")
                 return
             except (OSError, ValueError):
                 self.drop()
-                if attempt == 0:
+                if not self.running() and time.time() - started > 5:
                     self.launch()
+                    started = time.time()
                 time.sleep(.25)
         raise ValueError("the browser does not start")
+
+    def running(self):
+        return subprocess.run(["pgrep", "-f", str(Path.home() / ".mozilla" / "buddy")], capture_output=True).returncode == 0
 
     def launch(self, *more):
         subprocess.Popen([*self.command, *more], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -129,7 +136,7 @@ class Browser:
         self.drop()
         home = Path.home()
         profile, gone = home / ".mozilla" / "buddy", [home / ".mozilla" / "buddy", home / ".cache" / "mozilla"]
-        running = lambda: subprocess.run(["pgrep", "-f", str(profile)], capture_output=True).returncode == 0
+        running = self.running
         for signal, tries in (("-TERM", 20), ("-KILL", 20)):
             if running():
                 subprocess.run(["pkill", signal, "-f", str(profile)], capture_output=True)
@@ -179,7 +186,9 @@ class Browser:
                 if popup(e):
                     return
                 state = None
-            calm = calm + 1 if state and state == last and state[0] != "loading" and state[1] != "about:blank" else 0
+            # Many sites first send an empty page and fill it afterwards.
+            empty = bool(state) and state[2] < 3 and time.time() < end - limit / 3
+            calm = calm + 1 if state and not empty and state == last and state[0] != "loading" and state[1] != "about:blank" else 0
             if calm >= (1 if state and state[0] == "complete" else 4):
                 return
             last = state
@@ -223,10 +232,15 @@ class Browser:
             self.ask("WebDriver:DismissAlert")
         except ValueError:
             pass
+        before = self.ask("WebDriver:GetCurrentURL")["value"].split("#")[0]
         try:
             self.ask("WebDriver:Navigate", url=url)
         except ValueError as e:
-            raise ValueError("this page does not open: " + str(e))
+            # A slow page may still be good enough to read.
+            if "timeout" not in str(e).lower() and "timed out" not in str(e).lower():
+                raise ValueError("this page does not open: " + str(e))
+            if self.ask("WebDriver:GetCurrentURL")["value"].split("#")[0] == before:
+                raise ValueError("this website has not answered for 22 seconds: try it once more, then tell your colleague")
         return self.look(refuse=True)
 
     def find(self, number):
@@ -242,6 +256,8 @@ class Browser:
         try:
             self.ask("WebDriver:ElementClick", id=found["e"][ELEMENT])
         except ValueError as e:
+            if "timeout" in str(e).lower() or "timed out" in str(e).lower():
+                return self.look(), found
             if "intercepted" not in str(e) and "interactable" not in str(e):
                 raise
             self.run("window.__buddy[arguments[0] - 1].click()", int(number))

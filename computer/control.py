@@ -303,6 +303,9 @@ def act(a):
         return browser.back()
     elif kind == "see":
         return browser.see()
+    elif kind == "open" and a["app"] == "browser":
+        # The one he has, not one more window
+        return browser.see()
     elif kind == "open":
         command = list(APPS[a["app"]])
         if a.get("file"):
