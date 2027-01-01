@@ -12,9 +12,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN apt-get update && apt-get install -y --no-install-recommends weasyprint poppler-utils \
       libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 python3-openpyxl fonts-crosextra-carlito fonts-crosextra-caladea \
   && rm -rf /var/lib/apt/lists/*
+# For his wallpaper and his icons
+RUN apt-get update && apt-get install -y --no-install-recommends hsetroot librsvg2-common && rm -rf /var/lib/apt/lists/*
 COPY policies.json /etc/firefox/policies/policies.json
-COPY control.py browse.py guard.py start.sh openbox.xml menu.xml taskbar.tint2rc browser browser.desktop user.js office.xcu /opt/buddy/
-RUN chmod 755 /opt/buddy/start.sh /opt/buddy/browser && mkdir -p /home/buddy/Shared && chown buddy:buddy /home/buddy/Shared
+COPY control.py browse.py guard.py start.sh openbox.xml menu.xml browser look.py user.js office.xcu /opt/buddy/
+RUN python3 /opt/buddy/look.py && chmod 755 /opt/buddy/start.sh /opt/buddy/browser && mkdir -p /home/buddy/Shared && chown buddy:buddy /home/buddy/Shared
 USER buddy
 WORKDIR /home/buddy
 EXPOSE 5900 7000

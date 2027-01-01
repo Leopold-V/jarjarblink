@@ -6,7 +6,10 @@ import { judge } from './cut.ts';
 import { Desk } from './desk.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
-import { readItem, type TableItem } from './files.ts';
+import { noteItem, readItem, type TableItem } from './files.ts';
+import { Passage } from './passage.ts';
+import { Reach } from './reach.ts';
+import { nameOf, slips, textOf, type Handed, type Slip } from './shelf.ts';
 import { isNo, isYes, wording, type Needs } from './cards.ts';
 import { pointsAt, ring } from './point.ts';
 import type { Hint, KeptGuide } from './guide.ts';
@@ -25,8 +28,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
-  en: { keep: 'Shall I remember how this goes, so I can show you again another day?', keepTitle: 'Keep this guide?', keepWhat: 'I write down the steps, not what you typed.', kept: "Kept. Ask me to show you again whenever you like.", unkept: "I couldn't write that down, so I haven't kept it.", share: 'Share your whole screen first, then I can show you.', may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { keep: "Je retiens comment on fait, pour te le remontrer un autre jour ?", keepTitle: 'Garder ce guide ?', keepWhat: "Je note les étapes, pas ce que tu as tapé.", kept: "C'est noté. Demande-moi de te le remontrer quand tu veux.", unkept: "Je n'ai pas réussi à le noter, donc je n'ai rien gardé.", share: "Partage d'abord tout ton écran, et je pourrai te montrer.", may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', press: "Pour ça, appuie sur le bouton, s'il te plaît. J'ai pu mal entendre.", sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { keep: 'Shall I remember how this goes, so I can show you again another day?', keepTitle: 'Keep this guide?', keepWhat: 'I write down the steps, not what you typed.', kept: "Kept. Ask me to show you again whenever you like.", unkept: "I couldn't write that down, so I haven't kept it.", share: 'Share your whole screen first, then I can show you.', may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', hands: 'For you', copy: 'Copy', copied: 'Copied', text: 'Text', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { keep: "Je retiens comment on fait, pour te le remontrer un autre jour ?", keepTitle: 'Garder ce guide ?', keepWhat: "Je note les étapes, pas ce que tu as tapé.", kept: "C'est noté. Demande-moi de te le remontrer quand tu veux.", unkept: "Je n'ai pas réussi à le noter, donc je n'ai rien gardé.", share: "Partage d'abord tout ton écran, et je pourrai te montrer.", may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', press: "Pour ça, appuie sur le bouton, s'il te plaît. J'ai pu mal entendre.", sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', hands: 'Pour toi', copy: 'Copier', copied: 'Copié', text: 'Texte', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -581,12 +584,13 @@ function drawTable() {
     li.append(icon, name, off);
     return li;
   }));
+  drawShelf();
 }
 /** Files he opens on his own computer */
 const OFFICE = /\.(docx?|odt|rtf|xlsx?|xlsm|ods|pptx?|odp)$/i;
 async function take(files: File[]) {
   if (files.length) sounds.play('drop');
-  const names: string[] = [], there: string[] = [];
+  const names: string[] = [], there: string[] = [], passed: string[] = [];
   let refused: string | null = null;
   for (const f of files.slice(0, 10)) {
     const item = await readItem(f).catch(() => 'unsupported' as const);
@@ -598,18 +602,35 @@ async function take(files: File[]) {
       note('');
     }
     const shared = desk.ready && (await desk.give(f));
+    if (shared) { remembersGiven(f.name); if (desk.job && (await desk.pass(f.name, null))) passed.push(f.name); }
     if (typeof item === 'string' && shared) { names.push(f.name); there.push(f.name); }
     else if (typeof item === 'string') refused = item === 'too_big' ? LINES[lang].big : LINES[lang].cant;
     else { table.push(item); names.push(item.name); }
   }
   drawTable();
   void desk.refresh();
+  // In the middle of a job a colleague just takes it and goes on.
+  if (passed.length && passed.length === names.length) { log('event', `You handed him ${names.join(', ')}`); face.play('nod'); face.sign('check', 1200); return; }
   const shown = `You showed him ${names.join(', ')}`;
   if (there.length) void turn(`(I just gave you ${names.join(', ')}. You can't see ${there.join(', ')} from here: ${there.length > 1 ? 'they are' : 'it is'} in our shared folder, on your computer. ${desk.job ? 'You are busy with a job, so tell me you will look at it after that.' : 'Start a job now to open it there, look through it, and tell me what matters most. Do not change it.'})`, shown);
   else if (names.length) void turn(`(I just put this on the table: ${names.join(', ')}. Tell me in a sentence or two what you notice that matters most.)`, shown);
   else if (refused) void quip(refused, 'worried');
 }
-const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files');
+/** Text or a link: for the job he is doing, or to look at together. */
+async function takeText(text: string) {
+  if (!text) return;
+  const name = nameOf(text);
+  sounds.play('drop');
+  if (table.some((i) => i.kind === 'text' && i.text === text)) return face.play('nod');
+  table.push(noteItem(name, text));
+  drawTable();
+  if (desk.job && (await desk.pass(name, text))) { log('event', `You handed him: ${name}`); face.play('nod'); face.sign('check', 1200); return; }
+  void turn(`(I just handed you something, it is on the table: "${name}". Say in one or two sentences what it is and what you could do with it for me. Do not start a job for it yet.)`, `You handed him: ${name}`);
+}
+/** Something of his that you are dragging away: it must not come back to him as a gift. */
+let leaving = false;
+const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+const hasFiles = (e: DragEvent) => !leaving && !!e.dataTransfer && (e.dataTransfer.types.includes('Files') || (!typing(e.target) && (e.dataTransfer.types.includes('text/plain') || e.dataTransfer.types.includes('text/uri-list'))));
 let beforeDrop: Mood = 'calm';
 addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
@@ -626,10 +647,14 @@ function dropped(e: DragEvent) {
   ui.drop.hidden = true;
   face.ripple(...onGlass(e));
   setTimeout(() => face.ripple(0, 0), 180);
-  void take([...e.dataTransfer!.files]);
+  from = { x: e.clientX, y: e.clientY };
+  const files = [...e.dataTransfer!.files];
+  // His own file, dragged out and dropped here again
+  if (files.length && files.every((f) => desk.files.some((d) => d.name === f.name) && !given.has(f.name))) return;
+  if (files.length) void take(files); else void takeText(textOf(e.dataTransfer));
 }
 addEventListener('drop', dropped);
-addEventListener('paste', (e) => { if (desk.yours) return; const f = [...(e.clipboardData?.files ?? [])]; if (f.length) { e.preventDefault(); void take(f); } });
+addEventListener('paste', (e) => { if (desk.yours) return; const f = [...(e.clipboardData?.files ?? [])]; if (f.length) { e.preventDefault(); void take(f); } else if (!typing(e.target) && !typing(document.activeElement)) void takeText(textOf(e.clipboardData)); });
 const picker = $<HTMLInputElement>('picker');
 $('add').addEventListener('click', () => picker.click());
 picker.addEventListener('change', () => { void take([...picker.files!]); picker.value = ''; });
@@ -975,29 +1000,97 @@ async function remarkAloud(text: string, mood: Mood, begins?: () => void) {
 }
 
 /* ---------- his own computer ---------- */
+const page = document.body.classList;
+const passage = new Passage(ui.face, (small) => simple(small));
+const reach = new Reach(() => { const r = ui.face.getBoundingClientRect(); return r.width && !passage.busy ? { x: r.left + r.width / 2, y: r.top + r.height * .68 } : null; });
+// He has only one thread: while it is out there, it is not around him.
+reach.onLent = (out) => { face.lent = out; };
 function drawDesk() {
   document.body.classList.toggle('yours', desk.yours);
   press($('control'), desk.yours, desk.yours ? 'Give it back' : 'Take control');
   $('stopJob').hidden = !desk.job;
   if (desk.ready) $('doing').textContent = desk.yours ? 'You have the mouse and keyboard. He waits.' : desk.waiting ? 'He is waiting for your answer' : desk.job ? desk.doing ?? 'Getting started' : 'He has nothing to do. Ask him for something.';
   $('control').hidden = !desk.ready;
-  $('sharedHint').hidden = desk.files.length > 0;
-  $('sharedItems').replaceChildren(...desk.files.map((f) => {
-    const li = document.createElement('li'), name = document.createElement('span'), get = document.createElement('button');
-    name.textContent = name.title = f.name;
-    get.textContent = window.buddyApp ? 'Open' : 'Download';
-    get.setAttribute('aria-label', `${get.textContent} ${f.name}`);
-    get.onclick = () => void desk.take(f.name);
-    carry(li, f.name);
-    li.append(name, get);
-    return li;
-  }));
+  drawShelf();
+}
+/* What lies between the two of you */
+const handed: Handed[] = [];
+/** Where the next new thing comes from, when you dropped it somewhere */
+let from: { x: number; y: number } | null = null;
+let given = new Set<string>();
+try { given = new Set(JSON.parse(localStorage.given ?? '[]') as string[]); } catch { /* storage may be off */ }
+function remembersGiven(name: string) {
+  given.delete(name);
+  given.add(name);
+  try { localStorage.given = JSON.stringify([...given].slice(-200)); } catch { /* storage may be off */ }
+}
+const lying = new Set<string>();
+function copyFrom(b: HTMLElement, text: string, label: string) {
+  b.onclick = () => void navigator.clipboard.writeText(text).then(() => { b.textContent = LINES[lang].copied; sounds.play('sent'); setTimeout(() => { b.textContent = label; }, 1500); }, () => note('Copying did not work.'));
+}
+function slip(s: Slip) {
+  const li = document.createElement('li'), b = document.createElement('button'), name = document.createElement('span'), what = document.createElement('small');
+  li.className = s.kind;
+  li.dataset.key = s.key;
+  name.textContent = s.name;
+  if (s.kind === 'text') {
+    const label = s.side === 'him' ? LINES[lang].copy : LINES[lang].text;
+    what.textContent = label;
+    b.title = s.text!.slice(0, 400);
+    b.onclick = () => void navigator.clipboard.writeText(s.text!).then(() => { what.textContent = LINES[lang].copied; sounds.play('sent'); setTimeout(() => { what.textContent = label; }, 1500); }, () => note('Copying did not work.'));
+    b.draggable = true;
+    b.addEventListener('dragstart', (e) => { leaving = true; e.dataTransfer!.setData('text/plain', s.text!); });
+    b.addEventListener('dragend', () => { leaving = false; });
+  } else {
+    what.textContent = s.name.includes('.') ? s.name.split('.').pop()!.slice(0, 5) : '';
+    b.title = s.key.startsWith('f') ? `${window.buddyApp ? 'Open' : 'Download'} ${s.name}${window.buddyApp ? ', or drag it where you want it' : ''}` : s.name;
+    if (s.key.startsWith('f')) { b.onclick = () => void desk.take(s.name); carry(b, s.name); } else b.disabled = true;
+  }
+  b.append(name, what);
+  li.append(b);
+  return li;
+}
+function drawShelf() {
+  const all = slips(table, desk.files, given, handed), shown = page.contains('computer') && !page.contains('simple'), fresh = all.filter((s) => !lying.has(s.key));
+  for (const side of ['you', 'him'] as const) {
+    const ul = $(side === 'you' ? 'fromYou' : 'fromHim'), mine = all.filter((s) => s.side === side);
+    ul.parentElement!.hidden = !mine.length;
+    // Only what changed is drawn again, so nothing jumps under your mouse.
+    const old = new Map([...ul.children].map((c) => [(c as HTMLElement).dataset.key!, c]));
+    ul.replaceChildren(...mine.map((s) => old.get(s.key) ?? slip(s)));
+  }
+  $('shelfHint').hidden = all.length > 0;
+  if (shown && lying.size + fresh.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) for (const s of fresh.slice(0, 6)) {
+    const li = document.querySelector<HTMLElement>(`#shelf li[data-key="${CSS.escape(s.key)}"]`), to = li?.getBoundingClientRect();
+    if (!li || !to?.width) continue;
+    // Yours come from where you let go, his come from him.
+    const r = ui.face.getBoundingClientRect(), start = s.side === 'you' ? from : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    if (start) li.animate([{ transform: `translate(${start.x - to.left - to.width / 2}px, ${start.y - to.top - to.height / 2}px) scale(.4)`, opacity: 0 }, { opacity: 1, offset: .35 }, { transform: 'none' }], { duration: 620, easing: 'cubic-bezier(.25, .7, .15, 1)' });
+  }
+  from = null;
+  lying.clear();
+  for (const s of all) lying.add(s.key);
+}
+/** He puts something down for you. Where you can't see the shelf, it comes as a card. */
+function handOver(name: string, text?: string) {
+  if (text !== undefined) handed.push({ name, text });
+  else { given.delete(name); }
+  sounds.play('drop');
+  log('event', `He handed you: ${name}`);
+  drawShelf();
+  face.sign('check', 1400);
+  if (!page.contains('computer') || page.contains('simple')) tell('hand', name, text === undefined ? [name] : [], undefined, text);
 }
 function deskView(on: boolean) {
-  document.body.classList.toggle('computer', on);
-  $('desk').hidden = $('shared').hidden = !on;
-  press($('computer'), on, 'His computer');
-  press($('withHim'), !on, 'Him');
+  if (page.contains('computer') === on) return;
+  reach.away();
+  passage.turn(() => {
+    page.toggle('computer', on);
+    $('desk').hidden = !on;
+    press($('computer'), on, 'His computer');
+    press($('withHim'), !on, 'Him');
+  });
+  drawShelf();
 }
 /** Lets you drag one of his files out of the app, to your desktop or into another program. */
 function carry(el: HTMLElement, name: string) {
@@ -1010,14 +1103,14 @@ function carry(el: HTMLElement, name: string) {
 }
 
 /* ---------- news from his work: it stays until you have seen it ---------- */
-type News = { kind: 'ask' | 'done' | 'failed' | 'remind' | 'needs' | 'keep'; text: string; files: string[]; since: number; needs?: Needs };
+type News = { kind: 'hand' | 'ask' | 'done' | 'failed' | 'remind' | 'needs' | 'keep'; text: string; files: string[]; since: number; needs?: Needs; /** To copy */ copy?: string };
 /** These wait for you, so he can't go on without an answer. */
 const waits = (n: News | null) => n?.kind === 'ask' || n?.kind === 'needs';
 let news: News | null = null;
 /** News that waits behind the card you see, so nothing gets lost */
 const later: News[] = [];
-function tell(kind: News['kind'], text: string, files: string[], needs?: Needs) {
-  const fresh: News = { kind, text, files, since: performance.now(), ...(needs ? { needs } : {}) };
+function tell(kind: News['kind'], text: string, files: string[], needs?: Needs, copy?: string) {
+  const fresh: News = { kind, text, files, since: performance.now(), ...(needs ? { needs } : {}), ...(copy ? { copy } : {}) };
   // A question comes first, because he is waiting for you, then a reminder, because it has its time. The rest keeps its order.
   if (news && (waits(fresh) || (kind === 'remind' && !waits(news)))) { later.unshift(news); showNews(fresh); }
   else if (news && kind === 'remind') later.unshift(fresh);
@@ -1025,7 +1118,7 @@ function tell(kind: News['kind'], text: string, files: string[], needs?: Needs) 
   else showNews(fresh);
   window.buddyApp?.news(newsTitle(fresh), settings.notify ? text : null, mouth.muted);
 }
-const newsTitle = (n: News) => (n.needs ? wording(n.needs, lang).title : ({ needs: '', keep: LINES[lang].keepTitle, ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds })[n.kind]);
+const newsTitle = (n: News) => (n.needs ? wording(n.needs, lang).title : ({ needs: '', hand: LINES[lang].hands, keep: LINES[lang].keepTitle, ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds })[n.kind]);
 function showNews(n: News) {
   news = n;
   $('newsTitle').textContent = newsTitle(n);
@@ -1046,6 +1139,15 @@ function showNews(n: News) {
     li.append(b);
     return li;
   }));
+  if (n.copy) {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.textContent = LINES[lang].copy;
+    b.className = 'copy';
+    copyFrom(b, n.copy, LINES[lang].copy);
+    li.append(b);
+    $('newsFiles').append(li);
+    $('newsText').textContent = n.copy.length > 400 ? `${n.text}\n${n.copy.slice(0, 400)}…` : n.copy;
+  }
   $('news').hidden = false;
   page.add('news');
 }
@@ -1138,7 +1240,7 @@ setInterval(() => {
   const now = performance.now();
   if (!news || current || now - shownAt < (now - news.since > 120_000 ? 25_000 : 7000)) return;
   shownAt = now;
-  face.sign(waits(news) || news.kind === 'keep' ? 'ask' : news.kind === 'done' ? 'check' : 'bang', waits(news) ? 4000 : 1800);
+  face.sign(waits(news) || news.kind === 'keep' ? 'ask' : news.kind === 'done' || news.kind === 'hand' ? 'check' : 'bang', waits(news) ? 4000 : 1800);
   face.ripple(0, 0);
 }, 500);
 
@@ -1152,7 +1254,16 @@ desk.onChange = () => {
 };
 desk.onStatus = (s) => { $('doing').textContent = s.detail; if (s.state === 'ready') sounds.play('on'); if (s.state === 'failed') { whyOff = s.detail; sounds.play('trouble'); note(s.detail); deskView(false); } };
 desk.onEvent = (e) => {
-  if (e.kind === 'step') { face.lookAt(e.point ? e.point.x / 500 - 1 : 0, -.9, 1600); return; }
+  if (e.kind === 'step') {
+    const screen = !page.contains('simple') && page.contains('computer') && !desk.yours ? $('monitor').querySelector('canvas')?.getBoundingClientRect() : null;
+    if (!e.point || !screen?.width) { face.lookAt(screen?.width ? -1 : e.point ? e.point.x / 500 - 1 : 0, screen?.width ? .3 : -.9, 1600); return; }
+    // He looks where he works, and his thread goes there.
+    const x = screen.left + e.point.x / 1000 * screen.width, y = screen.top + e.point.y / 1000 * screen.height, r = ui.face.getBoundingClientRect();
+    face.lookAt(Math.max(-1, Math.min(1, (x - r.left - r.width / 2) / 400)), Math.max(-1, Math.min(1, (y - r.top - r.height / 2) / 400)), 2200);
+    reach.to({ x, y });
+    return;
+  }
+  if (e.kind === 'hand') return handOver(e.name, e.text);
   if (e.kind === 'stopped') { if (waits(news)) heardNews(); return void log('event', 'The job was stopped'); }
   // He waits for a pause in the conversation before he speaks up.
   const speakUp = async () => {
@@ -1175,10 +1286,12 @@ desk.onEvent = (e) => {
   void speakUp();
 };
 $('computer').addEventListener('click', () => {
-  if (window.buddyApp && page.contains('simple')) simple(false);
-  if (desk.on) return deskView(true);
-  startDesk();
-  void desk.open();
+  void (async () => {
+    if (window.buddyApp && page.contains('simple')) { deskView(true); await passage.open(window.buddyApp, true); }
+    if (desk.on) return deskView(true);
+    startDesk();
+    void desk.open();
+  })();
 });
 // Looking away never switches anything off: he goes on working.
 $('withHim').addEventListener('click', () => { if (desk.yours) void desk.control(false); deskView(false); });
@@ -1190,10 +1303,8 @@ function startDesk() {
 }
 $('control').addEventListener('click', () => void desk.control(!desk.yours));
 $('stopJob').addEventListener('click', () => { line.length = 0; void desk.stopJob(); });
-$('refresh').addEventListener('click', () => void desk.refresh());
 
 /* ---------- simple view: only him ---------- */
-const page = document.body.classList;
 let quietTimer = 0;
 function stir() {
   page.remove('quiet');
@@ -1208,15 +1319,18 @@ function simple(on: boolean) {
   if (window.buddyApp) {
     // In the app's small view all buttons sit in one row.
     if (on) document.querySelector('.senses')!.append($('tune'), $('simple'), $('hide'));
-    else document.querySelector('header')!.append($('tune'), $('simple'), $('minimize'), $('fill'), $('hide'));
+    else document.querySelector('header')!.append($('tune'), $('simple'), $('other'), $('minimize'), $('fill'), $('hide'));
   }
   // His screen has no place in the app's small view. He keeps working, and it is there again in the full one.
   if (on && window.buddyApp && desk.yours) void desk.control(false);
-  window.buddyApp?.compact(on);
+  // During the passage, the window is moved in steps.
+  if (!passage.busy) window.buddyApp?.compact(on);
+  if (on) reach.away();
+  drawShelf();
   try { localStorage.simple = on ? '1' : ''; } catch { /* storage may be off */ }
   stir();
 }
-$('simple').addEventListener('click', () => { sounds.play(page.contains('simple') ? 'grow' : 'shrink'); simple(!page.contains('simple')); $('simple').blur(); });
+$('simple').addEventListener('click', () => { if (passage.busy) return; sounds.play(page.contains('simple') ? 'grow' : 'shrink'); $('simple').blur(); if (page.contains('simple')) void passage.open(window.buddyApp, page.contains('computer')); else void passage.close(window.buddyApp); });
 addEventListener('pointermove', stir);
 addEventListener('keydown', (e) => {
   if (!page.contains('simple') || desk.yours) return;
@@ -1281,6 +1395,8 @@ if (window.buddyApp) {
   $('float').hidden = true;
   $('minimize').hidden = $('fill').hidden = $('hide').hidden = false;
   $('fill').onclick = () => host.fill();
+  host.onScreens((n) => { $('other').hidden = n < 2; });
+  $('other').onclick = () => { reach.away(); void host.other(); };
   host.onBig((big) => { page.toggle('big', big); $('fill').title = big ? 'Back to a window' : 'Fill the screen'; $('fill').setAttribute('aria-label', $('fill').title); });
   addEventListener('keydown', (e) => { if (e.key === 'F11' && !page.contains('simple') && !desk.yours) { e.preventDefault(); host.fill(); } });
   $('minimize').onclick = () => host.minimize();

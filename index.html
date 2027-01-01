@@ -17,13 +17,19 @@
   <button id="simple" aria-pressed="false">Simple view</button>
   <button id="float">Float on top</button>
   <button id="minimize" class="window" hidden aria-label="Minimize">–</button>
+  <button id="other" class="window" hidden aria-label="Move to your other screen" title="Move to your other screen"></button>
   <button id="fill" class="window" hidden aria-label="Fill the screen" title="Fill the screen"></button>
   <button id="hide" class="window" hidden aria-label="Hide him" title="Hide him">×</button>
 </header>
 <main>
   <section id="desk" hidden>
     <div class="row"><p id="doing" role="status"></p><button id="control" aria-pressed="false">Take control</button><button id="stopJob" hidden>Stop the job</button><button id="deskOff" title="Switch his computer off">Switch off</button></div>
-    <div id="monitor" aria-label="His screen"></div>
+    <div id="stand"><div id="monitor" aria-label="His screen"></div></div>
+    <section id="shelf" aria-label="Between you and him">
+      <div><h2>From you</h2><ul id="fromYou"></ul></div>
+      <p class="hint" id="shelfHint">Drop or paste a file, a picture, a link or some text, and he has it. What he hands you back lands here too.</p>
+      <div><h2>From him</h2><ul id="fromHim"></ul></div>
+    </section>
   </section>
   <div id="home">
     <section id="stage">
@@ -68,11 +74,6 @@
       <figcaption><strong id="sees"></strong><span id="live" class="hint"></span></figcaption>
     </figure>
     <section id="reminders" hidden><h2>Reminders</h2><ul id="reminderItems"></ul></section>
-    <section id="shared" hidden>
-      <div class="row"><h2>Shared folder</h2><button id="refresh">Refresh</button></div>
-      <p class="hint" id="sharedHint">Files you drop also go here, and he puts his results here.</p>
-      <ul id="sharedItems"></ul>
-    </section>
     <section id="talk"><h2>Conversation</h2><ol id="log"></ol></section>
     <section id="table">
       <h2>On the table</h2><input id="picker" type="file" multiple hidden>

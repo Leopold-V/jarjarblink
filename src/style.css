@@ -88,10 +88,8 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 #doing { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #monitor { background: #08090c; border-radius: 10px; overflow: hidden; outline: 2px solid transparent; outline-offset: -2px; }
 .yours #monitor { outline-color: var(--light); }
-#shared { flex: none; max-height: 220px; border-bottom: 1px solid var(--line); }
-:is(#sharedItems, #reminderItems) li { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-#sharedItems span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:is(#sharedItems, #reminderItems) button { flex: none; }
+#reminderItems li { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+#reminderItems button { flex: none; }
 #reminderItems span { min-width: 0; overflow-wrap: anywhere; }
 .simple.computer #desk { position: fixed; inset: 60px 24px 92px; }
 .simple.computer #desk[hidden] { display: none; }

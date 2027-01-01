@@ -209,6 +209,11 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
     job.tell(body.text.trim().slice(0, 2000));
     return json(res, 200, {});
   }
+  if (path === '/api/job/give' && typeof body.name === 'string' && (body.text === null || typeof body.text === 'string')) {
+    if (!job || job.over) return json(res, 409, { code: 'no_job' });
+    job.give(body.name.slice(0, 200), body.text === null ? null : body.text.slice(0, 12_000));
+    return json(res, 200, {});
+  }
   if (path === '/api/job' && typeof body.task === 'string' && body.task.trim()) {
     if (job && !job.over) return json(res, 409, { code: 'busy' });
     job = new Job(body.task.trim().slice(0, 6000));

@@ -1,8 +1,10 @@
-export type TableItem = { id: number; name: string; kind: 'text'; text: string } | { id: number; name: string; kind: 'image'; dataUrl: string };
+export type TableItem = { id: number; name: string; kind: 'text'; text: string; /** You dropped or pasted it as text, it is no file */ handed?: boolean } | { id: number; name: string; kind: 'image'; dataUrl: string };
 
 const TEXT = /\.(txt|md|csv|tsv|json|ya?ml|xml|html?|css|[cm]?[jt]sx?|py|java|cs|c|h|cpp|go|rs|rb|php|sql|sh|ps1|log|toml|ini|srt)$/i;
 export const MAX_TEXT_BYTES = 400_000;
 let id = 0;
+/** Text or a link you hand him */
+export const noteItem = (name: string, text: string): TableItem => ({ id: ++id, name, kind: 'text', text, handed: true });
 
 export function kindOf(f: { name: string; type: string; size: number }): 'text' | 'image' | 'pdf' | 'too_big' | 'unsupported' {
   if (/^image\/(png|jpeg|webp|gif|bmp)$/.test(f.type)) return f.size > 30_000_000 ? 'too_big' : 'image';
