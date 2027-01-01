@@ -1,3 +1,4 @@
+import { AccountView } from './account.ts';
 import { Sounds } from './chime.ts';
 import type { Glance, GlanceRequest } from '../server/glance.ts';
 import type { ChatRequest, Turn } from '../server/types.ts';
@@ -54,7 +55,7 @@ function languages(choice: string) {
   languages(kept === 'en' || kept === 'fr' || kept === 'fr-en' ? kept : navigator.language.startsWith('fr') ? 'fr-en' : 'en');
 }
 
-const desk = new Desk($('monitor')), notes = new Notes($('notes')), kept = new KeptGuides($('guides'), $('openedGuide'));
+const desk = new Desk($('monitor')), notes = new Notes($('notes')), kept = new KeptGuides($('guides'), $('openedGuide')), account = new AccountView($('github'), $('githubSum'));
 const face = new Face(ui.face), mouth = new Mouth(), ears = new Ears(), camera = new Camera(), screen = new SharedScreen();
 const turns: Turn[] = [];
 let store: Storage | null = null;
@@ -1708,6 +1709,8 @@ kept.onCount(0);
 void notes.refresh();
 kept.draw();
 void kept.refresh();
+void account.refresh();
+$('githubPart').addEventListener('toggle', () => { if ($<HTMLDetailsElement>('githubPart').open) void account.refresh(); });
 // If something was left unfinished, he picks it up himself. It is part of the conversation, so "yes" is an answer.
 if (notes.on) void notes.hello(lang).then((hello) => { if (!hello || turns.length || current) return; ui.say.textContent = hello; log('him', hello); remember('assistant', hello); });
 loadVoice();

@@ -304,3 +304,15 @@ body:not(.simple) #float { min-height: 36px; padding: 0 12px; background: none; 
 /* The hidden words take no row of their own, so the symbols stand in the middle. */
 body:not(.simple) :is(#form button, header #tune, header #simple, header .window:not([hidden])) { align-content: center; line-height: 0; }
 @media (prefers-reduced-motion: reduce) { #monitor > *, #monitor:empty::before { animation: none; } }
+/* His account on GitHub */
+#github { gap: 14px; }
+#github > p:not(.hint) { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+#github .hint { overflow-wrap: anywhere; }
+#github .hint:empty { display: none; }
+#github form { display: grid; gap: 10px; justify-items: start; }
+#github label { display: grid; gap: 6px; width: 100%; font-size: 14px; font-weight: 500; }
+#github input { width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--panel); box-shadow: inset 0 0 0 1px #59617b; font-size: 14px; }
+#github .row { gap: 8px; flex-wrap: wrap; justify-content: flex-start; }
+#github .row button:last-child { background: none; color: var(--soft); }
+#github .row button:last-child:hover { background: var(--control); color: var(--ink); }
+#github .row button:only-child { margin-left: -14px; }

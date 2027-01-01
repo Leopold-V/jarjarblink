@@ -11,6 +11,7 @@ import { claude, warmUp } from './claude.ts';
 import { Job } from './job.ts';
 import { buildTidy, Guides, isShown, parseTidy } from './guides.ts';
 import { readGuide } from '../src/guide.ts';
+import { Account, NotNow, type Safe } from './identity.ts';
 import { hearingState, Listener } from './listen.ts';
 import { applyLearned, buildLearn, apply, isChange, Memory, shorten } from './memory.ts';
 import { nebius } from './nebius.ts';
@@ -33,6 +34,19 @@ const provider = which === 'claude' ? claude(env) : nebius(env);
 const computer = new Computer(env);
 let job: Job | null = null;
 const memory = new Memory(env.BUDDY_MEMORY || undefined), guides = new Guides(join(dirname(memory.file), 'guides'));
+
+/** The safe of your system, which only the desktop app can open. */
+const asked = new Map<number, (a: { ok: boolean; text: string | null }) => void>();
+let wishes = 0;
+const wish = (what: 'save' | 'load' | 'clear', text?: string) => new Promise<string | null>((done, fail) => {
+  const id = ++wishes, late = setTimeout(() => { asked.delete(id); fail(new Error('no answer')); }, 10_000);
+  asked.set(id, (a) => { clearTimeout(late); asked.delete(id); if (a.ok) done(a.text); else fail(new Error('the safe is closed')); });
+  process.parentPort!.postMessage({ safe: what, id, text });
+});
+const safe: Safe | null = inApp ? { save: async (t) => { await wish('save', t); }, load: () => wish('load'), clear: async () => { await wish('clear'); } } : null;
+const account = new Account(safe, `http://localhost:${port}`, name);
+/** The project this folder comes from, as a first guess. */
+const origin = async () => /url = (?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\s*$/im.exec(await readFile('.git/config', 'utf8').catch(() => ''))?.[1] ?? '';
 
 const json = (res: ServerResponse, code: number, body: unknown) => {
   res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -164,6 +178,17 @@ async function keep(req: IncomingMessage, res: ServerResponse) {
   return kept ? all({ kept }) : json(res, 502, { code: 'failed' });
 }
 
+/** His own account on GitHub. Only these buttons of your window lead there: no job and no answer of the AI does. */
+async function identity(req: IncomingMessage, res: ServerResponse) {
+  if (req.url === '/api/github' && req.method === 'GET') return json(res, 200, await account.look(await origin()));
+  const body = req.method === 'POST' ? await readBody(req, 1000).catch(() => null) : null;
+  try {
+    if (body && req.url === '/api/github/begin') return json(res, 200, { open: await account.begin(body.project) });
+    if (body && req.url === '/api/github/disconnect') { await account.disconnect(); return json(res, 200, {}); }
+  } catch (e) { return json(res, 409, { why: e instanceof NotNow ? e.message : 'That did not work.' }); }
+  json(res, 400, { code: 'bad_request' });
+}
+
 /** Everything about his computer and his side jobs. */
 async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   const path = url.pathname, post = req.method === 'POST';
@@ -268,12 +293,16 @@ server.on('request', (req, res) => {
     if (req.url.startsWith('/api/computer') || req.url.startsWith('/api/job'))
       return void desk(req, res, new URL(req.url, 'http://localhost')).catch((e) => { console.error('Computer:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 502, { code: 'failed' }); });
     if (req.url.startsWith('/api/memory')) return void remember(req, res).catch((e) => { console.error('His notes:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 500, { code: 'failed' }); });
+    if (req.url.startsWith('/api/github')) return void identity(req, res).catch(() => { if (!res.headersSent) json(res, 500, { code: 'failed' }); });
     if (req.url.startsWith('/api/guides')) return void keep(req, res).catch((e) => { console.error('His guides:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 500, { code: 'failed' }); });
     if (req.url === '/api/speak' && req.method === 'POST') return void say(req, res);
     if (req.url === '/api/hearing') return json(res, 200, hearingState());
     if (req.url === '/api/voice/en' || req.url === '/api/voice/fr') return json(res, 200, voiceState(req.url.slice(-2) as 'en' | 'fr'));
     return json(res, 404, { code: 'not_found' });
   }
+  // Your own browser comes back here from GitHub. What counts is the secret in the address, used once.
+  if (req.url?.startsWith('/github/') && req.method === 'GET')
+    return void account.visit(new URL(req.url, 'http://localhost')).then((p) => { res.writeHead(p.code, p.headers); res.end(p.body); }, () => json(res, 500, { code: 'failed' }));
   if (vite) return vite.middlewares(req, res);
   void serveBuilt(req, res);
 });
@@ -308,7 +337,11 @@ server.on('upgrade', (req, socket, head) => {
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, leave);
 function leave() { job?.stop(); void computer.stop().finally(() => process.exit(0)); }
 // The desktop app runs this file as a helper: it says when to stop, and is told when he is ready.
-process.parentPort?.on('message', (e) => { if (e.data === 'stop') leave(); });
+process.parentPort?.on('message', (e) => {
+  if (e.data === 'stop') return leave();
+  const a = e.data as { safe?: string; id: number; ok: boolean; text: string | null } | null;
+  if (a?.safe === 'answer') asked.get(a.id)?.(a);
+});
 
 server.listen(port, '127.0.0.1', () => {
   process.parentPort?.postMessage('ready');

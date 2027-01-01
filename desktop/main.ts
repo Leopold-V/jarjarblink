@@ -1,7 +1,8 @@
-import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, session, shell, Tray, utilityProcess, type UtilityProcess } from 'electron';
+import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, session, shell, Tray, utilityProcess, type UtilityProcess } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Handover } from './files.ts';
+import { isWish, Keeper } from './keeper.ts';
 import { Motion, type Limits } from './motion.ts';
 import { Aim } from './aim.ts';
 import { beside, reach } from './point.ts';
@@ -230,7 +231,8 @@ function summon() {
 function startServer() {
   return new Promise<void>((ready, fail) => {
     const p = (server = utilityProcess.fork(join(ROOT, 'dist-app', 'server.mjs'), [], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), BUDDY_TESTING: app.isPackaged ? '' : '1' }, stdio: 'inherit', serviceName: 'Jarjarblink' }));
-    p.on('message', (m) => { if (m === 'ready') ready(); });
+    const keeper = new Keeper(join(app.getPath('userData'), 'github.key'), safeStorage);
+    p.on('message', (m) => { if (m === 'ready') ready(); else if (isWish(m)) p.postMessage(keeper.answer(m)); });
     p.on('exit', (code) => { server = null; fail(new Error(`The helper stopped (${code})`)); if (!quitting) app.quit(); });
   });
 }
