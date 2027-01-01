@@ -368,6 +368,10 @@ class Handler(BaseHTTPRequestHandler):
                 with private:
                     done = act(json.loads(self.rfile.read(size)))
                 return self.reply(200, {"ok": True, **(done if isinstance(done, dict) else {"text": done})})
+            if method == "POST" and path == "/signout":
+                with private:
+                    browser.wipe()
+                return self.reply(200, {"ok": True})
             if method == "POST" and path == "/signin":
                 asked = json.loads(self.rfile.read(size))
                 with private:

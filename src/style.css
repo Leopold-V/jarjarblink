@@ -258,6 +258,7 @@ legend { float: left; padding: 0; font-weight: 700; font-size: 14px; color: var(
 #notes textarea:hover, #notes textarea:focus { border-color: var(--line); }
 #noteForm { display: flex; gap: 8px; margin-top: 10px; }
 #noteForm input { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 14px; }
+#accounts { margin-top: 10px; justify-content: flex-start; gap: 12px; flex-wrap: wrap; }
 #tuning h3 { margin: 18px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--soft); }
 #signs { margin: 0; font-size: 14px; }
 #signs dt { font-weight: 600; }

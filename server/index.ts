@@ -141,6 +141,11 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (path === '/api/computer') return json(res, 200, computer.status);
   if (path === '/api/computer/start' && post) { void computer.revive().catch(() => {}); return json(res, 200, {}); }
   if (path === '/api/computer/stop' && post) { job?.stop(); await computer.stop(); return json(res, 200, {}); }
+  // A job could sign in again or still be using an account, so it ends first.
+  if (path === '/api/computer/signout' && post) {
+    job?.stop();
+    return computer.signOut().then(() => json(res, 200, {}), (e) => { console.error('Signing out failed:', e instanceof Error ? e.message : e); return json(res, 502, {}); });
+  }
   if (path === '/api/job/stop' && post) { job?.stop(); return json(res, 200, {}); }
   if (computer.status.state !== 'ready') return json(res, 409, { code: 'computer_off' });
 
