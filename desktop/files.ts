@@ -15,11 +15,13 @@ export function safeName(name: string) {
 
 export class Handover {
   private home: string;
+  private headers: Record<string, string>;
   private temp = '';
-  constructor(home: string) { this.home = home; }
+  /** cookie: opens the door of the server, see server/door.ts */
+  constructor(home: string, cookie: string) { this.home = home; this.headers = { 'X-Buddy': '1', Cookie: cookie }; }
 
   private async fetch(name: string, from = `files/${encodeURIComponent(name)}`) {
-    const r = await fetch(`${this.home}/api/computer/${from}`, { headers: { 'X-Buddy': '1' } });
+    const r = await fetch(`${this.home}/api/computer/${from}`, { headers: this.headers });
     if (!r.ok) throw new Error('his computer did not give the file');
     const data = Buffer.from(await r.arrayBuffer());
     if (data.length > LIMIT) throw new Error('too large');
@@ -54,7 +56,7 @@ export class Handover {
   /** What you are dragging on his screen, brought over while you hold it. left: folders and files that are too large */
   async lift(): Promise<{ files: string[]; left: number }> {
     this.inHand = [];
-    const r = await fetch(`${this.home}/api/computer/held`, { headers: { 'X-Buddy': '1' } });
+    const r = await fetch(`${this.home}/api/computer/held`, { headers: this.headers });
     if (!r.ok) return { files: [], left: 0 };
     const { files, left } = (await r.json()) as { files: string[]; left: number };
     this.inHand = await Promise.all(files.map(async (name, i) => this.save(this.room(), name, await this.fetch(name, `held/${i}`))));

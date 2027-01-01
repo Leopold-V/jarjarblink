@@ -1,9 +1,11 @@
 import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, session, shell, Tray, utilityProcess, type UtilityProcess } from 'electron';
+import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Handover } from './files.ts';
 import { isWish, Keeper } from './keeper.ts';
 import { Motion, type Limits } from './motion.ts';
+import { Door } from '../server/door.ts';
 import { Aim } from './aim.ts';
 import { beside, reach } from './point.ts';
 
@@ -19,7 +21,9 @@ const file = () => join(app.getPath('userData'), 'window.json');
 let memory: Memory = { spot: null, full: null };
 // He always starts in the small view.
 let compact = true, up = false, big = false, through = false, zones: Zone[] = [];
-const files = new Handover(HOME);
+/** New at each start. Only the server and the window ever get it. */
+const KEY = randomBytes(32).toString('hex'), door = new Door(PORT, KEY);
+const files = new Handover(HOME, door.cookie);
 let notice: Notification | null = null;
 let win: BrowserWindow | null = null, tray: Tray | null = null, server: UtilityProcess | null = null;
 let shown = false, quitting = false, chosen: string | null = null;
@@ -230,7 +234,7 @@ function summon() {
 /** The part that thinks, speaks, hears and runs his computer. */
 function startServer() {
   return new Promise<void>((ready, fail) => {
-    const p = (server = utilityProcess.fork(join(ROOT, 'dist-app', 'server.mjs'), [], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), BUDDY_TESTING: app.isPackaged ? '' : '1' }, stdio: 'inherit', serviceName: 'Jarjarblink' }));
+    const p = (server = utilityProcess.fork(join(ROOT, 'dist-app', 'server.mjs'), [], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), BUDDY_KEY: KEY, BUDDY_TESTING: app.isPackaged ? '' : '1' }, stdio: 'inherit', serviceName: 'Jarjarblink' }));
     const keeper = new Keeper(join(app.getPath('userData'), 'github.key'), safeStorage);
     p.on('message', (m) => { if (m === 'ready') ready(); else if (isWish(m)) p.postMessage(keeper.answer(m)); });
     p.on('exit', (code) => { server = null; fail(new Error(`The helper stopped (${code})`)); if (!quitting) app.quit(); });
@@ -262,7 +266,7 @@ function openWindow() {
   // The page asks to be shown when he is ready to wake up. If it never does, show it anyway.
   setTimeout(() => { if (win && !shown) win.show(); }, 10_000);
   setInterval(watchPointer, 50);
-  void win.loadURL(HOME);
+  void win.loadURL(HOME + door.way);
 }
 
 const ours = (url: string | undefined) => { try { return new URL(url ?? '').origin === HOME; } catch { return false; } };

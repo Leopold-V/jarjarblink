@@ -5,6 +5,7 @@ His name is Jarjarblink (`HIS_NAME` in `.env`). Never show "Buddy", his old name
 AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11, 2027). He works beside the user and never takes over their work.
 
 - `server/`: Node runs the TypeScript directly, so use erasable syntax only (no enums, no parameter properties) and `.ts` in imports.
+- The door (`server/door.ts`): every request to `/api/` and every WebSocket needs a key that is new at each start, because a container of Docker Desktop can reach what listens on this computer. The window gets it as a cookie its own page can't read. A new way into the server needs `door.knows` too. Never log the key (only the link without the desktop app shows it), and never give it to a job or a container.
 - `server/prompt.ts` holds his personality and is shared by every provider. The reply format (`[mood]`, `[look:camera]`, `[job: ...]`, `[tell: ...]`, `[stop]`, `[remember likes: ...]`, `[forget: 2]`, `[next: ...]`, `[remind in 20: ...]`, `[remind monday 09:00: ...]`, `[unremind: 1]`, `[keep guide]`, `[again: 1]`) is parsed in `src/reply.ts`: change both together.
 - `src/main.ts` runs the conversation. `current` is the turn in progress: check it after every `await`.
 - Production must call Nebius Token Factory directly. Claude is for local testing only and must never get tools on the real computer.
