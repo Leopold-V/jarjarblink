@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('buddyApp', {
   show: (place: unknown) => ipcRenderer.send('show', place),
   approach: (x: number, y: number) => ipcRenderer.send('approach', x, y),
   unshow: (stay: boolean) => ipcRenderer.send('unshow', stay),
+  pointed: (since: number, last: boolean) => ipcRenderer.invoke('pointed', since, last),
   where: () => ipcRenderer.invoke('where'),
   onThere: (f: (x: number, y: number) => void) => { ipcRenderer.on('there', (_e, x: number, y: number) => f(x, y)); },
   still: () => ipcRenderer.send('still'),

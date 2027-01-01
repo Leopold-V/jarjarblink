@@ -8,6 +8,7 @@ import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
 import { isNo, isYes, wording, type Needs } from './cards.ts';
+import { pointsAt, ring } from './point.ts';
 import { Guide } from './show.ts';
 import { covers, small, StepWatch } from './steps.ts';
 import { Reminders, when, type Reminder } from './reminders.ts';
@@ -212,6 +213,9 @@ async function begin(job: string | null, extra: string | null) {
   log('event', ok ? `He started a job: ${task}` : 'He could not start the job');
 }
 
+/** When you began to say what he answers now. Null when you typed it. */
+let saidFrom: number | null = null, talkFrom: number | null = null, talkingNow = false, quietAt = -Infinity;
+
 async function turn(text: string, shown = text, { look = false, light = false, step = false } = {}) {
   // Saying yes after he asked to look is enough.
   if (!look && camera.on && performance.now() - offeredAt < 20_000 && /^\W*(oui|ouais|ok|okay|vas-y|d.accord|bien s.r|yes|yeah|yep|sure|go ahead|please)\b/i.test(text)) { text = `${text} ${LINES[lang].show}`; look = true; }
@@ -220,6 +224,10 @@ async function turn(text: string, shown = text, { look = false, light = false, s
   interrupt(step ? 'keep' : 'back');
   lastActive = performance.now();
   explaining = false;
+  const since = saidFrom;
+  saidFrom = null;
+  // Asked now, because the mouse moves on while he thinks.
+  const aimed = step || !screen.on ? null : window.buddyApp?.pointed(since === null ? 20_000 : performance.now() - since + 700, since === null).catch(() => null);
   const mine = (current = new AbortController()), before = turns.map((t) => ({ ...t }));
   remember('user', text);
   if (!step) log(shown === text ? 'you' : 'event', shown);
@@ -243,8 +251,22 @@ async function turn(text: string, shown = text, { look = false, light = false, s
     // You may have changed the file yourself.
     if (notes.on) await notes.refresh();
     if (mine !== current) return;
-    const canShow = screen.on && !!(await window.buddyApp?.canShow().catch(() => false));
+    const canShow = screen.on && !!(await window.buddyApp?.canShow().catch(() => false)), spot = (await aimed) ?? null;
     if (mine !== current) return;
+    /** A close-up of what you point at. It goes along with the picture of your screen. */
+    const point = () => {
+      const whole = spot && !extra.some((x) => x.label === 'pointed') ? screen.copy() : null;
+      const shot = whole && spot ? screen.closeUp(whole, spot.x, spot.y, .28, ring).picture : null;
+      if (shot) { extra.push({ label: 'pointed', dataUrl: shot }); log('event', 'He looked where your mouse is', shot); }
+    };
+    // "What's this?" says by itself that he has to look. That saves him the time to ask for it.
+    if (spot && canShow && pointsAt(text)) {
+      await stepAside();
+      if (mine !== current) return;
+      const shot = extra.some((x) => x.label === 'screen') ? null : screen.snapshot();
+      if (shot) { void looked(); senses.screen = false; extra.push({ label: 'screen', dataUrl: shot }); face.sign('lens', 1600); }
+      point();
+    }
     const known = notes.list, promised = [...reminders.list];
     // He may ask to look once at the camera and once at the screen before answering.
     for (let looks = 0; looks < 4; looks++) {
@@ -300,7 +322,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
         computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line } : null,
         reminders: promised.map((x) => ({ when: when(x.at, 'en'), text: x.text })),
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
-        images: [...pictures, ...extra], canShow, couldShow: !!window.buddyApp, ...(step && walk ? { step: true } : {}), ...(walk ? { guide: { goal: walk.goal, steps: walk.steps } } : {}),
+        images: [...pictures, ...extra], canShow, ...(spot && extra.some((x) => x.label === 'pointed') ? { pointing: spot } : {}), couldShow: !!window.buddyApp, ...(step && walk ? { step: true } : {}), ...(walk ? { guide: { goal: walk.goal, steps: walk.steps } } : {}),
       }, mine.signal, (soFar) => hear(soFar, false));
       if (mine !== current) return;
       const p = parseReply(raw);
@@ -312,6 +334,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
         if (p.look === 'screen') void looked();
         if (p.look !== 'computer') senses[p.look] = false;
         if (shot) { face.sign('lens', 1600); extra.push({ label: p.look, dataUrl: shot }); log('event', p.look === 'camera' ? 'He looked through the camera' : p.look === 'screen' ? 'He looked at your screen' : 'He looked at his own screen', shot); }
+        if (shot && p.look === 'screen') point();
         continue;
       }
       if (p.wait || (step && !p.body.trim() && !p.guided)) {
@@ -527,6 +550,10 @@ ears.onProgress = (p) => note(`Getting his hearing ready, once only: ${p}%`);
 ears.onReady = () => { if (ui.mic.textContent !== 'Listening') sounds.play('on'); press(ui.mic, true, 'Listening'); note('Just talk. Your voice is understood on this computer and is not sent anywhere.'); if (!current) rest(); };
 ears.onLevel = (l) => { if (!current) face.hear(l); };
 ears.onTalking = (talking) => {
+  // A noise that became no sentence must not count as the beginning of the next one.
+  if (talking && !talkingNow && performance.now() - quietAt > 3000) talkFrom = null;
+  if (talking) talkFrom ??= performance.now(); else quietAt = performance.now();
+  talkingNow = talking;
   heardAt = lastActive = performance.now();
   // Talk over him and he lowers his voice at once. Go on, and he falls silent. What you said then decides: `judge`.
   if (current && spoken.length && echoes < 2) {
@@ -538,6 +565,8 @@ ears.onTalking = (talking) => {
   if (talking && !current && face.mood !== 'curious') face.set('curious');
 };
 ears.onSentence = (t) => {
+  const from = talkFrom;
+  talkFrom = null;
   const when = current ? (spoken.length ? 'speaking' : 'thinking') : performance.now() - endedAt < 2500 ? 'after' : null;
   if (when) {
     const heard = judge(t, lastSaid, when);
@@ -548,8 +577,10 @@ ears.onSentence = (t) => {
     if (heard === 'stop') { log('you', t); interrupt(walk ? 'keep' : 'back'); show('curious', 1200); return; }
   }
   heardAt = performance.now();
+  saidFrom = from;
   // "Oui" alone is short enough to be heard as English.
   hearYou(yours === 'fr' && /^(we|wee|way)\W*$/i.test(t) ? 'Oui.' : t);
+  saidFrom = null;
 };
 ears.onProblem = (code) => { sounds.play('trouble'); earsOff(code === 'denied' ? 'The microphone is blocked, missing or used by another app.' : 'His hearing could not load. The terminal shows why.'); };
 /* ---------- your settings ---------- */
@@ -770,7 +801,7 @@ ui.screen.addEventListener('click', async () => {
   const off = () => press(ui.screen, false, 'Share screen');
   if (screen.on) { screen.stop(); off(); sounds.play('off'); if (!camera.on) setLive(false); return; }
   if (window.buddyApp && !(await pickScreen(window.buddyApp))) return;
-  try { await screen.start(() => { off(); if (!camera.on) setLive(false); }); watchers.screen.now(); press(ui.screen, true, 'Sharing screen'); sounds.play('on'); note(await window.buddyApp?.canShow() ? 'Ask him to show you something: "where do I click?" He gets a picture only when he looks.' : 'Ask him about what is on your screen. He gets a picture only when he looks.'); } catch { off(); }
+  try { await screen.start(() => { off(); if (!camera.on) setLive(false); }); watchers.screen.now(); press(ui.screen, true, 'Sharing screen'); sounds.play('on'); note(await window.buddyApp?.canShow() ? 'Point at something and ask "what\'s this?", or ask "where do I click?" He gets a picture only when he looks.' : 'Ask him about what is on your screen. He gets a picture only when he looks.'); } catch { off(); }
 });
 
 /* ---------- live vision: the AI itself looks when something changes ---------- */

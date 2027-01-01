@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Handover } from './files.ts';
 import { Motion, type Limits } from './motion.ts';
+import { Aim } from './aim.ts';
 import { beside, reach } from './point.ts';
 
 /** The desktop app: one window that is either just him, floating above everything, or the full view. */
@@ -81,6 +82,14 @@ let home: { x: number; y: number } | null = null;
 let arrived: (() => void) | null = null, showing = 0;
 /** A see-through window, only for his thread and only as large as it needs. It never takes a click or a key. */
 let sheet: BrowserWindow | null = null, sheetReady: Promise<unknown> = Promise.resolve();
+/** Where the mouse was, to know what "this" means */
+const aim = new Aim();
+setInterval(() => {
+  if (!shared) return aim.clear();
+  const p = screen.getCursorScreenPoint(), b = win?.isVisible() && !win.isMinimized() ? win.getBounds() : null;
+  // In the small view, the air around him is not him.
+  aim.see(p.x, p.y, !!b && !through && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height, performance.now());
+}, 100).unref();
 const sharedDisplay = () => screen.getAllDisplays().find((d) => String(d.id) === shared) ?? null;
 function openSheet(size: Box) {
   if (!sheet) {
@@ -299,6 +308,12 @@ function listen() {
   });
   ipcMain.on('approach', (e, x: unknown, y: unknown) => { if (fromHim(e) && numbers(x, y) && [x, y].every((v) => (v as number) >= 0 && (v as number) <= 1)) approach(x as number, y as number); });
   ipcMain.on('unshow', (e, stay: unknown) => { if (fromHim(e)) { if (stay === true) pullBack(); else endShow(true); } });
+  ipcMain.handle('pointed', (e, since: unknown, last: unknown) => {
+    const d = sharedDisplay();
+    if (!fromHim(e) || !d || !numbers(since)) return null;
+    const now = performance.now(), p = aim.rested(now - Math.max(0, Math.min(20_000, since as number)), now, last === true), b = d.bounds;
+    return p && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height ? { x: (p.x - b.x) / b.width, y: (p.y - b.y) / b.height } : null;
+  });
   // Where he is on the shared screen, so that he can tell his own movements from yours
   ipcMain.handle('where', (e) => {
     const d = sharedDisplay();

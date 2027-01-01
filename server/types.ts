@@ -9,6 +9,8 @@ export type ChatRequest = {
   senses: { camera: boolean; screen: boolean };
   /** He can go to a place on their screen and put his thread around it */
   canShow?: boolean;
+  /** Where their mouse rested while they talked, from 0 to 1 of their screen. Comes with the picture "pointed". */
+  pointing?: { x: number; y: number };
   /** He could, if they shared their whole screen: true in the desktop app */
   couldShow?: boolean;
   /** What he is guiding them to, step by step, and what he said so far */
