@@ -24,15 +24,16 @@ const FAILED = {
 /** These change nothing on the screen, so there is nothing to wait for. */
 const QUIET = new Set(['search', 'page', 'weather', 'read', 'save', 'make', 'look']);
 /** These answer with the page in his browser, so no picture is needed after them. */
-const PAGE = new Set(['go', 'tap', 'fill', 'down', 'up', 'back', 'see']);
+const PAGE = new Set(['go', 'tap', 'fill', 'down', 'up', 'back', 'see', 'find', 'tab']);
 const POINTS = new Set(['click', 'double_click', 'right_click', 'move', 'drag', 'scroll']);
 
-export function jobPrompt(task: string, steps: Step[], picture: string, language: 'en' | 'fr', name: string, freedom = NORMAL.freedom, searches = false, page: string | null = null, added: string[] = []): Prompt {
+export function jobPrompt(task: string, steps: Step[], picture: string, language: 'en' | 'fr', name: string, freedom = NORMAL.freedom, searches = false, page: string | null = null, added: string[] = [], facts: string[] = []): Prompt {
   const system = `You are ${name}, working on your own computer on a side job for the colleague next to you. You see your screen, or the page in your browser as text, and choose what to do next.
 
-Answer in exactly two lines:
+Answer in these lines:
 NOTE: what you are doing and why, at most 14 words
-DO: one JSON object. When the next actions are certain without looking in between, a list of up to 4: [{...},{...}]
+DO: one JSON object. When the next actions are certain without looking in between, a list of up to 4: [{...},{...}]. Filling in several fields is such a case: do them in one go
+Between the two you may add a line FACT: one thing the job needs later, with its number, name or address and where it comes from. You see only the newest page, so write down what you found before you leave it
 
 Finding things out, always the first choice because it takes one step and no scrolling:
 ${searches ? '{"action":"search","query":"..."} searches the web and shows you the results with their text\n' : ''}{"action":"page","url":"https://..."} shows you the words of a web page, or the data behind an address, without opening the browser
@@ -43,7 +44,9 @@ Your browser, the way to use a website. You get the page as text, with a number 
 {"action":"tap","on":12} clicks number 12
 {"action":"fill","on":5,"text":"...","enter":true} writes in a field, or chooses in a list. enter is optional
 {"action":"signin"} when the page in front asks to sign in: your colleague types their name, password or code on a card, and you go on when they are in. You never see it. Only when the job needs that account
-{"action":"down"}, {"action":"up"}, {"action":"back"}, and {"action":"see"} to read the page again
+You also get the next parts below the window, so most pages need no scrolling. "(new)" marks what appeared after your last action.
+{"action":"find","text":"delivery"} goes to the next place with these words: quicker than scrolling through a long page
+{"action":"down"}, {"action":"up"}, {"action":"back"}, {"action":"tab","on":2} goes to another open tab, and {"action":"see"} reads the page again
 {"action":"look"} shows you the screen as a picture: to judge how something looks, or when the text is not enough. Then use the actions on your screen 
 
 ${searches ? '' : 'To search the web, go to https://duckduckgo.com/?q=your+words. '}Prefer official or well-known sources, and say where a fact comes from.
@@ -69,7 +72,7 @@ Files you share with your colleague are in the folder Shared (/home/buddy/Shared
 Write the notes, and the texts of "ask" and "done", in ${language === 'fr' ? 'French, using "tu"' : 'English'}.
 
 Rules:
-${tuned('freedom', { ...NORMAL, freedom }) && `- ${tuned('freedom', { ...NORMAL, freedom })} The next rules still come first.\n`}- Check that your last action worked before going on. If something fails twice, try another way.
+${tuned('freedom', { ...NORMAL, freedom }) && `- ${tuned('freedom', { ...NORMAL, freedom })} The next rules still come first.\n`}- Check that your last action worked before going on. If something fails twice, or nothing on the page changes, try another way instead of doing it again.
 - Cookie banners are no reason to ask or to stop: refuse them, or go on if the page can be read behind them. Accept only when nothing else works.
 - As soon as you have what the job needs, make the result. Do not keep checking.
 - Nothing is sent, published, bought, booked, signed up for, accepted or deleted without your colleague's yes. In your browser, prepare it completely and then press the button: they are shown what it is about and have to agree before it happens, so don't ask with "ask" as well. If a button has no clear name, or outside the browser, ask first. When they say no, don't try it another way.
@@ -83,7 +86,7 @@ ${tuned('freedom', { ...NORMAL, freedom }) && `- ${tuned('freedom', { ...NORMAL,
   const history = steps.slice(-14).map((s, i, a) => `${steps.length - a.length + i + 1}. ${s.note} -> ${a.length - i > 4 && s.action.length > 2500 ? `${s.action.slice(0, 2500)}\n(shortened: read it again if you need the rest)` : s.action}`).join('\n');
   return {
     system, history: [],
-    message: `Now: ${new Date().toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}\nThe job: ${task}\n${added.length ? `Your colleague added since, and this counts more than the first request:\n${added.map((a) => `- ${a}`).join('\n')}\n` : ''}\n${history ? `What you did so far:\n${history}` : 'You have not started yet.'}\n\n${page === null ? 'This is your screen now.' : `This is the page in your browser now:\n${page}\n(end of the page)\n\n`}What is your next action?`,
+    message: `Now: ${new Date().toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}\nThe job: ${task}\n${added.length ? `Your colleague added since, and this counts more than the first request:\n${added.map((a) => `- ${a}`).join('\n')}\n` : ''}${facts.length ? `\nFacts you wrote down:\n${facts.map((f) => `- ${f}`).join('\n')}\n` : ''}\n${history ? `What you did so far:\n${history}` : 'You have not started yet.'}\n\n${page === null ? 'This is your screen now.' : `This is the page in your browser now:\n${page}\n(end of the page)\n\n`}What is your next action?`,
     images: page === null ? [{ label: 'your screen', mediaType: 'image/jpeg', base64: picture }] : [],
     series: true,
   };
@@ -92,7 +95,7 @@ ${tuned('freedom', { ...NORMAL, freedom }) && `- ${tuned('freedom', { ...NORMAL,
 /** Long texts often come with real line breaks inside the quotes, which JSON does not allow. */
 const tidy = (json: string) => json.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (s) => s.replace(/\r?\n/g, '\\n').replace(/\t/g, '\\t'));
 
-export function parseStep(raw: string): { note: string; act: Action; acts: Action[] } | null {
+export function parseStep(raw: string): { note: string; fact: string; act: Action; acts: Action[] } | null {
   const text = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
   const from = text.slice(Math.max(0, text.search(/DO\W*:/i))).search(/[[{]/) + Math.max(0, text.search(/DO\W*:/i));
   if (!/[[{]/.test(text[from] ?? '')) return null;
@@ -110,7 +113,7 @@ export function parseStep(raw: string): { note: string; act: Action; acts: Actio
         if (!acts.length || !acts.every(valid)) return null;
         // Only the app may say that something was agreed to.
         for (const a of acts) { delete a.allowed; delete a.more; }
-        return { note: (text.match(/NOTE\W*:\s*(.+)/i)?.[1] ?? '').replace(/\*+/g, '').trim().slice(0, 200), act: acts[0]!, acts };
+        return { fact: (text.slice(0, from).match(/^\W*FACT\W*:\s*(.+)/im)?.[1] ?? '').trim().slice(0, 300), note: (text.match(/NOTE\W*:\s*(.+)/i)?.[1] ?? '').replace(/\*+/g, '').trim().slice(0, 200), act: acts[0]!, acts };
       } catch { return null; }
     }
   }
@@ -128,6 +131,10 @@ export class Job {
   readonly task: string;
   waiting = false;
   paused = false;
+  /** What he wrote down on the way: pages he has left are gone */
+  private facts: string[] = [];
+  private before = '';
+  private again = 0;
   over = false;
   events: JobEvent[] = [];
   private steps: Step[] = [];
@@ -248,7 +255,7 @@ export class Job {
       for (let i = 0; i < MAX_STEPS && !this.over; i++) {
         while (this.paused && !this.over) await this.change(signal);
         if (this.over) return;
-        const prompt = jobPrompt(this.task, this.steps, page === null ? await this.look(computer) : '', language, name, freedom, !!searchKey, page, this.added);
+        const prompt = jobPrompt(this.task, this.steps, page === null ? await this.look(computer) : '', language, name, freedom, !!searchKey, page, this.added, this.facts);
         const known = this.added.length, raw = await this.think(provider, prompt, signal);
         if (this.over) return;
         // The user took over while he was thinking: his plan is for an old screen.
@@ -259,7 +266,17 @@ export class Job {
           this.steps.push({ note: 'My answer was not a valid action', action: 'answer with NOTE and DO' });
           continue;
         }
-        const { note } = step;
+        const { note, fact } = step;
+        if (fact && !this.facts.includes(fact)) this.facts = [...this.facts, fact].slice(-25);
+        // The same again on the same page leads nowhere, and he doesn't always notice.
+        const same = `${JSON.stringify(step.acts)} ${page ?? ''}`;
+        this.again = page !== null && same === this.before ? this.again + 1 : 0;
+        this.before = same;
+        if (this.again >= 2) {
+          this.steps.push({ note, action: 'not done: I have done exactly this on exactly this page before, and it changed nothing. I need another way, or my colleague' });
+          if (this.again >= 5) return this.emit({ kind: 'failed', text: why.lost });
+          continue;
+        }
         for (const [n, act] of step.acts.entries()) {
           // Opening the browser gives a page too, whichever way he says it.
           const browsing = PAGE.has(act.action) || (act.action === 'open' && act.app === 'browser' && !!(act.url || act.file));
