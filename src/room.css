@@ -152,3 +152,5 @@ body:not(.simple) #tuning button { min-height: 38px; font-size: 14px; }
   body:not(.simple) #note { display: none; }
 }
 body:not(.simple) #float { min-height: 36px; padding: 0 12px; background: none; color: var(--soft); font-size: 14px; }
+/* The hidden words take no row of their own, so the symbols stand in the middle. */
+body:not(.simple) :is(#form button, header #tune, header #simple, header .window:not([hidden])) { align-content: center; line-height: 0; }
