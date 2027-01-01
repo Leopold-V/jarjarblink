@@ -385,6 +385,9 @@ export class Workshop {
 
   /** Opens it on one of his branches, each time from nothing. An open one is closed first. */
   open(branch: string): Promise<Opened> {
+    // Before anything is closed for it
+    const bad = badBranch(branch);
+    if (bad) return Promise.reject(new Problem(bad));
     this.life.abort();
     const life = (this.life = new AbortController());
     return this.next(async () => {
@@ -405,8 +408,6 @@ export class Workshop {
     });
   }
   private async build(branch: string, signal: AbortSignal): Promise<Opened> {
-    const bad = badBranch(branch);
-    if (bad) throw new Problem(bad);
     this.status = { state: 'starting', detail: 'Getting the newest code' };
     await this.must(['version', '--format', '{{.Server.Version}}']);
     await this.sweep();
@@ -433,7 +434,7 @@ export class Workshop {
     const tag = workshopTag(packages, this.set.build);
     if (!(await this.docker(['image', 'inspect', '--format', '{{.Id}}', tag])).code) return tag;
     const old = (await this.must(['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', IMAGE])).out.toString().split(/\s+/).filter((t) => t.startsWith(`${IMAGE}:`));
-    const what = old.length ? 'Updating the workshop, because its packages have changed' : 'Setting up the workshop, only this once';
+    const what = old.length ? 'Updating the workshop' : 'Setting up the workshop, only this once';
     this.status = { state: 'preparing', detail: `${what}. This takes a few minutes.` };
     const temp = mkdtempSync(join(tmpdir(), 'jarjarblink-'));
     try {
@@ -502,7 +503,7 @@ export class Workshop {
       if (r.code === 125) throw new Error(`the checks could not start: ${r.err.trim()}`);
       const outcome = r.ended ? 'stopped' : r.code ? 'failed' : 'passed', seconds = Math.round((Date.now() - began) / 1000);
       const why = { time: `it was not done after ${minutes} minutes`, size: 'it wrote far too much', stopped: 'somebody stopped it' }[r.ended ?? 'time'];
-      const output = end.trim().slice(-5000), checked: Checked = { outcome, commit, seconds, count: countOf(end), why: r.ended ? why : r.code === 137 ? 'it was killed: most likely it needed too much memory' : r.code ? `it ended with ${r.code}` : '', packages, output };
+      const output = end.trim().slice(-5000), checked: Checked = { outcome, commit, seconds, count: countOf(end), why: r.ended ? why : r.code === 137 ? 'it was killed, perhaps because it needed too much memory' : r.code ? `it ended with ${r.code}` : '', packages, output };
       const { count } = checked;
       return { ok: outcome === 'passed', checked, text: [
         `${command.join(' ')}: ${outcome} after ${seconds} s${checked.why ? `, because ${checked.why}` : ''}${count ? `. Tests: ${count.passed} passed, ${count.failed} failed` : ''}.`,
