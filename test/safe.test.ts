@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import type { Action, Computer, Done, Gate } from '../server/computer.ts';
 import { Job, jobPrompt, parseStep } from '../server/job.ts';
@@ -74,4 +75,9 @@ test('the card says what the page says, in both languages', () => {
   for (const no of ['Non', 'no thanks', "don't", 'laisse tomber']) expect(isNo(no)).toBe(true);
   for (const other of ['now', 'nous', 'oui', 'note this']) expect(isNo(other)).toBe(false);
   expect(isYes('Oui vas-y')).toBe(true);
+});
+test('no setting switches off the remote control he drives his browser with', () => {
+  const { policies } = JSON.parse(readFileSync('computer/policies.json', 'utf8')) as { policies: Record<string, unknown> };
+  // Since Firefox 158 this one also disables Marionette.
+  expect(policies).not.toHaveProperty('DisableDeveloperTools');
 });
