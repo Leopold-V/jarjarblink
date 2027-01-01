@@ -1,6 +1,7 @@
 """Drives the Firefox you see on the screen by its page and not by its pixels: he reads a numbered list of what is there and acts on a number.
 It speaks Marionette, Firefox's own remote control, which listens only inside this computer."""
-import json, re, socket, subprocess, time
+import json, re, shutil, socket, subprocess, time
+from pathlib import Path
 
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 
@@ -122,6 +123,28 @@ class Browser:
 
     def launch(self, *more):
         subprocess.Popen([*self.command, *more], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+    def wipe(self):
+        """Signs out everywhere: everything websites left behind goes, such as cookies and history. His files stay."""
+        self.drop()
+        home = Path.home()
+        profile, gone = home / ".mozilla" / "buddy", [home / ".mozilla" / "buddy", home / ".cache" / "mozilla"]
+        running = lambda: subprocess.run(["pgrep", "-f", str(profile)], capture_output=True).returncode == 0
+        for signal, tries in (("-TERM", 20), ("-KILL", 20)):
+            if running():
+                subprocess.run(["pkill", signal, "-f", str(profile)], capture_output=True)
+            for _ in range(tries):
+                if not running():
+                    break
+                time.sleep(.25)
+        # Its helpers may write for a moment longer.
+        for _ in range(12):
+            for folder in gone:
+                shutil.rmtree(folder, ignore_errors=True)
+            time.sleep(.25)
+            if not running() and not any(folder.exists() for folder in gone):
+                return
+        raise OSError("still there")
 
     def drop(self):
         if self.socket:

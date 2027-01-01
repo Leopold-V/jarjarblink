@@ -109,6 +109,17 @@ export class Computer {
     if (!this.remote) await run('docker', ['rm', '-f', NAME]).catch(() => {});
   }
 
+  /** Signs him out of every website. His computer has to run for this, so it is started if needed and switched off again. */
+  async signOut() {
+    const off = this.status.state === 'off' || this.status.state === 'failed';
+    // Never used: then there is nothing to sign out of, and no reason to install it.
+    if (off && !this.remote && !(await run('docker', ['volume', 'ls', '-q', '-f', 'name=^buddy-home$'])).stdout.trim()) return;
+    await this.revive();
+    try {
+      if (!(await this.request('POST', '/signout')).ok) throw new Error('not signed out');
+    } finally { if (off) await this.stop(); }
+  }
+
   request(method: string, path: string, body?: Buffer | string) {
     return fetch(`http://${this.host}:${this.ports.control}${path}`, {
       method, headers: { Authorization: `Bearer ${this.token}` }, body: body as BodyInit | undefined, signal: AbortSignal.timeout(120_000),

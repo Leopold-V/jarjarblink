@@ -1000,6 +1000,28 @@ function sayYes() {
   log('event', e.kind === 'signin' ? `You filled in the sign-in of ${e.form.site}` : `You said yes: ${wording(e, lang).title}`);
   void desk.decide(e.id, true, e.kind === 'signin' ? values : undefined);
 }
+/* One press asks, the second one does it. */
+let sureUntil = 0, unsure = 0;
+$('signOut').addEventListener('click', async () => {
+  const b = $<HTMLButtonElement>('signOut'), say = $('signedOut');
+  clearTimeout(unsure);
+  if (performance.now() > sureUntil) {
+    sureUntil = performance.now() + 5000;
+    b.textContent = 'Yes, sign out everywhere';
+    say.textContent = '';
+    unsure = window.setTimeout(() => { b.textContent = 'Sign out everywhere'; }, 5000);
+    return;
+  }
+  sureUntil = 0;
+  b.disabled = true;
+  b.textContent = 'Sign out everywhere';
+  say.textContent = desk.ready ? 'Signing out…' : 'Starting his computer for this. That can take a while…';
+  const ok = await desk.signOut();
+  b.disabled = false;
+  say.textContent = ok ? 'Done. He is signed out of everything.' : 'That did not work, so he may still be signed in. Is Docker Desktop running?';
+  sounds.play(ok ? 'done' : 'trouble');
+  if (ok) log('event', 'You signed him out everywhere');
+});
 $('newsYes').addEventListener('click', sayYes);
 $('newsSign').addEventListener('submit', (e) => { e.preventDefault(); sayYes(); });
 $('newsNo').addEventListener('click', () => { const e = news?.needs; if (e) { log('event', `You said no: ${wording(e, lang).title}`); void desk.decide(e.id, false); } });

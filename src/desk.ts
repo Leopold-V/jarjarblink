@@ -106,6 +106,8 @@ export class Desk {
     this.onChange();
     await call('/api/job/decide', { id, yes, ...(values ? { values } : {}) }).catch(() => {});
   }
+  /** Of every website, on his computer. True when it is certain. */
+  async signOut() { return call('/api/computer/signout', {}).then((r) => r.ok, () => false); }
   async stopJob() { await call('/api/job/stop', {}); }
 
   /** What is on his screen now */
