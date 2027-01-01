@@ -615,7 +615,7 @@ face.voice = () => mouth.levels() ?? [];
 /* ---------- seeing ---------- */
 const presence = new Presence(), held = new HeldSign(), showing = new Showing();
 const wave = new Swing(0.08, 2, 1500), nodding = new Swing(0.035, 2, 1500), shaking = new Swing(0.09, 2, 1500);
-const grab = new Grab(), finger = new HeldSign();
+const grab = new Grab();
 /** Set by the desktop app, the only place where he can really be carried */
 let body: { take(): void; pull(dx: number, dy: number): void; letGo(vx: number, vy: number): void } | null = null;
 let handAt = -Infinity, faceAt = -Infinity, usualSize = 0, greeted = false, moodUntil = 0;
@@ -702,9 +702,7 @@ function onSight(s: Sight) {
     }
     if (grab.holding || g.event) { handAt = lastActive = now; return; }
   }
-  // A raised finger takes a moment to count: the ring closing in shows that it is working.
   else face.catch_('none');
-  if (settings.hands && s.sign === 'Pointing_Up' && !ears.on && !current) face.catch_('aim');
   const waved = wave.update(s.hand && !s.sign.startsWith('Thumb') ? s.hand.x : null, now);
   const sign = held.update(s.sign, now, current ? 300 : 350);
   if (!s.hand) { if (now - handAt > 400) showing.update(null, '', now); return; }
@@ -715,12 +713,6 @@ function onSight(s: Sight) {
   face.lookAt(s.hand.x * 1.3, s.hand.y * 1.2, 500);
   sees(waved ? 'You waved' : SIGNS[s.sign] ?? 'He is watching your hand');
   if (appeared && face.mood === 'calm') show('curious', 1200);
-  if (settings.hands && finger.update(s.sign === 'Pointing_Up' ? s.sign : '', now, 900) && !ears.on && !current) {
-    face.sign('ring', 1500);
-    ui.mic.click();
-    log('event', 'You raised a finger, so he listens');
-    return;
-  }
   if (waved) {
     face.ripple(s.hand.x, s.hand.y);
     if (!greet(LINES[lang].there)) { face.play('sway'); show('happy', 2400); remark('wave', 'I waved at you to get your attention', 'You waved'); }
@@ -733,13 +725,11 @@ function onSight(s: Sight) {
     }
     return;
   }
+  // A single finger means nothing to him: it is mistaken too often. He still knows it, or he would think you hold something up.
+  if (sign === 'Pointing_Up') return;
   face.ripple(s.hand.x, s.hand.y);
   // While he thinks, a raised hand changes nothing: cancelling then would look like he ignored you.
   if (sign === 'Open_Palm' && current && face.phase === 'speaking') { interrupt(); show('curious'); log('event', 'You raised a hand, so he stopped'); }
-  if (sign === 'Hush') {
-    if (settings.hands) { $('mute').click(); show(mouth.muted ? 'surprised' : 'happy', 1200); log('event', mouth.muted ? 'Finger on your lips: he is quiet' : 'Finger on your lips again: he has his voice back'); }
-    return;
-  }
   if (sign.startsWith('Thumb') && desk.waiting) askedAt = now;
   if (sign === 'Thumb_Up' && news && !waits(news)) { heardNews(); face.sign('check', 1300); show('happy'); sounds.play('on'); return; }
   if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.sign('check', 1300); show('happy'); remark('up', 'I gave you a thumbs up, I am pleased', 'Thumbs up'); }
@@ -748,7 +738,6 @@ function onSight(s: Sight) {
   if (sign === 'ILoveYou' && settings.hands) { void dance(); return; }
   if (sign === 'ILoveYou') { face.play('sway'); show('happy', 2600); remark('rock', 'I made a playful rock-and-roll sign', 'Rock on'); }
   if (sign === 'Closed_Fist') { face.play('flinch'); show('focused', 1400); remark('fist', 'I held my fist out to you, like a fist bump', 'Fist bump'); }
-  if (sign === 'Pointing_Up') { face.lookAt(0, -1, 1200); show('curious'); if (ears.on || !settings.hands) remark('point', 'I raised a finger, I may have an idea or a question', 'Finger up'); }
 }
 /** The horns: he plays a few seconds of his own tune and dances to it. */
 let danced = -Infinity;
@@ -767,7 +756,7 @@ async function dance() {
   }
   remark('rock', 'I made the rock-and-roll horns, and you danced for a few seconds', 'Rock on');
 }
-const SIGNS: Record<string, string> = { Hush: 'Finger on your lips', Open_Palm: 'Open hand', Thumb_Up: 'Thumbs up', Thumb_Down: 'Thumbs down', Victory: 'Victory sign', ILoveYou: 'Rock on', Closed_Fist: 'Fist', Pointing_Up: 'Pointing up' };
+const SIGNS: Record<string, string> = { Open_Palm: 'Open hand', Thumb_Up: 'Thumbs up', Thumb_Down: 'Thumbs down', Victory: 'Victory sign', ILoveYou: 'Rock on', Closed_Fist: 'Fist' };
 function cameraOff() {
   camera.stop();
   ui.view.hidden = true;
