@@ -25,13 +25,14 @@ test('welcomes you back only after a real absence', () => {
   expect(run(p, true, 400_000, 402_000)).toEqual(['returned']);
 });
 test('a hand sign counts once per raise', () => {
-  const h = new HeldSign();
-  expect(h.update('Open_Palm', 0)).toBeNull();
-  expect(h.update('Open_Palm', 400)).toBe('Open_Palm');
-  expect(h.update('Open_Palm', 800)).toBeNull();
-  h.update('', 900);
-  h.update('Open_Palm', 1000);
-  expect(h.update('Open_Palm', 1400)).toBe('Open_Palm');
+  const h = new HeldSign(), hold = (sign: string, from: number, to: number) => { const out = []; for (let t = from; t < to; t += 100) { const e = h.update(sign, t); if (e) out.push(e); } return out; };
+  expect(hold('Open_Palm', 0, 400)).toEqual([]);
+  expect(hold('Open_Palm', 400, 2000)).toEqual(['Open_Palm']);
+  hold('', 2000, 2600);
+  expect(hold('Open_Palm', 2600, 3600)).toEqual(['Open_Palm']);
+  // One picture is never enough, however long ago the last one was.
+  const once = new HeldSign();
+  expect([once.update('Thumb_Up', 0), once.update('Thumb_Up', 5000), once.update('', 5100)]).toEqual([null, null, null]);
 });
 test('sorts dropped files', () => {
   expect(kindOf({ name: 'a.csv', type: 'application/vnd.ms-excel', size: 10 })).toBe('text');

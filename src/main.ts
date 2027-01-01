@@ -18,10 +18,11 @@ import { Guide } from './show.ts';
 import { covers, small, StepWatch } from './steps.ts';
 import { Reminders, when, type Reminder } from './reminders.ts';
 import { Notes } from './memory.ts';
-import { Grab, HeldSign, Manners, Presence, Showing, Swing } from './presence.ts';
+import { belongs, Facts, Hands, Lips, Posture, Smile } from './person.ts';
+import { Grab, Manners, Presence, Swing } from './presence.ts';
 import { MAX_SHOWS, parseReply, takeSentences, type Drawing, type Show, type Mood } from './reply.ts';
 import { FEEL, settingsPanel, tuneOf, type Settings } from './settings.ts';
-import { sketch, Watcher } from './watch.ts';
+import { handsIn, sketch, Watcher } from './watch.ts';
 import { Ears, Mouth, type Lang } from './voice.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -710,7 +711,7 @@ ears.onSentence = (t) => {
 };
 ears.onProblem = (code) => { sounds.play('trouble'); earsOff(code === 'denied' ? 'The microphone is blocked, missing or used by another app.' : 'His hearing could not load. The terminal shows why.'); };
 /* ---------- your settings ---------- */
-const manners = new Manners(), watchers = { camera: new Watcher(), screen: new Watcher(8000, 2.2) };
+const manners = new Manners(), watchers = { camera: new Watcher(5000, 7, 1500), screen: new Watcher(8000, 2.2) };
 let settings: Settings = settingsPanel($('sliders'), (s, changed) => {
   manners.tune(...FEEL.gestures[s.initiative]!);
   watchers.camera.tune(...FEEL.camera[s.camera]!);
@@ -739,9 +740,20 @@ mouth.onWord = () => face.sayWord();
 face.voice = () => mouth.levels() ?? [];
 
 /* ---------- seeing ---------- */
-const presence = new Presence(), held = new HeldSign(), showing = new Showing();
-const wave = new Swing(0.08, 2, 1500), nodding = new Swing(0.035, 2, 1500), shaking = new Swing(0.09, 2, 1500);
+const presence = new Presence(), nodding = new Swing(0.035, 2, 1500), shaking = new Swing(0.09, 2, 1500);
 const grab = new Grab();
+let hands = new Hands(), lips = new Lips(), smile = new Smile(), posture = new Posture();
+/** Somebody else may sit down next, so what he learned about a face goes with it. */
+function forgetFace() { hands = new Hands(); lips = new Lips(); smile = new Smile(); posture = new Posture(); facts.clear(); seenHands = []; box = null; lipsMove = false; owes = -Infinity; }
+/** Small answers without words have their own manners: he is no mirror. */
+const facts = new Facts(), gently = new Manners(6000, 20_000), smiles = new Manners(0, 20_000), asks = new Manners(0, 60_000);
+const SMILED_AT_SCREEN = 'they smiled, facing their screen, long after your last words';
+type FaceSeen = NonNullable<Extract<Sight, { kind: 'face' }>['face']>;
+let box: { at: number; is: NonNullable<FaceSeen['box']> } | null = null, seenHands: { x: number; y: number; size: number; at: number }[] = [], handAtFace = -Infinity, lipsMove = false, hisLast = -Infinity, owes = -Infinity;
+/** You are talking, to him or to anybody. His own voice in the microphone does not count. */
+const youTalk = (now: number) => (ears.on ? face.phase !== 'speaking' && now - heardAt < (talkingNow ? 30_000 : 700) : lipsMove);
+/** You are busy with your thoughts or with somebody else, so he says and does nothing by himself. */
+const leaveYou = (now: number) => camera.on && (posture.holds || youTalk(now));
 /** Set by the desktop app, the only place where he can really be carried */
 let body: { take(): void; pull(dx: number, dy: number): void; letGo(vx: number, vy: number): void } | null = null;
 let handAt = -Infinity, faceAt = -Infinity, usualSize = 0, greeted = false, moodUntil = 0;
@@ -785,6 +797,30 @@ function answer(yes: boolean, how: string) {
   return true;
 }
 
+/** What your face shows, and what he does about it: a smile gets one back, and while you think he keeps still. Returns whether he keeps still. */
+function person(f: FaceSeen, now: number): boolean {
+  if (f.box) box = { at: now, is: f.box };
+  if (face.phase === 'speaking') hisLast = now;
+  if (f.looks) lipsMove = lips.update(f.looks.jaw, now);
+  const talking = youTalk(now), away = posture.update(f, now - handAtFace < 1200, talking || now - typedAt < 2500, now);
+  if (away !== null && away > 4000 && !current && gently.mayTalk('back', now)) show('curious', 900);
+  if (posture.state === 'turned') facts.add(`they were turned away from you${talking ? ' and talking' : ''}`, now);
+  if (f.looks && smile.update(f.looks.smile, f.facing, talking, now)) {
+    const whose = belongs({ facing: f.facing, talking, silent: now - hisLast, screen: screen.on });
+    if (whose === 'him') facts.add(now - hisLast < 6000 ? 'they smiled just after your last words' : 'they smiled, facing you', now);
+    if (whose === 'screen') {
+      facts.add(SMILED_AT_SCREEN, now);
+      // He may look at what it was, in place of the next look and never more often.
+      if (live && settings.screen > 0 && settings.initiative > 0 && asks.mayTalk('smile', now)) watchers.screen.ask();
+    }
+    if (whose !== 'nobody' && smiles.mayTalk('smile', now)) owes = now;
+  }
+  // In the middle of a sentence he finishes it first. If you still smile then, it still counts.
+  if (current && smile.on && owes > 0) owes = now;
+  if (!current && now - owes < 4000) { owes = -Infinity; show('happy', 2200); }
+  return posture.state === 'quiet' && posture.holds && !current;
+}
+
 function onSight(s: Sight) {
   const now = performance.now();
   if (s.kind === 'motion') {
@@ -793,28 +829,36 @@ function onSight(s: Sight) {
   }
   if (s.kind === 'face') {
     const f = s.face;
-    if (now - handAt > 600) sees(f ? (f.facing ? 'He sees you' : 'You are looking away') : 'He is looking for you');
+    if (now - handAt > 600) sees(f ? (!f.facing ? 'You are looking away' : smile.on ? 'You are smiling' : posture.state === 'quiet' && posture.holds ? 'He keeps still for you' : 'He sees you') : 'He is looking for you');
     const nod = nodding.update(f?.facing ? f.pitch : null, now), shake = shaking.update(f ? f.turn : null, now);
     if (f) {
       lastActive = faceAt = now;
-      if (now - handAt > 400) face.lookAt(f.x * 1.4, f.y * 1.2, 700);
+      const quiet = person(f, now);
+      if (now - handAt > 400 && !(quiet && face.busy)) face.lookAt(quiet ? 0 : f.x * 1.4, quiet ? 0 : f.y * 1.2, 700);
       // Your usual distance is learned slowly, so leaning in stands out.
       usualSize = usualSize ? usualSize + (f.size - usualSize) * 0.004 : f.size;
       const closer = Math.max(-1, Math.min(1, (f.size / usualSize - 1) * 2.2));
-      face.mirror(Math.max(-14, Math.min(14, f.tilt)), closer);
-      if (nod && !answer(true, 'you nodded')) { face.play('nod'); sees('You nodded'); }
-      if (shake && !answer(false, 'you shook your head')) { face.play('shake'); show('worried', 1200); sees('You shook your head'); }
+      if (!quiet) face.mirror(Math.max(-14, Math.min(14, f.tilt)), closer);
+      // While you talk your head moves anyway. What you say with the microphone on counts more than a nod.
+      const talking = youTalk(now);
+      if (nod && !(talking && ears.on) && !answer(true, 'you nodded') && !talking) { face.play('nod'); sees('You nodded'); }
+      if (shake && !(talking && ears.on) && !answer(false, 'you shook your head') && !talking) { face.play('shake'); show('worried', 1200); sees('You shook your head'); }
     }
     const event = presence.update(!!f, now);
     if (event === 'arrived') { if (!greet(LINES[lang].there)) face.play('nod'); }
     if (event === 'returned' && !current && settings.initiative > 0) void quip(LINES[lang].back, 'happy');
+    if (event === 'left') forgetFace();
     if (event === 'left' && !current) face.set('sleepy');
     if (f && !current && face.mood === 'sleepy') face.set('calm');
     return;
   }
+  if (s.hand) { seenHands = seenHands.filter((h) => now - h.at < 2000); seenHands.push({ ...s.hand, at: now }); }
+  const meant = hands.update(s, box && now - box.at < 3000 ? box.is : null, now, { talking: youTalk(now), speaking: !!current && face.phase === 'speaking' });
+  if (meant.face) handAtFace = now;
   if (body && settings.hands && page.contains('simple')) {
     grab.sure = FEEL.sure[settings.throwing]!;
-    const g = grab.update(s.hand, s.sign, now, s.fingers);
+    // Only a fist held up for him takes hold of him. Once he is held, every picture of the hand counts.
+    const mine = grab.holding || meant.fist, g = grab.update(mine ? s.hand : null, mine ? s.sign : '', now, s.fingers);
     camera.follow = grab.holding;
     // His thread closes into a ring when he is sure, so you know when to move and when to throw.
     if (face.catch_(grab.state(now))) sounds.play('lock');
@@ -829,24 +873,24 @@ function onSight(s: Sight) {
     if (grab.holding || g.event) { handAt = lastActive = now; return; }
   }
   else face.catch_('none');
-  const waved = wave.update(s.hand && !s.sign.startsWith('Thumb') ? s.hand.x : null, now);
-  const sign = held.update(s.sign, now, current ? 300 : 350);
-  if (!s.hand) { if (now - handAt > 400) showing.update(null, '', now); return; }
-  // Your hand shows on his glass at once, whatever it is doing and whatever he is doing.
+  const { sign, waved } = meant;
+  if (youTalk(now) && s.hand && !meant.face) facts.add('they moved their hands while talking', now);
+  // A hand that types, scratches or helps you talk is yours alone: he keeps looking at your face.
+  if (!s.hand || !(meant.raised || sign || waved)) return;
   const appeared = now - handAt > 1500;
   handAt = lastActive = now;
   face.touch(s.hand.x, s.hand.y);
   face.lookAt(s.hand.x * 1.3, s.hand.y * 1.2, 500);
-  sees(waved ? 'You waved' : SIGNS[s.sign] ?? 'He is watching your hand');
-  if (appeared && face.mood === 'calm') show('curious', 1200);
+  sees(waved ? 'You waved' : SIGNS[sign ?? s.sign] ?? 'He is watching your hand');
+  if (appeared && face.mood === 'calm' && gently.mayTalk('hand', now)) show('curious', 1200);
   if (waved) {
     face.ripple(s.hand.x, s.hand.y);
     if (!greet(LINES[lang].there)) { face.play('sway'); show('happy', 2400); remark('wave', 'I waved at you to get your attention', 'You waved'); }
     return;
   }
   if (!sign) {
-    if (!current && showing.update(s.hand, s.sign, now)) {
-      if (live) watchers.camera.now();
+    if (!current && meant.showing) {
+      if (live) watchers.camera.ask();
       else if (offers.mayTalk('look', now)) void quip(LINES[lang].may, 'curious').then(() => { offeredAt = performance.now(); face.sign('ask', 6000); });
     }
     return;
@@ -885,6 +929,7 @@ async function dance() {
 const SIGNS: Record<string, string> = { Open_Palm: 'Open hand', Thumb_Up: 'Thumbs up', Thumb_Down: 'Thumbs down', Victory: 'Victory sign', ILoveYou: 'Rock on', Closed_Fist: 'Fist' };
 function cameraOff() {
   camera.stop();
+  forgetFace();
   ui.view.hidden = true;
   ui.preview.srcObject = null;
   press(ui.cam, false, 'Camera off');
@@ -902,7 +947,7 @@ ui.cam.addEventListener('click', async () => {
     press(ui.cam, true, 'Camera on');
     sounds.play('on');
     sees(tracking.face || tracking.hands ? 'He is looking for you' : 'Tracking is off');
-    note(tracking.face && tracking.hands ? 'Nod, shake your head, lean in or use your hands. A picture leaves your computer only when he looks, and it shows in the conversation.'
+    note(tracking.face && tracking.hands ? 'Smile, nod, shake your head, lean in or hold up a hand. A picture leaves your computer only when he looks, and it shows in the conversation.'
       : tracking.face ? 'He can follow your face, but hand signs could not load.'
       : tracking.hands ? 'He can see hand signs, but face tracking could not load.'
       : 'He can look when you ask, but tracking could not load. Check your connection.');
@@ -949,8 +994,9 @@ setInterval(() => {
     if (settings[source] === 0) continue;
     const video = (source === 'camera' ? camera : screen).picture;
     if (!video?.videoWidth) continue;
-    const due = watchers[source].update(sketch(video), now);
-    if (due && !looking && !current && !walk && now - typedAt > 2500) { void glance(source); break; }
+    const due = watchers[source].update(sketch(video), now, source === 'camera' ? handsIn(seenHands.filter((h) => now - h.at < 2000)) : null);
+    // A look whose remark he would have to keep to himself is not worth sending.
+    if (due && !looking && !current && !walk && now - typedAt > 2500 && !leaveYou(now)) { void glance(source); break; }
   }
 }, 300);
 
@@ -962,7 +1008,10 @@ async function glance(source: 'camera' | 'screen') {
   const body: GlanceRequest = {
     language: lang, tune: tuneOf(settings), source, now: shot, before: before[source], turns: turns.slice(-6),
     noticed: noticed.map((n) => ({ text: n.text, ago: (now - n.at) / 1000 })), sinceSpoke: Math.min(1e6, (now - spokeAt) / 1000),
+    seen: camera.on ? facts.recent(now) : [],
   };
+  // You smiled at something on your screen: your face and the screen belong together. The second picture takes the place of the earlier one.
+  if (source === 'screen' && camera.on && settings.camera > 0 && body.seen!.some((f) => f.endsWith(SMILED_AT_SCREEN))) { const you = camera.glimpse(); if (you) { body.also = you; body.before = null; } }
   before[source] = shot;
   // Only in the small view: he never changes the view by himself.
   if (source === 'screen' && guide && page.contains('simple')) body.canShow = await window.buddyApp!.canShow().catch(() => false);
@@ -975,7 +1024,7 @@ async function glance(source: 'camera' | 'screen') {
     ui.live.textContent = `${++looks} ${looks === 1 ? 'look' : 'looks'}${g.see ? `. Last: ${g.see}` : ''}`;
     if (g.see) { noticed.push({ text: `${source === 'screen' ? 'on their screen: ' : ''}${g.see}`, at: now }); if (noticed.length > 8) noticed.shift(); }
     // You started talking while he was looking: that comes first.
-    if (current || performance.now() - typedAt < 2500 || performance.now() - heardAt < 2500) return;
+    if (current || performance.now() - typedAt < 2500 || performance.now() - heardAt < 2500 || leaveYou(performance.now())) return;
     const talk = g.say && performance.now() - spokeAt > FEEL.silence[settings.initiative]!;
     watcher.result(!!(talk || g.move || g.draw));
     if (g.move) face.play(g.move as Parameters<typeof face.play>[0]);

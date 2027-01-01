@@ -25,21 +25,31 @@ export class Presence {
   }
 }
 
-/** Fires once when a hand sign has been held long enough, then waits for it to be released. */
+/**
+ * Fires once when a hand sign has been held long enough, then waits for it to be released. Every picture is a small
+ * piece of evidence: one that was misread neither starts a sign nor ends it.
+ */
 export class HeldSign {
   private sign = '';
-  private since = 0;
+  private sure = 0;
+  private seen = 0;
+  private last = 0;
   private fired = false;
+  private at: { x: number; y: number } | null = null;
 
-  update(sign: string, now: number, hold = 350): string | null {
-    if (sign !== this.sign) {
-      this.sign = sign;
-      this.since = now;
-      this.fired = false;
-    }
-    if (!sign || this.fired || now - this.since < hold) return null;
+  /** hand: where it is. A sign that wanders about belongs to a hand that is doing something else. */
+  update(sign: string, now: number, hold = 500, hand: { x: number; y: number } | null = null, pictures = 3): string | null {
+    // After a long gap nobody knows what the hand did meanwhile.
+    const dt = Math.min(now - this.last, 250);
+    this.last = now;
+    // Once it has counted, a sign may move: only letting go ends it, or it would count twice.
+    const strayed = !this.fired && !!hand && !!this.at && Math.hypot(hand.x - this.at.x, hand.y - this.at.y) > .22;
+    if (this.sign && sign === this.sign && !strayed) { this.sure = Math.min(hold, this.sure + dt); this.seen++; }
+    else if (this.sign && !strayed && (this.sure -= dt * (sign ? 3 : 1.5)) > 0) return null;
+    else { this.sign = sign; this.sure = 0; this.seen = sign ? 1 : 0; this.fired = false; this.at = sign ? hand : null; }
+    if (!this.sign || this.fired || this.sure < hold || this.seen < pictures) return null;
     this.fired = true;
-    return sign;
+    return this.sign;
   }
 }
 
