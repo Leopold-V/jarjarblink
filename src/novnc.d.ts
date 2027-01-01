@@ -5,6 +5,7 @@ declare module '@novnc/novnc' {
     scaleViewport: boolean;
     background: string;
     focus(): void;
+    sendKey(keysym: number, code: string, down?: boolean): void;
     disconnect(): void;
   }
 }

@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('buddyApp', {
   moved: () => ipcRenderer.send('moved'),
   take: (name: string) => ipcRenderer.invoke('take', name),
   prepare: (name: string) => ipcRenderer.send('prepare', name),
+  lift: () => ipcRenderer.invoke('lift'),
+  carryOut: () => ipcRenderer.send('carryOut'),
   carry: (name: string) => ipcRenderer.send('carry', name),
   news: (title: string | null, text: string | null, muted: boolean) => ipcRenderer.send('news', title, text, muted),
   onSettings: (f: () => void) => { ipcRenderer.on('settings', () => f()); },

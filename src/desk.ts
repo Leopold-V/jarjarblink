@@ -54,6 +54,37 @@ export class Desk {
     rfb.viewOnly = !this.yours;
     rfb.addEventListener('disconnect', () => { if (this.rfb === rfb && this.on) setTimeout(() => { if (this.rfb === rfb && this.on) void this.connect(password); }, 1500); });
   }
+  /**
+   * You have the mouse on his screen and carry a file past its edge: there your own computer has to take over,
+   * because to it his screen is only a picture.
+   */
+  watchEdge(say: (text: string) => void, mine: (names: string[]) => void) {
+    const host = window.buddyApp;
+    if (!host) return;
+    let down = false, asked = false;
+    addEventListener('pointerdown', (e) => { down = this.yours && e.button === 0 && e.target instanceof HTMLCanvasElement && this.target.contains(e.target); asked = false; }, true);
+    for (const up of ['pointerup', 'pointercancel']) addEventListener(up, () => { down = false; }, true);
+    addEventListener('pointermove', (e) => {
+      const r = this.target.querySelector('canvas')?.getBoundingClientRect();
+      if (!down || asked || !r || (e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom)) return;
+      asked = true;
+      void host.lift().then(({ files, left }) => {
+        if (!files.length && !left) return;
+        const held = down;
+        // On his side the drag is called off, so nothing is moved or pinned there.
+        if (held) {
+          this.rfb?.sendKey(0xff1b, 'Escape');
+          window.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: 0, clientX: e.clientX, clientY: e.clientY }));
+          down = false;
+        }
+        if (!files.length) return say('Only files up to 50 MB can come over, no folders.');
+        if (!held) return say('That was quick. Hold it at the edge for a moment, then it comes with you.');
+        mine(files);
+        if (left) say('Folders and files over 50 MB stay there.');
+        host.carryOut();
+      });
+    }, true);
+  }
   async close() {
     this.on = this.ready = this.yours = this.waiting = false;
     this.job = this.doing = this.needs = null;
