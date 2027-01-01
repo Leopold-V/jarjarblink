@@ -132,10 +132,12 @@ for (const root of roots) {
 }
 return n;
 """
+WIDTH = 1280
 CODES = re.compile(r"[\ue000-\uf8ff\r\n\t\0]")
 ENTER = re.compile(r"(^|\+)(Return|KP_Enter|ISO_Enter|Linefeed)$")
 PRESS = re.compile(r"(^|\+)(space|Return|KP_Enter|ISO_Enter|Linefeed)$")
-TOOLS = re.compile(r"^(F12|(ctrl|control|Control_L)\+(shift|Shift_L)\+[ijkcemIJKCEM]|(shift|Shift_L)\+(ctrl|control|Control_L)\+[ijkcemIJKCEM]|(shift|Shift_L)\+F\d+|(ctrl|control)\+[uU])$")
+TOOLS = re.compile(r"^(F12|(ctrl|control|Control_L)\+(shift|Shift_L)\+[ijkcemIJKCEM]|(shift|Shift_L)\+(ctrl|control|Control_L)\+[ijkcemIJKCEM]|(shift|Shift_L)\+F\d+|(ctrl|control)\+[uU]|F10|Menu|Alt_[LR]|alt|(alt|Alt_L)\+[a-zA-Z])$")
+OWN = "the menus of the browser itself are off for you: use \"go\", \"tap\" and \"back\""
 
 
 def ask_x(*args):
@@ -258,13 +260,20 @@ class Guard:
         kind = a["action"]
         keys = str(a.get("keys", "")) if kind == "key" else ""
         if kind in ("type", "key"):
-            active = self.screen.active()
+            # While a window is still opening, none is in front yet, and the key could land in it unseen.
+            for _ in range(8):
+                active = self.screen.active()
+                if active:
+                    break
+                time.sleep(.25)
             if "xterm" in active:
                 return self.gate({"kind": "terminal", "label": "", "about": []}, "", "terminal")
             if "firefox" not in active:
                 return None
             if TOOLS.match(keys):
                 raise ValueError("these tools of the browser are switched off")
+            # The key before this one may still be on its way, such as Tab: what counts is where this one will land.
+            time.sleep(.25)
             self.front()
             text = str(a.get("text", ""))
             enter = bool(ENTER.search(keys)) and not re.search("shift", keys, re.I) or kind == "type" and re.search(r"[\r\n]", text)
@@ -285,10 +294,16 @@ class Guard:
                     return self.gate({"kind": "press", "label": "Delete", "about": []})
             return None
         if kind in ("click", "double_click", "right_click", "drag"):
-            if kind == "right_click" or "firefox" not in self.screen.under_mouse():
+            if "firefox" not in self.screen.under_mouse():
                 return None
+            # The policy that switches off the developer tools also switches off Marionette since Firefox 158. So the ways there are closed here.
+            if kind == "right_click":
+                raise ValueError(OWN)
             self.front()
             found = self.what("point", *spot)
+            # The menu button, at the right end of the bar with the address
+            if found.get("state") == "outside" and spot[0] > WIDTH - 60 and spot[1] > 56:
+                raise ValueError(OWN)
         elif kind == "tap":
             self.browser.find(a["on"])
             self.site()
