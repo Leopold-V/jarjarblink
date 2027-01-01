@@ -13,6 +13,8 @@ const steps = (g: KeptGuide) => make('ol', {}, ...g.steps.map((s) => make('li', 
 /** The guides he kept, as seen from the page: the list in the settings, and files that come and go. */
 export class KeptGuides {
   list: Stored[] = [];
+  /** How many there are, for the closed part of the settings */
+  onCount: (n: number) => void = () => {};
   onStart: (g: Stored) => void = () => {};
   onKept: (g: Stored) => void = () => {};
   private box: HTMLElement;
@@ -24,6 +26,7 @@ export class KeptGuides {
     if (!r) return;
     const changed = JSON.stringify(r.guides) !== JSON.stringify(this.list);
     this.list = r.guides;
+    this.onCount(r.guides.length);
     // Never redraw under your cursor.
     if (changed && !this.box.contains(document.activeElement)) this.draw();
   }
@@ -32,7 +35,7 @@ export class KeptGuides {
   }
   private async change(body: object, path = '/api/guides') {
     const r = await this.call(path, body);
-    if (r) this.list = r.guides;
+    if (r) { this.list = r.guides; this.onCount(r.guides.length); }
     this.draw();
     return r?.kept ?? null;
   }

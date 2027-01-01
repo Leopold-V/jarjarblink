@@ -3,7 +3,7 @@ import { handover, jobPrompt } from '../server/job.ts';
 import { buildPrompt } from '../server/prompt.ts';
 import { isTune, NORMAL, tuned } from '../server/tune.ts';
 import type { ChatRequest } from '../server/types.ts';
-import { clean, FEEL } from '../src/settings.ts';
+import { clean, FEEL, summary } from '../src/settings.ts';
 
 vi.mock('electron', () => ({ app: {}, shell: {} }));
 
@@ -23,6 +23,13 @@ test('damaged settings fall back to normal', () => {
   expect(clean(null)).toEqual(clean({ camera: 9, humour: 'x', notify: 3 }));
   expect(clean({ screen: 4, ring: true })).toMatchObject({ screen: 4, ring: true, camera: 2 });
   expect(isTune({ ...NORMAL, humour: 5 })).toBe(false);
+});
+test('a closed part of the settings says how he is set, and marks what you changed', () => {
+  expect(summary('company', clean(null))).toEqual({ text: 'Speaks up when it is worth a word', changed: false });
+  expect(summary('company', clean({ initiative: 0, screen: 4 }))).toEqual({ text: 'Speaks up only when you ask, very attentive to your screen', changed: true });
+  expect(summary('memory', clean({ memory: false }))).toEqual({ text: 'Switched off', changed: true });
+  // Every change can be read without opening the part.
+  for (const [key, part] of [['camera', 'company'], ['humour', 'character'], ['length', 'character'], ['pace', 'sound'], ['voice', 'sound'], ['sounds', 'sound'], ['freedom', 'work'], ['throwing', 'play']] as const) expect(new Set([0, 1, 2, 3, 4].map((v) => summary(part, clean({ [key]: v })).text)).size).toBe(5);
 });
 test('he hands over the files he names, or what is new', () => {
   const all = [{ name: 'new.pdf', at: 100 }, { name: 'old.csv', at: 5 }, { name: 'draft.html', at: 99 }];

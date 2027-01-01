@@ -80,7 +80,7 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
   aside { overflow: auto; }
   #table { max-height: 130px; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } }
 
 /* His computer: the screen takes the room, and he sits below it */
 #desk { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
@@ -127,14 +127,17 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 .app .simple #face:active { cursor: grabbing; }
 
 .app .simple :is(#say, #note, #form, #news, .senses) { position: fixed; inset: var(--edge) 0 auto; margin: 0 auto; width: fit-content; border-radius: 12px; }
-.app .simple :is(#say, #note, #form, #news) { background: #14161cf5; }
+.app .simple :is(#say, #note, #form) { --pill: color-mix(in oklab, var(--glow) 4%, #14161c); background: var(--pill); }
 .app .simple.up :is(#say, #note, #form, #news, .senses) { inset: auto 0 var(--edge); }
 /* The words make room while the buttons are there */
 .app .simple :is(#say, #note, #form, #news) { translate: 0 0; transition: opacity .35s, translate .25s; }
 .app .simple:is(:not(.quiet), :has(.senses [aria-pressed=true])) :is(#say, #note, #form, #news) { translate: 0 50px; }
 .app .simple.up:is(:not(.quiet), :has(.senses [aria-pressed=true])) :is(#say, #note, #form, #news) { translate: 0 -50px; }
-.app .simple :is(#say, #note) { max-width: calc(100% - 24px); min-height: 0; max-height: 118px; overflow: auto; scrollbar-width: thin; padding: 8px 14px; font-size: 15px; line-height: 1.34; font-weight: 500; text-align: center; text-wrap: pretty; }
-.app .simple #note { font-size: 13px; font-weight: 400; color: var(--soft); }
+.app .simple :is(#say, #note) { max-width: calc(100% - 24px); min-height: 0; max-height: 118px; overflow: auto; scrollbar-width: thin; padding: 9px 14px 10px; border-radius: 16px; font-size: 15px; line-height: 1.38; font-weight: 450; text-align: center; text-wrap: balance; }
+/* His words are bright. A note is only for your information. */
+/* The space around them is a border, so that long words never show half a line there. */
+.app .simple #say { max-height: calc(5 * 1.38em + 19px); padding: 0; border: solid var(--pill); border-width: 9px 14px 10px; }
+.app .simple #note { padding: 6px 13px 7px; border-radius: 13px; font-size: 13px; font-weight: 400; color: #b4bac9; }
 .app .simple :is(#say, #note):empty { display: none; }
 .app .simple.waking :is(#say, #note) { opacity: 0; transition: none; }
 .app .simple.waking .senses, .app .simple.waking .senses button { transition: none; }
@@ -164,87 +167,96 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 .app .simple.quiet .senses:not(:has(:focus-visible)) { background: transparent; pointer-events: none; }
 .app .simple.quiet .senses:not(:has(:focus-visible)) button[aria-pressed=true] { opacity: .85; background: #14161c; color: var(--ink); }
 
-/* News from his work */
-#news { display: grid; gap: 8px; width: min(440px, 100%); justify-self: center; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--light); }
-#news h2 { font-size: 15px; }
-#newsText { max-height: 6.8em; overflow: auto; scrollbar-width: thin; font-size: 15px; }
-#newsFiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-#newsFiles:empty { display: none; }
-#newsFiles button { display: flex; align-items: center; gap: 8px; max-width: 300px; min-height: 36px; padding: 0 12px; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
-#newsFiles button::before { content: ''; flex: none; width: 16px; height: 18px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M5 2h9l5 5v15H5ZM14 2v6h5'/%3E%3C/svg%3E") center / contain no-repeat; }
-#newsForm { flex: none; }
-#newsAnswer { flex: 1; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: var(--ground); }
-#newsForm button, #newsRow button { min-height: 40px; }
-.news.telling #say { display: none; }
+/*
+ * His cards: news, a question, something he hands over, or something that needs your hand.
+ * They catch a little of his light, and only one button is bright. What matters most is the largest, which is his
+ * words, or on a card that needs a yes the question itself.
+ */
+@property --end { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes more { from { --end: 26px; } 96% { --end: 26px; } to { --end: 0px; } }
 #home { grid-template-rows: minmax(0, 1fr) auto; }
-.simple #newsForm { display: flex; width: auto; }
-html:not(.app) .simple #news { position: fixed; z-index: 2; inset: auto 0 128px; margin: 0 auto; }
-.app .simple #news { width: 336px; border: 1px solid var(--light); padding: 10px 12px; gap: 7px; }
-.app .simple #newsText { max-height: 60px; font-size: 14px; line-height: 1.4; }
-.app .simple :is(#newsForm button, #newsAnswer, #newsRow button, #newsFiles button) { min-height: 34px; font-size: 14px; }
-.app .simple #newsFiles { flex-wrap: nowrap; overflow: auto hidden; scrollbar-width: none; }
-.app .simple #newsFiles button { max-width: 230px; }
+#news { --card: color-mix(in oklab, var(--glow) 6%, #14171f); --quiet: color-mix(in oklab, var(--glow) 9%, #262a36);
+  display: grid; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) auto; gap: 0 10px; align-items: center; justify-self: center; width: min(460px, 100%); padding: 18px 20px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--glow) 42%, #2a2d36); }
+#news > * { grid-column: 1 / -1; }
+#newsTitle { grid-row: 1; max-height: 4.1em; overflow: auto; scrollbar-width: none; font-size: 14px; font-weight: 500; line-height: 1.35; color: color-mix(in oklab, var(--glow) 30%, #b4bac9); overflow-wrap: anywhere; text-wrap: pretty; }
+#newsText { grid-row: 2; align-self: stretch; margin-top: 4px; max-height: 9em; overflow: auto; scrollbar-width: none; font-size: 17px; line-height: 1.42; white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; }
+#newsText:empty { display: none; }
+#news:is([data-kind=needs], [data-kind=keep]) #newsTitle { font-size: 17px; font-weight: 600; color: var(--ink); }
+#news:is([data-kind=needs], [data-kind=keep]) #newsText { font-size: 15px; color: #b4bac9; }
+/* There is more below: the last line fades until you have seen it all */
+@supports (animation-timeline: scroll()) { #newsText { mask: linear-gradient(#000 calc(100% - var(--end)), transparent); animation: more linear both; animation-timeline: scroll(self); } }
+#news button { min-height: 40px; padding: 0 16px; border-radius: 11px; background: var(--quiet); font-size: 15px; white-space: nowrap; transition: opacity .2s; }
+#news button:hover { background: color-mix(in oklab, var(--glow) 20%, #2c313e); }
+#news button.main { background: color-mix(in oklab, var(--glow) 12%, #f4f6fb); color: #12151d; }
+#news button.main:hover { background: #fff; }
+#news button:disabled { opacity: .5; }
+#news input { width: 100%; min-height: 42px; padding: 0 13px; border: 0; border-radius: 11px; background: #0b0d13; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--glow) 20%, #4d5263); font-size: 15px; }
+#news input:focus-visible { outline: 2px solid color-mix(in oklab, var(--glow) 55%, #fff); outline-offset: -1px; }
+#newsForm { grid-row: 3; display: flex; flex: none; width: auto; gap: 8px; margin-top: 12px; }
+#newsForm button { flex: none; }
+#newsSign { grid-row: 3; display: grid; gap: 0; margin-top: 10px; }
+/* Name and password belong together, so they are one thing with a line between them. */
+#newsSign input:not(:last-of-type) { border-end-start-radius: 0; border-end-end-radius: 0; }
+#newsSign input + input { margin-top: -1px; border-start-start-radius: 0; border-start-end-radius: 0; }
+#newsSign input:focus-visible { position: relative; }
+#newsFiles { grid-row: 4; grid-column: 1; display: flex; gap: 6px; margin: 14px 0 0; overflow: auto hidden; scrollbar-width: none; border-radius: 11px; }
+#newsFiles:empty { display: none; }
+#newsFiles li { flex: 0 1 auto; min-width: 92px; }
+#newsFiles button { display: flex; align-items: center; max-width: 100%; padding: 0 13px; cursor: grab; }
+#newsFiles button:not(.main) { background: color-mix(in oklab, var(--glow) 17%, #262a36); font-weight: 500; }
+#newsFiles b { flex: none; font-weight: inherit; }
+#newsFiles span { overflow: hidden; text-overflow: ellipsis; }
+#newsFiles button::before { content: ''; flex: none; width: 15px; height: 17px; margin-right: 8px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M5 2h9l5 5v15H5ZM14 2v6h5'/%3E%3C/svg%3E") center / contain no-repeat; }
+#newsFiles button.copy { justify-content: center; min-width: 84px; cursor: pointer; }
+#newsFiles button.copy::before { display: none; }
+/* Several files take a row of their own */
+#newsFiles:has(li + li) { grid-row: 3; grid-column: 1 / -1; }
+#newsRow { grid-row: 4; grid-column: 2; justify-self: end; display: flex; gap: 8px; margin-top: 14px; }
+#newsRow:not(:has(> :not([hidden]))) { display: none; }
+#newsNeeds { grid-row: 4; display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.news.telling #say { display: none; }
+html:not(.app) .simple #news { position: fixed; z-index: 2; inset: auto 0 128px; margin: 0 auto; max-width: calc(100% - 24px); }
+
+/*
+ * In the small view there are 236 px, and his buttons take 50 of them when they show. Then a tall card gives up those 50,
+ * on the side where the buttons are, so that what you are about to press stays where it is.
+ */
+.app .simple #news { width: 336px; max-height: 184px; padding: 12px 14px; border-radius: 16px; transition: opacity .35s, translate .25s, max-height .25s; }
+.app .simple.quiet:not(:has(.senses [aria-pressed=true])) #news { max-height: 234px; }
+.app .simple #newsTitle { font-size: 13px; }
+.app .simple #newsText { margin-top: 2px; font-size: 15px; line-height: 1.38; max-height: none; }
+.app .simple #news:is([data-kind=needs], [data-kind=keep]) #newsTitle { font-size: 15px; line-height: 1.3; }
+.app .simple #news:is([data-kind=needs], [data-kind=keep]) #newsText { font-size: 13px; line-height: 1.35; }
+.app .simple #news button { min-height: 34px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
+.app .simple #news input { min-height: 34px; border-radius: 10px; font-size: 14px; }
+.app .simple #newsSign input:not(:last-of-type) { border-end-start-radius: 0; border-end-end-radius: 0; }
+.app .simple #newsSign input + input { border-start-start-radius: 0; border-start-end-radius: 0; }
+/* To sign in, every line counts: that only the page gets it, and the address, must always be in sight. */
+.app .simple #news[data-kind=needs]:has(#newsSign:not([hidden])) { padding-block: 10px; }
+.app .simple #news[data-kind=needs]:has(#newsSign:not([hidden])) #newsText { margin-top: 1px; font-size: 12.5px; line-height: 1.32; }
+.app .simple #newsSign { margin-top: 7px; }
+.app .simple #newsSign input { min-height: 31px; }
+.app .simple #newsSign:not([hidden]) ~ #newsNeeds { margin-top: 8px; }
+.app .simple #newsSign:not([hidden]) ~ #newsNeeds button { min-height: 32px; }
+.app .simple #news.long:has(#newsSign:not([hidden])) { padding-block: 8px; }
+.app .simple #news.long:has(#newsSign:not([hidden])) #newsTitle { font-size: 14px; line-height: 1.25; }
+.app .simple #news.long #newsSign { margin-top: 5px; }
+.app .simple #news.long #newsSign input { min-height: 28px; }
+.app .simple #news.long #newsSign:not([hidden]) ~ #newsNeeds { margin-top: 6px; }
+.app .simple #news.long #newsSign:not([hidden]) ~ #newsNeeds button { min-height: 30px; }
+.app .simple #newsForm { margin-top: 9px; }
+.app .simple :is(#newsFiles, #newsRow, #newsNeeds) { margin-top: 10px; }
+.app .simple #newsFiles:has(li + li) { margin-top: 8px; }
+.app .simple #newsFiles button { padding: 0 11px; }
+.app .simple #newsFiles:has(li + li) button::before { display: none; }
+.app .simple #newsFiles button.copy { min-width: 78px; }
 /* When he talks about something else, or you type, that comes first */
 .app .simple.news:is(.typing, :not(.hushed, .telling)) #news { display: none; }
 .app .simple.news:is(.hushed, .telling) :is(#say, #note) { display: none; }
 
-/* Settings */
-#tuning { flex: 1; }
+/* Settings: how they look is in room.css, because they only open in the full view */
 .tuning aside > :not(#tuning) { display: none; }
-#sliders { display: grid; gap: 6px; }
-fieldset { border: 0; margin: 0; padding: 14px 0 4px; display: grid; gap: 14px; }
-fieldset + fieldset { border-top: 1px solid var(--line); }
-legend { float: left; padding: 0; font-weight: 700; font-size: 14px; color: var(--soft); }
-#sliders label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: 14px; }
-#sliders output { color: var(--soft); text-align: right; }
-#sliders .changed output { color: var(--light); }
-#sliders input[type=range] { grid-column: 1 / -1; width: 100%; height: 26px; margin: 0; accent-color: var(--ink); cursor: pointer; }
-#sliders small { grid-column: 1 / -1; color: var(--soft); font-size: 13px; line-height: 1.35; }
-#sliders .switch { grid-template-columns: 20px minmax(0, 1fr); align-items: start; cursor: pointer; }
-#sliders input[type=checkbox] { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--ink); }
 #tune { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 7h9M18 7h3M3 17h3M12 17h9'/%3E%3Ccircle cx='15' cy='7' r='3'/%3E%3Ccircle cx='9' cy='17' r='3'/%3E%3C/svg%3E"); }
 
 #fill::before { content: ''; display: block; width: 13px; height: 13px; margin: auto; border: 2px solid currentColor; border-radius: 3px; }
 .big #fill::before { width: 10px; height: 10px; box-shadow: 3px -3px 0 -1px var(--control), 3px -3px 0 1px currentColor; }
-/* One row for the files and the button */
-#news { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-#news > :is(h2, p, form) { grid-column: 1 / -1; }
-#newsRow { grid-column: 2; display: flex; gap: 8px; justify-content: flex-end; }
-.app .simple #news { max-height: 184px; overflow: visible; }
-/* His cards that need your hand */
-#newsText { white-space: pre-line; overflow-wrap: anywhere; }
-#newsText:empty { display: none; }
-#newsSign { display: grid; gap: 6px; padding: 0; }
-#newsSign input { width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: var(--ground); }
-#newsNeeds { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; }
-#newsNeeds button { min-height: 40px; }
-#newsNeeds button:disabled { opacity: .5; }
-.app .simple #newsSign input { min-height: 32px; font-size: 14px; }
-.app .simple #newsNeeds button { min-height: 32px; font-size: 14px; }
-.app .simple #news:has(#newsSign:not([hidden])) #newsText { font-size: 12.5px; line-height: 1.3; }
-.app .simple #news:has(#newsNeeds:not([hidden])) { max-height: 226px; }
-
-
-
-#notes h4 { margin: 12px 0 4px; font-size: 14px; font-weight: 500; }
-#notes ul { list-style: none; margin: 0 0 8px; padding: 0; }
-#notes li { display: flex; gap: 8px; align-items: start; padding: 2px 0; }
-#notes textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; line-height: 1.4; }
-#notes textarea:hover, #notes textarea:focus { border-color: var(--line); }
-#guides ul { list-style: none; margin: 0; padding: 0; }
-#guides li { padding: 6px 0; }
-#guides li > input { width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; }
-#guides li > input:hover, #guides li > input:focus { border-color: var(--line); }
-#guides details, #openedGuide ol { margin: 0 0 6px 8px; font-size: 14px; color: var(--soft); }
-#guides ol, #openedGuide ol { list-style: decimal; padding-left: 22px; line-height: 1.4; overflow-wrap: anywhere; }
-#guides ol li { padding: 2px 0; }
-#guides .row, #openedGuide .row { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
-#openedGuide:not(:empty) { margin: 8px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
-#openedGuide h4 { margin: 0 0 4px; font-size: 14px; overflow-wrap: anywhere; }
-#noteForm { display: flex; gap: 8px; margin-top: 10px; }
-#noteForm input { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 14px; }
-#accounts { margin-top: 10px; justify-content: flex-start; gap: 12px; flex-wrap: wrap; }
-#tuning h3 { margin: 18px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--soft); }
-#signs { margin: 0; font-size: 14px; }
-#signs dt { font-weight: 600; }
-#signs dd { margin: 0 0 10px; color: var(--soft); line-height: 1.35; }
