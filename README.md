@@ -67,7 +67,9 @@ Every answer comes from **Nemotron 3.5 Super VL**, called directly on the **Nebi
 
 It runs in Docker on your machine, so you need Docker Desktop for this part only. The first start builds it, which takes a few minutes and about 3 GB.
 
-It is a container without special rights, with limited memory and processor, no access to your files except those you share, and ports that only your machine can reach. It does have internet access. Firefox keeps its own protections on, and saves no passwords. He is told to ask before sending, buying, signing up or deleting anything, and never to type passwords: take control for that. That is an instruction to the AI, not a technical lock, so watch what he does on sites where you are signed in.
+**Your accounts.** When a website needs you to sign in, a card appears next to him. What you type there goes straight into the page: the AI never gets it, and it is not saved. He stays signed in on his own computer afterwards, like in any browser. Before he sends, publishes, buys, books, signs up for, accepts or deletes something in his browser, a card shows what it is about, and nothing happens until you press yes. This is checked on his computer by the program, not by the AI. It recognises buttons by their name, in English and French and the usual words in five other languages, so it can miss a button with an unusual name or none at all.
+
+It is a container without special rights, with limited memory and processor, no access to your files except those you share, and ports that only your machine can reach. It does have internet access. Firefox keeps its own protections on, and saves no passwords. Still, keep an eye on what he does on sites where you are signed in.
 
 The same container can run on another computer, such as a Nebius virtual machine. Open an SSH tunnel to its ports 5900 and 7000, then set `COMPUTER_HOST` and `COMPUTER_TOKEN` in `.env`. Don't open these ports to the internet.
 

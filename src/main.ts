@@ -7,6 +7,7 @@ import { Desk } from './desk.ts';
 import { Camera, SharedScreen, type Sight } from './eyes.ts';
 import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
+import { isNo, isYes, wording, type Needs } from './cards.ts';
 import { Guide } from './show.ts';
 import { covers, small, StepWatch } from './steps.ts';
 import { Reminders, when, type Reminder } from './reminders.ts';
@@ -21,8 +22,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
-  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', press: "Pour ça, appuie sur le bouton, s'il te plaît. J'ai pu mal entendre.", sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -382,7 +383,11 @@ async function quip(text: string, mood: Mood) {
 
 /** What you say goes to his question first, if a job is waiting for your answer. */
 function hearYou(text: string, shown = text) {
-  if (!desk.waiting) return void turn(text, shown);
+  const needs = desk.needs;
+  if (needs && isNo(text)) { interrupt(); log(shown === text ? 'you' : 'event', shown); face.play('nod'); return void desk.decide(needs.id, false); }
+  if (needs && isYes(text)) { interrupt(); log(shown === text ? 'you' : 'event', shown); return void quip(LINES[lang].press, 'calm'); }
+  // While a sign-in is open, other words are for him, not an answer to the card.
+  if (!desk.waiting || needs?.kind === 'signin') return void turn(text, shown);
   interrupt();
   log(shown === text ? 'you' : 'event', shown);
   remember('user', text);
@@ -705,7 +710,7 @@ function onSight(s: Sight) {
     return;
   }
   if (sign.startsWith('Thumb') && desk.waiting) askedAt = now;
-  if (sign === 'Thumb_Up' && news && news.kind !== 'ask') { heardNews(); face.sign('check', 1300); show('happy'); sounds.play('on'); return; }
+  if (sign === 'Thumb_Up' && news && !waits(news)) { heardNews(); face.sign('check', 1300); show('happy'); sounds.play('on'); return; }
   if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.sign('check', 1300); show('happy'); remark('up', 'I gave you a thumbs up, I am pleased', 'Thumbs up'); }
   if (sign === 'Thumb_Down' && !answer(false, 'thumbs down')) { face.play('shake'); show('worried'); remark('down', 'I gave you a thumbs down, something is not right', 'Thumbs down'); }
   if (sign === 'Victory') { face.play('wink'); show('happy'); remark('victory', 'I made a victory sign, something went well', 'Victory sign'); }
@@ -888,26 +893,29 @@ function carry(el: HTMLElement, name: string) {
 }
 
 /* ---------- news from his work: it stays until you have seen it ---------- */
-type News = { kind: 'ask' | 'done' | 'failed' | 'remind'; text: string; files: string[]; since: number };
+type News = { kind: 'ask' | 'done' | 'failed' | 'remind' | 'needs'; text: string; files: string[]; since: number; needs?: Needs };
+/** These wait for you, so he can't go on without an answer. */
+const waits = (n: News | null) => n?.kind === 'ask' || n?.kind === 'needs';
 let news: News | null = null;
 /** News that waits behind the card you see, so nothing gets lost */
 const later: News[] = [];
-function tell(kind: News['kind'], text: string, files: string[]) {
-  const fresh: News = { kind, text, files, since: performance.now() };
+function tell(kind: News['kind'], text: string, files: string[], needs?: Needs) {
+  const fresh: News = { kind, text, files, since: performance.now(), ...(needs ? { needs } : {}) };
   // A question comes first, because he is waiting for you, then a reminder, because it has its time. The rest keeps its order.
-  if (news && (kind === 'ask' || (kind === 'remind' && news.kind !== 'ask'))) { later.unshift(news); showNews(fresh); }
+  if (news && (waits(fresh) || (kind === 'remind' && !waits(news)))) { later.unshift(news); showNews(fresh); }
   else if (news && kind === 'remind') later.unshift(fresh);
   else if (news) later.push(fresh);
   else showNews(fresh);
   window.buddyApp?.news(newsTitle(fresh), settings.notify ? text : null, mouth.muted);
 }
-const newsTitle = (n: News) => ({ ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds })[n.kind];
+const newsTitle = (n: News) => (n.needs ? wording(n.needs, lang).title : ({ needs: '', ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds })[n.kind]);
 function showNews(n: News) {
   news = n;
   $('newsTitle').textContent = newsTitle(n);
   $('newsText').textContent = n.text;
   $('newsForm').hidden = n.kind !== 'ask';
-  $('newsOk').hidden = n.kind === 'ask';
+  $('newsOk').hidden = waits(n);
+  showNeeds(n.needs ?? null);
   $('newsLater').hidden = n.kind !== 'remind';
   $<HTMLInputElement>('newsAnswer').value = '';
   $('newsFiles').replaceChildren(...n.files.map((name) => {
@@ -923,6 +931,47 @@ function showNews(n: News) {
   $('news').hidden = false;
   page.add('news');
 }
+/** The card for a yes, or to sign in. What you type here goes to the page in his browser and nowhere else. */
+function showNeeds(e: Needs | null) {
+  const form = $<HTMLFormElement>('newsSign'), yes = $<HTMLButtonElement>('newsYes');
+  form.hidden = e?.kind !== 'signin';
+  $('newsNeeds').hidden = !e;
+  form.replaceChildren();
+  if (!e) return;
+  const w = wording(e, lang);
+  yes.textContent = w.yes;
+  $('newsNo').textContent = w.no;
+  // A click that was meant for something else must not land here.
+  yes.disabled = true;
+  setTimeout(() => { yes.disabled = false; }, 700);
+  if (e.kind === 'approve') return;
+  const names = lang === 'fr' ? { name: 'E-mail ou identifiant', password: 'Mot de passe', code: 'Code' } : { name: 'Email or user name', password: 'Password', code: 'Code' };
+  form.append(...e.form.fields.map((f) => {
+    const i = document.createElement('input');
+    i.type = f.kind === 'name' ? 'text' : 'password';
+    i.value = f.value;
+    i.maxLength = 300;
+    i.placeholder = names[f.kind];
+    i.setAttribute('aria-label', `${names[f.kind]}, ${e.form.site}`);
+    i.autocomplete = f.kind === 'name' ? 'off' : f.kind === 'code' ? 'one-time-code' : 'new-password';
+    i.spellcheck = false;
+    return i;
+  }), Object.assign(document.createElement('button'), { hidden: true }));
+}
+function sayYes() {
+  const e = news?.needs;
+  if (!e || $<HTMLButtonElement>('newsYes').disabled) return;
+  const boxes = [...$('newsSign').querySelectorAll('input')], values = boxes.map((b) => b.value);
+  const empty = boxes.find((b) => !b.value);
+  if (empty) return empty.focus();
+  for (const b of boxes) b.value = '';
+  sounds.play('sent');
+  log('event', e.kind === 'signin' ? `You filled in the sign-in of ${e.form.site}` : `You said yes: ${wording(e, lang).title}`);
+  void desk.decide(e.id, true, e.kind === 'signin' ? values : undefined);
+}
+$('newsYes').addEventListener('click', sayYes);
+$('newsSign').addEventListener('submit', (e) => { e.preventDefault(); sayYes(); });
+$('newsNo').addEventListener('click', () => { const e = news?.needs; if (e) { log('event', `You said no: ${wording(e, lang).title}`); void desk.decide(e.id, false); } });
 function heardNews() {
   if (!news) return;
   news = null;
@@ -948,34 +997,39 @@ setInterval(() => {
   const now = performance.now();
   if (!news || current || now - shownAt < (now - news.since > 120_000 ? 25_000 : 7000)) return;
   shownAt = now;
-  face.sign(news.kind === 'ask' ? 'ask' : news.kind === 'done' ? 'check' : 'bang', news.kind === 'ask' ? 4000 : 1800);
+  face.sign(waits(news) ? 'ask' : news.kind === 'done' ? 'check' : 'bang', waits(news) ? 4000 : 1800);
   face.ripple(0, 0);
 }, 500);
 
 desk.onChange = () => {
   drawDesk();
   // Answered, by voice, by hand or in the other box
-  if (news?.kind === 'ask' && !desk.waiting) heardNews();
+  if (!desk.waiting) {
+    for (let i = later.length - 1; i >= 0; i--) if (waits(later[i]!)) later.splice(i, 1);
+    if (waits(news)) heardNews();
+  }
 };
 desk.onStatus = (s) => { $('doing').textContent = s.detail; if (s.state === 'ready') sounds.play('on'); if (s.state === 'failed') { whyOff = s.detail; sounds.play('trouble'); note(s.detail); deskView(false); } };
 desk.onEvent = (e) => {
   if (e.kind === 'step') { face.lookAt(e.point ? e.point.x / 500 - 1 : 0, -.9, 1600); return; }
-  if (e.kind === 'stopped') { if (news?.kind === 'ask') heardNews(); return void log('event', 'The job was stopped'); }
+  if (e.kind === 'stopped') { if (waits(news)) heardNews(); return void log('event', 'The job was stopped'); }
   // He waits for a pause in the conversation before he speaks up.
   const speakUp = async () => {
     while (current || performance.now() - typedAt < 2000 || performance.now() - heardAt < 2000) await new Promise((r) => setTimeout(r, 250));
-    if (e.kind === 'ask' && !desk.waiting) return;
-    sounds.play(e.kind === 'failed' ? 'trouble' : e.kind, settings.ring);
-    tell(e.kind, e.text, e.kind === 'done' ? e.files : []);
+    const needs = e.kind === 'approve' || e.kind === 'signin' ? e : null, w = needs && wording(needs, lang), words = needs ? w!.say : (e as { text: string }).text;
+    if (needs ? desk.needs?.id !== needs.id : e.kind === 'ask' && !desk.waiting) return;
+    sounds.play(e.kind === 'failed' ? 'trouble' : e.kind === 'done' ? 'done' : 'ask', settings.ring);
+    if (needs) tell('needs', w!.text, [], needs);
+    else tell(e.kind as 'ask' | 'done' | 'failed', words, e.kind === 'done' ? e.files : []);
     page.add('telling');
-    log('event', e.kind === 'done' ? 'He finished the job' : e.kind === 'ask' ? 'He has a question about the job' : 'The job did not work out');
-    await remarkAloud(e.text, e.kind === 'done' ? 'happy' : e.kind === 'ask' ? 'curious' : 'worried');
+    log('event', e.kind === 'done' ? 'He finished the job' : needs ? `He needs you: ${w!.title}` : e.kind === 'ask' ? 'He has a question about the job' : 'The job did not work out');
+    await remarkAloud(words, e.kind === 'done' ? 'happy' : e.kind === 'failed' ? 'worried' : 'curious');
     // His words give way to the card, without a gap.
     wroteAt = -Infinity;
     page.add('hushed');
     page.remove('telling');
     // What he promised to do after this
-    if (e.kind !== 'ask' && line.length && !desk.job && !queued) void begin(line.shift()!, null);
+    if ((e.kind === 'done' || e.kind === 'failed') && line.length && !desk.job && !queued) void begin(line.shift()!, null);
   };
   void speakUp();
 };
@@ -1026,6 +1080,8 @@ addEventListener('keydown', (e) => {
   // Just start typing: the line appears, and goes away once the message is sent.
   if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !(document.activeElement instanceof HTMLInputElement)) {
     if (news?.kind === 'ask') return $('newsAnswer').focus();
+    // What you type without looking could be the password: it must not end up in the conversation.
+    if (news?.needs?.kind === 'signin') return $('newsSign').querySelector('input')?.focus();
     page.add('typing');
     ui.text.focus();
   }

@@ -17,7 +17,7 @@ test('the middle of every slider is exactly how he was before', () => {
 test('sliders change what he is told, and each step differs', () => {
   for (const key of ['initiative', 'humour', 'length', 'freedom'] as const) expect(new Set([0, 1, 2, 3, 4].map((v) => tuned(key, { ...NORMAL, [key]: v }))).size).toBe(5);
   expect(buildPrompt(ask({ tune: { ...NORMAL, humour: 0 } }), 'B').system).toContain('no jokes');
-  expect(jobPrompt('x', [], '', 'en', 'B', 4).system).toContain('Ask before anything that sends');
+  expect(jobPrompt('x', [], '', 'en', 'B', 4).system).toContain("deleted without your colleague's yes");
 });
 test('damaged settings fall back to normal', () => {
   expect(clean(null)).toEqual(clean({ camera: 9, humour: 'x', notify: 3 }));

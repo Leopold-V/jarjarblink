@@ -3,7 +3,7 @@
     "DisableFirefoxAccounts": true, "DisableTelemetry": true, "DisableFirefoxStudies": true, "DisablePocket": true,
     "DontCheckDefaultBrowser": true, "OverrideFirstRunPage": "", "OverridePostUpdatePage": "", "NoDefaultBookmarks": true,
     "PasswordManagerEnabled": false, "OfferToSaveLogins": false, "AutofillCreditCardEnabled": false, "AutofillAddressEnabled": false,
-    "BlockAboutConfig": true, "BlockAboutAddons": true, "InstallAddonsPermission": { "Default": false },
+    "BlockAboutConfig": true, "DisableDeveloperTools": true, "BlockAboutAddons": true, "InstallAddonsPermission": { "Default": false },
     "Homepage": { "URL": "about:blank", "StartPage": "none" }, "NewTabPage": false,
     "DefaultDownloadDirectory": "/home/buddy/Shared", "PromptForDownloadLocation": false,
     "Permissions": { "Camera": { "BlockNewRequests": true }, "Microphone": { "BlockNewRequests": true }, "Location": { "BlockNewRequests": true }, "Notifications": { "BlockNewRequests": true } },

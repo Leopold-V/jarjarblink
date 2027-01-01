@@ -164,6 +164,12 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (!post) return json(res, 404, { code: 'not_found' });
   const body = await readBody(req, 40_000);
   if (path === '/api/job/control') { job?.pause(body.yours === true); return json(res, 200, {}); }
+  // Your yes or no, or what you typed to sign in. Never written to the log.
+  if (path === '/api/job/decide' && Number.isInteger(body.id) && typeof body.yes === 'boolean') {
+    const values: unknown = body.values, fine = values === undefined || (Array.isArray(values) && values.length > 0 && values.length <= 3 && values.every((v) => typeof v === 'string' && v.length > 0 && v.length <= 300));
+    if (!fine) return json(res, 400, { code: 'bad_request' });
+    return json(res, job?.decide(body.id, body.yes, values as string[] | undefined) ? 200 : 409, {});
+  }
   if (path === '/api/job/answer' && typeof body.text === 'string') { job?.answer(body.text.slice(0, 4000)); return json(res, 200, {}); }
   if (path === '/api/job/tell' && typeof body.text === 'string' && body.text.trim()) {
     if (!job || job.over) return json(res, 409, { code: 'no_job' });

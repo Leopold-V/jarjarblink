@@ -1,6 +1,6 @@
 """Runs inside Buddy's computer. Takes pictures of the screen, moves the mouse, types, and holds the shared folder.
 Every request needs the token that was made when this computer started."""
-import csv, datetime, hmac, http.client, io, ipaddress, json, os, re, shutil, socket, subprocess, tempfile, time, urllib.error, urllib.request
+import csv, datetime, hmac, http.client, io, ipaddress, json, os, re, shutil, socket, subprocess, tempfile, threading, time, urllib.error, urllib.request
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -10,6 +10,7 @@ import openpyxl
 import openpyxl.styles
 
 from browse import Browser
+from guard import Guard
 
 TOKEN = os.environ.pop("BUDDY_TOKEN")
 SHARED = Path.home() / "Shared"
@@ -25,6 +26,9 @@ APPS = {
     "terminal": ["xterm", "-fa", "DejaVu Sans Mono", "-fs", "11", "-geometry", "120x36"],
 }
 browser = Browser(APPS["browser"])
+guard = Guard(browser)
+# While a password is in the page, nobody takes a picture and nothing else happens.
+private = threading.RLock()
 KEYS = re.compile(r"^[A-Za-z0-9_]+(\+[A-Za-z0-9_]+){0,3}$")
 
 
@@ -35,6 +39,12 @@ def x(*args):
 def point(a):
     """Positions are thousandths of the screen, so they don't depend on its size."""
     return (round(max(0, min(1000, float(a["x"]))) * (WIDTH - 1) / 1000), round(max(0, min(1000, float(a["y"]))) * (HEIGHT - 1) / 1000))
+
+
+def move(a):
+    # Without "--sync": when the mouse is already there, that waits 15 seconds for nothing.
+    x("mousemove", *point(a))
+    time.sleep(.04)
 
 
 def shared(name):
@@ -250,18 +260,26 @@ def cells(file):
 
 def act(a):
     kind = a["action"]
+    if kind in ("click", "double_click", "drag"):
+        move(a)
+    gate = guard.check(a, point({"x": a["to_x"], "y": a["to_y"]} if kind == "drag" else a) if "x" in a and "y" in a else None)
+    if gate and a.get("allowed") != gate["id"]:
+        return {"gate": gate}
+    if kind == "signin":
+        return {"signin": guard.form()}
     if kind in ("click", "double_click", "right_click"):
-        x("mousemove", "--sync", *point(a))
+        move(a)
         x("click", "--repeat", 2 if kind == "double_click" else 1, "--delay", 90, 3 if kind == "right_click" else 1)
     elif kind == "move":
-        x("mousemove", "--sync", *point(a))
+        move(a)
     elif kind == "drag":
-        x("mousemove", "--sync", *point(a), "mousedown", 1)
-        x("mousemove", "--sync", *point({"x": a["to_x"], "y": a["to_y"]}))
+        move(a)
+        x("mousedown", 1)
+        move({"x": a["to_x"], "y": a["to_y"]})
         x("mouseup", 1)
     elif kind == "scroll":
         if "x" in a and "y" in a:
-            x("mousemove", "--sync", *point(a))
+            move(a)
         x("click", "--repeat", max(1, min(20, int(a.get("amount", 5)))), "--delay", 20, 4 if a.get("direction") == "up" else 5)
     elif kind == "type":
         x("type", "--delay", 12, "--", str(a["text"])[:4000])
@@ -330,7 +348,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(413, {"error": "too large"})
         try:
             if method == "GET" and path == "/screen":
-                picture = subprocess.run(["maim", "--format=jpg", "--quality=7"], check=True, capture_output=True, timeout=10).stdout
+                with private:
+                    picture = subprocess.run(["maim", "--format=jpg", "--quality=7"], check=True, capture_output=True, timeout=10).stdout
                 return self.reply(200, picture, "image/jpeg")
             if method == "GET" and path == "/files":
                 files = [p for p in SHARED.iterdir() if p.is_file() and not p.is_symlink() and not p.name.startswith(".")]
@@ -346,8 +365,23 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(404, {"error": "file"})
                 return self.reply(200, file.read_bytes(), "application/octet-stream")
             if method == "POST" and path == "/act":
-                done = act(json.loads(self.rfile.read(size)))
+                with private:
+                    done = act(json.loads(self.rfile.read(size)))
                 return self.reply(200, {"ok": True, **(done if isinstance(done, dict) else {"text": done})})
+            if method == "POST" and path == "/signin":
+                asked = json.loads(self.rfile.read(size))
+                with private:
+                    # Which of them are secret is known here, from the form itself.
+                    secrets = guard.sign(str(asked["site"]), list(asked["values"]))
+                    try:
+                        again = guard.form()
+                    except ValueError:
+                        again = None
+                    guard.forget(secrets, again is None)
+                    text = browser.look()
+                    for value in secrets:
+                        text = text.replace(value, "(hidden)") if len(value) > 3 else text
+                    return self.reply(200, {"ok": True, "text": text, "signin": again})
             self.reply(404, {"error": "path"})
         except (KeyError, ValueError, TypeError) as e:
             self.reply(400, {"error": str(e)})

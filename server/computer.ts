@@ -9,6 +9,11 @@ const run = promisify(execFile);
 const FOLDER = resolve('computer'), NAME = 'buddy-computer';
 
 export type ComputerState = { state: 'off' | 'preparing' | 'starting' | 'ready' | 'failed'; detail: string; screenKey?: string };
+/** Something that only happens after your yes. It is read from the page, never from what the AI says about it. */
+export type Gate = { id: string; kind: 'press' | 'enter' | 'dialog' | 'terminal'; label: string; site: string; about: string[] };
+/** A sign-in that is open in his browser. What you type for it goes straight there. */
+export type SignIn = { site: string; fields: { kind: 'name' | 'password' | 'code'; label: string; value: string }[] };
+export type Done = { problem: string | null; text: string | null; point?: { x: number; y: number }; gate?: Gate; signin?: SignIn | null };
 export type Action = { action: string; [k: string]: unknown };
 
 /** Minutes east of UTC, the way Linux writes it: with the sign turned round. */
@@ -119,10 +124,13 @@ export class Computer {
     return Buffer.from(await r.arrayBuffer()).toString('base64');
   }
   /** Returns what went wrong, and the text if the action was to read something. */
-  async act(a: Action): Promise<{ problem: string | null; text: string | null; point?: { x: number; y: number } }> {
-    const r = await this.request('POST', '/act', JSON.stringify(a));
-    const body = (await r.json().catch(() => ({}))) as { error?: string; text?: string | null; x?: number; y?: number };
-    return { problem: r.ok ? null : body.error ?? 'failed', text: body.text ?? null, ...(Number.isFinite(body.x) && Number.isFinite(body.y) ? { point: { x: body.x!, y: body.y! } } : {}) };
+  async act(a: Action): Promise<Done> { return this.send('/act', a); }
+  /** Passes on what you typed, and keeps nothing of it. */
+  async sign(site: string, values: string[]): Promise<Done> { return this.send('/signin', { site, values }); }
+  private async send(path: string, a: object): Promise<Done> {
+    const r = await this.request('POST', path, JSON.stringify(a));
+    const body = (await r.json().catch(() => ({}))) as { error?: string; text?: string | null; x?: number; y?: number; gate?: Gate; signin?: SignIn | null };
+    return { problem: r.ok ? null : body.error ?? 'failed', text: body.text ?? null, ...(Number.isFinite(body.x) && Number.isFinite(body.y) ? { point: { x: body.x!, y: body.y! } } : {}), ...(body.gate ? { gate: body.gate } : {}), ...(body.signin ? { signin: body.signin } : {}) };
   }
   screen(): Socket { return connect(this.ports.screen, this.host); }
 }
