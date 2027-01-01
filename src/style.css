@@ -223,6 +223,11 @@ html:not(.app) .simple #news { position: fixed; z-index: 2; inset: auto 0 128px;
  */
 .app .simple #news { width: 336px; max-height: 184px; padding: 12px 14px; border-radius: 16px; transition: opacity .35s, translate .25s, max-height .25s; }
 .app .simple.quiet:not(:has(.senses [aria-pressed=true])) #news { max-height: 234px; }
+/* When he needs your yes, his buttons step aside: nothing it is about may slip out of sight. */
+.app .simple.agree:is(.hushed, .telling):not(.typing) .senses { display: none; }
+.app .simple.agree:not(.typing) #news#news { max-height: 234px; translate: none; }
+#newsLook { margin-right: auto; }
+body:not(.simple) #newsLook, html:not(.app) #newsLook { display: none; }
 .app .simple #newsTitle { font-size: 13px; }
 .app .simple #newsText { margin-top: 2px; font-size: 15px; line-height: 1.38; max-height: none; }
 .app .simple #news:is([data-kind=needs], [data-kind=keep]) #newsTitle { font-size: 15px; line-height: 1.3; }
