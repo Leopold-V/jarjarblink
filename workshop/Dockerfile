@@ -12,6 +12,11 @@ USER 1000:1000
 RUN if [ -f package-lock.json ]; then npm ci --ignore-scripts --cache /tmp/npm; \
   elif [ -f package.json ]; then npm install --no-package-lock --ignore-scripts --cache /tmp/npm; fi; \
   code=$?; rm -rf /tmp/npm; exit $code
+# Where he works is in memory and put over these folders. Some versions of Docker then use the rights of the folder here
+# instead of those we ask for (EACCES on /work/in.bundle), so both say the same. Down here, so that nothing above is installed again.
+USER 0:0
+RUN chmod 1777 /work /check
+USER 1000:1000
 # He can't change these either: the disk is read-only while he works.
 COPY --chmod=644 tools.ts /opt/workshop/
 CMD ["sleep", "43200"]

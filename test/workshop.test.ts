@@ -383,3 +383,10 @@ test('what comes in is waited for, however Docker hands it over', () => {
   const code = readFileSync('workshop/tools.ts', 'utf8').replace(/\/\*\*[^]*?\*\//g, '');
   expect(code).not.toMatch(/readFileSync\(0|stdio: \['inherit'/);
 });
+test('he may write where he works, whichever rights Docker gives the folder', () => {
+  const made = readFileSync('workshop/Dockerfile', 'utf8'), code = readFileSync('server/workshop.ts', 'utf8');
+  for (const folder of ['/work', '/check']) {
+    expect(made).toMatch(new RegExp(`^RUN chmod 1777 .*${folder}\\b`, 'm'));
+    expect(code).toMatch(new RegExp(`--tmpfs=${folder}:[^']*mode=1777`));
+  }
+});
