@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Keeper, isWish } from '../desktop/keeper.ts';
-import { Account, note, type Safe } from '../server/identity.ts';
+import { Account, appName, note, type Safe } from '../server/identity.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
 const KEY = `ghs_${'a'.repeat(36)}`, HOME = 'http://localhost:5180', REPO = 'Leo/thing';
@@ -38,7 +38,7 @@ describe('his own account on GitHub', () => {
   it('goes from a press in the settings to a working account', async () => {
     const { a, b, path, state } = await made();
     const first = await a.visit(at(path)), manifest = JSON.parse(/name="manifest" value="([^"]*)"/.exec(first.body)![1]!.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)));
-    expect(manifest).toMatchObject({ name: 'Jarjarblink', public: false, default_events: [], default_permissions: { contents: 'write', pull_requests: 'write' }, redirect_url: `${HOME}/github/back` });
+    expect(manifest).toMatchObject({ name: 'Jarjarblink for Leo', public: false, default_events: [], default_permissions: { contents: 'write', pull_requests: 'write' }, redirect_url: `${HOME}/github/back` });
     expect(Object.keys(manifest.default_permissions)).toHaveLength(2);
     const back = await a.visit(at(`/github/back?code=abcdefghijkl&state=${state}`));
     expect([back.code, back.headers.Location]).toEqual([302, 'https://github.com/apps/jarjarblink/installations/new']);
@@ -109,6 +109,12 @@ describe('his own account on GitHub', () => {
     const b = box(), g = github();
     b.safe.save = async () => { throw new Error(); };
     await expect(new Account(b.safe, HOME, 'J', g.get).begin(REPO)).rejects.toThrow('no safe place');
+  });
+  it('suggests a name that GitHub can take', () => {
+    expect(appName('Jarjarblink', 'Leopold-V/jarjarblink')).toBe('Jarjarblink for Leopold-V');
+    const long = appName('Jarjarblink', `${'a'.repeat(17)}-${'b'.repeat(20)}/x`);
+    expect(long.length).toBeLessThanOrEqual(34);
+    expect(long).not.toMatch(/[ -]$/);
   });
   it('refuses a project that is not one', async () => {
     const a = new Account(box().safe, HOME, 'J', github().get);

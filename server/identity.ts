@@ -35,6 +35,9 @@ function page(code: number, title: string, text: string, more = '', policy = '')
   return { code, headers: { ...PLAIN, 'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; ${policy || "form-action 'none'"}` }, body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${html(title)}</title><style>${style}</style><main><i></i><i></i><h1>${html(title)}</h1><p>${html(text)}</p>${more}</main></html>` };
 }
 
+/** GitHub refuses a name that is somebody's account, and "jarjarblink" is one. With yours behind it, it is free and says whose he is. */
+export const appName = (name: string, project: string) => `${name} for ${project.split('/')[0]}`.slice(0, 34).replace(/[ -]+$/, '');
+
 export class Account {
   private safe: Safe | null;
   private home: string;
@@ -89,7 +92,7 @@ export class Account {
     if (!g) return old();
     if (url.pathname === '/github/new') {
       const nonce = randomBytes(16).toString('base64');
-      const manifest = { name: this.name.slice(0, 34), url: `https://github.com/${g.repository}`, description: 'An AI colleague who suggests changes. He cannot approve anything himself.', redirect_url: `${this.home}/github/back`, setup_url: `${this.home}/github/done`, public: false, default_permissions: { contents: RIGHTS.contents, pull_requests: RIGHTS.pull_requests }, default_events: [] };
+      const manifest = { name: appName(this.name, g.repository), url: `https://github.com/${g.repository}`, description: 'An AI colleague who suggests changes. He cannot approve anything himself.', redirect_url: `${this.home}/github/back`, setup_url: `${this.home}/github/done`, public: false, default_permissions: { contents: RIGHTS.contents, pull_requests: RIGHTS.pull_requests }, default_events: [] };
       return page(200, 'On to GitHub', 'There you confirm his name.', `<form method="post" action="https://github.com/settings/apps/new?state=${g.state}"><input type="hidden" name="manifest" value="${html(JSON.stringify(manifest))}"><button>Continue</button></form><script nonce="${nonce}">document.forms[0].submit()</script>`, `script-src 'nonce-${nonce}'; form-action https://github.com`);
     }
     if (url.pathname !== '/github/back') return old();
