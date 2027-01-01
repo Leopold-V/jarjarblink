@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Action, Computer, Done, Gate, SignIn } from './computer.ts';
-import { search } from './search.ts';
+import { isPublic, PAGES, readPages, search } from './search.ts';
 import { NORMAL, tuned } from './tune.ts';
 import { ProviderError, type Prompt, type Provider } from './types.ts';
 
@@ -38,7 +38,9 @@ DO: one JSON object. When the next actions are certain without looking in betwee
 Between the two you may add a line FACT: one thing the job needs later, with its number, name or address and where it comes from. You see only the newest page, so write down what you found before you leave it
 
 Finding things out, always the first choice because it takes one step and no scrolling:
-${searches ? '{"action":"search","query":"..."} searches the web and shows you the results with their text\n' : ''}{"action":"page","url":"https://..."} shows you the words of a web page, or the data behind an address, without opening the browser
+${searches ? '{"action":"search","query":"..."} searches the web and shows you the results with their text. Add "quick":true for one simple fact\n' : ''}{"action":"page","url":"https://..."} shows you the words of a web page, or the data behind an address, without opening the browser
+{"action":"page","urls":["https://...","https://..."],"about":"price and delivery time of the Ridge 4"} reads up to ${PAGES} pages in one step: the way to compare. about is optional and keeps only what deals with it
+What you read this way can be a little old, and it is the page as a stranger sees it. For what must be true right now, such as stock, or what needs an account, open the page in your browser
 {"action":"weather","place":"Cholet"} shows the weather now and for seven days
 
 Your browser, the way to use a website. You get the page as text, with a number for everything you can use:
@@ -242,9 +244,29 @@ export class Job {
   }
   stop() { if (this.over) return; this.abort.abort(); this.asking?.done({ yes: false }); this.answerTo?.(''); this.emit({ kind: 'stopped' }); }
 
-  private async search(query: string, key: string, signal: AbortSignal): Promise<{ problem: string | null; text: string | null }> {
+  private async search(query: string, key: string, signal: AbortSignal, quick = false): Promise<{ problem: string | null; text: string | null }> {
     if (!key || !query.trim()) return { problem: 'no search here: use the browser', text: null };
-    return search(query, key, signal).then((text) => ({ problem: null, text }), (e: unknown) => ({ problem: e instanceof Error ? e.message : 'the search failed', text: null }));
+    return search(query, key, signal, fetch, quick).then((text) => ({ problem: null, text }), (e: unknown) => ({ problem: e instanceof Error ? e.message : 'the search failed', text: null }));
+  }
+  /** One page or several. What Tavily can't read, or must not know about, he reads from his own computer. */
+  private async pages(computer: Computer, act: Action, key: string, signal: AbortSignal): Promise<Done & { refused?: string }> {
+    const urls = [...new Set((Array.isArray(act.urls) ? act.urls : [act.url]).filter((u): u is string => typeof u === 'string' && !!u.trim()).map((u) => u.trim()))].slice(0, PAGES);
+    if (!urls.length) return { problem: 'which page? Give "url" or "urls"', text: null };
+    const open = key ? urls.filter(isPublic) : [];
+    const read = open.length ? await readPages(open, String(act.about ?? ''), key, signal).catch((e: unknown) => { if (!signal.aborted) console.error('Reading with Tavily:', e instanceof Error ? e.message : e); return new Map<string, string>(); }) : new Map<string, string>();
+    const parts: string[] = [];
+    let problem: string | null = null;
+    for (const url of urls) {
+      if (this.over) break;
+      let text = read.get(url) ?? null;
+      if (text === null) {
+        const own = await this.act(computer, { action: 'page', url });
+        text = own.text && urls.length > 1 ? own.text.slice(0, 4000) : own.text;
+        if (own.problem) { problem = own.problem; text = `(could not be read: ${own.problem})`; }
+      }
+      parts.push(urls.length > 1 ? `== ${url}\n${text ?? '(empty)'}` : text ?? '');
+    }
+    return urls.length === 1 && problem ? { problem, text: null } : { problem: null, text: parts.join('\n\n') };
   }
   /** One thought. A slow or missing answer is no reason to throw the work away. */
   private async think(provider: Provider, prompt: Prompt, signal: AbortSignal): Promise<string> {
@@ -327,7 +349,7 @@ export class Job {
           this.emit({ kind: 'step', note, ...(Number.isFinite(act.x) && Number.isFinite(act.y) ? { point: { x: Number(act.x), y: Number(act.y) } } : {}) });
           const next = step.acts[n + 1], more = (act.action === 'tap' || act.action === 'fill') && !!next && PAGE.has(next.action);
           const { problem, text, point, signin, refused }: Done & { refused?: string } = act.action === 'wait' || act.action === 'look' ? { problem: null, text: null }
-            : act.action === 'search' ? await this.search(String(act.query ?? ''), searchKey, signal) : await this.act(computer, more ? { ...act, more } : act);
+            : act.action === 'search' ? await this.search(String(act.query ?? ''), searchKey, signal, act.quick === true) : act.action === 'page' ? await this.pages(computer, act, searchKey, signal) : await this.act(computer, more ? { ...act, more } : act);
           if (this.over) return;
           if (refused) { this.steps.push({ note, action: `${JSON.stringify(act).slice(0, 300)} (${refused})` }); wrong = 0; break; }
           if (signin) {

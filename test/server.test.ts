@@ -114,7 +114,7 @@ test('he knows the date, and searches directly only when there is a key', () => 
 });
 test('search results become short text, and problems are named', async () => {
   const answer = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch, signal = new AbortController().signal;
-  expect(await search('q', 'k', signal, answer(200, { results: [{ title: 'T', url: 'https://a.fr', content: 'C'.repeat(2000) }] }))).toMatch(/^1\. T\nhttps:\/\/a\.fr\nC{700}$/);
+  expect(await search('q', 'k', signal, answer(200, { results: [{ title: 'T', url: 'https://a.fr', content: 'C'.repeat(3000) }] }))).toMatch(/^1\. T\nhttps:\/\/a\.fr\nC{1500}$/);
   await expect(search('q', 'k', signal, answer(401, {}))).rejects.toThrow('key was refused');
 });
 

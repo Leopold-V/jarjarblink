@@ -18,7 +18,8 @@
     "try": "node scripts/try-ai.ts",
     "check": "npm run typecheck && npm test && npm run build:app",
     "build:app": "npm run build && node scripts/build-app.mjs",
-    "app": "npm run build:app && electron ."
+    "app": "npm run build:app && electron .",
+    "try:web": "node scripts/try-tavily.ts"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.5.0",
