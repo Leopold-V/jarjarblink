@@ -87,6 +87,10 @@ test('he can start a job at any time, and add to the one he is doing', () => {
   expect(busy).toContain('[stop]');
   expect(busy).toContain('[tell:');
   expect(buildPrompt(ask({ computer: { job: 'x', doing: null, files: [], starting: true } }), 'B').system).not.toContain('[look:computer]');
+  expect(on).not.toContain('A problem ended your last job');
+  const broken = buildPrompt(ask({ computer: { job: null, doing: null, files: [], unfinished: 'compare three laptops' } }), 'B').system;
+  expect(broken).toContain('A problem ended your last job before it was finished: compare three laptops.');
+  expect(broken).toContain('[tell:');
 });
 test('reads one action, whatever surrounds it', () => {
   expect(parseStep('NOTE: Open the file\nDO: {"action":"open","app":"sheet","file":"a.csv"}')).toMatchObject({ note: 'Open the file', act: { action: 'open', app: 'sheet', file: 'a.csv' } });
@@ -188,6 +192,26 @@ test('a failed thought is tried again, a refused key is not, and he says it in y
   await bad.run(still, refused as unknown as Provider, 'fr', 'B');
   expect(m).toBe(1);
   expect(bad.events.at(-1)).toMatchObject({ kind: 'failed', text: expect.stringContaining("compte de l'IA") });
+});
+test('after a problem he goes on with what he did and found, and only then', async () => {
+  let n = 0;
+  const breaks = async function* () { if (++n > 1) throw new ProviderError('bad_key', 'no'); yield 'NOTE: Get the forecast\nFACT: Friday is overcast in Cholet\nDO: {"action":"weather","place":"Cholet"}'; };
+  const broken = new Job('the weather');
+  expect(broken.failed).toBe(false);
+  await broken.run(still, breaks as unknown as Provider, 'en', 'B');
+  expect(broken.failed).toBe(true);
+  const seen: string[] = [];
+  const thinks = async function* (p: { message: string }) { seen.push(p.message); yield 'NOTE: x\nDO: {"action":"done","text":"Ready."}'; };
+  const again = new Job('the weather', broken);
+  expect(again.events).toEqual([]);
+  await again.run(still, thinks as unknown as Provider, 'en', 'B');
+  expect(seen[0]).toContain('Get the forecast');
+  expect(seen[0]).toContain('Friday is overcast in Cholet');
+  expect(seen[0]).toContain('I was interrupted here');
+  expect(again.events.at(-1)).toMatchObject({ kind: 'done' });
+  expect(again.failed).toBe(false);
+  await new Job('the weather').run(still, thinks as unknown as Provider, 'en', 'B');
+  expect(seen[1]).not.toContain('Get the forecast');
 });
 test('Nebius is asked once more when it is busy', async () => {
   const answers = [new Response('', { status: 429 }), new Response('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n')];
