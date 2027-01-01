@@ -1,6 +1,6 @@
 import { Glass, HALF, STRIDE, type EyeShape } from './glass.ts';
 import type { Mood } from './reply.ts';
-import { CLOSED, figure, POINTS, type Figure } from './thread.ts';
+import { CLOSED, figure, POINTS, reading, spark, type Figure } from './thread.ts';
 
 type Look = { top: string; bottom: string; w: number; h: number; arch: number; tilt: number; odd: number; head: number; lean: number };
 /** Every mood is one shape of light. arch: bends the eyes up, tilt: leans them, odd: makes one larger, head: turns him. */
@@ -81,6 +81,8 @@ export class Face {
   held = false;
   /** His thread is out, showing something on your screen */
   lent = false;
+  /** He is doing a job for you */
+  busy = false;
   private out = 0;
   /** Your hand in the air: he sees a fist, holds on to it, or is losing it */
   private lock: 'none' | 'aim' | 'held' | 'lost' = 'none';
@@ -192,15 +194,16 @@ export class Face {
     rgb(goal.bottom).forEach((v, i) => (this.bottom[i]! += (v - this.bottom[i]!) * ease));
 
     // Asleep, he turns to mist.
-    const asleep = !waking && goal === LOOKS.sleepy;
+    const asleep = !waking && !this.busy && goal === LOOKS.sleepy;
     this.mist += ((asleep ? 1 : 0) - this.mist) * (1 - Math.exp(-dt / (asleep ? 1400 : 380)));
     if (this.signal && t > this.signal.until) this.signal = null;
     const sign = this.signal?.figure ?? null, seconds = t / 1000;
 
-    const thinking = this.phase === 'thinking';
+    const thinking = this.phase === 'thinking', working = this.busy && !waking && !sign && !thinking && this.phase !== 'speaking' && this.lock === 'none' && this.level < .12;
     let aim: { x: number; y: number };
     if (thinking) aim = { x: 0, y: 0 };
     else if (t < this.target.until) aim = this.target;
+    else if (working) aim = { x: this.still ? 0 : reading(seconds) * .62, y: .3 };
     else {
       if (t > this.wander.next) {
         const straight = Math.random() < .65;
@@ -252,9 +255,9 @@ export class Face {
     this.warn += ((this.lock === 'lost' ? 1 : 0) - this.warn) * (1 - Math.exp(-dt / 60));
     // Losing your hand, his ring flickers and fades, so you know before he lets go.
     const firm = this.lock === 'lost' ? .42 + .3 * Math.sin(t / 38) : lock === 'lock' ? 1.25 : 1;
-    const shown: Figure = lock ?? sign ?? (this.phase === 'speaking' ? 'wave' : thinking ? 'loop' : asleep ? 'rest' : this.phase === 'listening' ? 'ring' : 'coil');
+    const shown: Figure = lock ?? sign ?? (this.phase === 'speaking' ? 'wave' : thinking ? 'loop' : working ? 'work' : asleep ? 'rest' : this.phase === 'listening' ? 'ring' : 'coil');
     // Its own changing colours at ease and at work, his mood's colour when he speaks or signals
-    this.own += ((shown === 'coil' ? .62 : shown === 'loop' ? .85 : lock === 'lock' ? 0 : .12) - this.own) * ease;
+    this.own += ((shown === 'coil' || shown === 'work' ? .62 : shown === 'loop' ? .85 : lock === 'lock' ? 0 : .12) - this.own) * ease;
     this.open += ((CLOSED[shown] ? 0 : 1) - this.open) * ease;
     const shift = { x: gx * .05 + shake * .06, y: -gy * .035 - nod * .03 };
     for (let i = 0; i < POINTS; i++) {
@@ -275,14 +278,15 @@ export class Face {
         const w = Math.sin(front * 20) * Math.exp(-front * front * 60) * Math.exp(-r.age * 1.8) * .05;
         x += vx / l * w; y += vy / l * w;
       }
+      const lit = shown === 'work' && !this.still ? spark(u, seconds) : 0;
       const end = 1 - this.open * (1 - Math.min(1, Math.sin(u * Math.PI) * 5)), depth = 1 + at[2] * .38;
       const hue = u * 1.25 + (this.still ? 0 : seconds * .07);
       const mood = i % 2 ? this.top : this.bottom;
       const rainbow = (c: number) => .56 + .44 * Math.cos(TAU * (hue + c));
       const o = i * STRIDE;
       this.data[o] = x; this.data[o + 1] = y;
-      this.data[o + 2] = (.0088 + beat * .002 + loud * .003 + this.flash * .0045) * (.45 + .55 * end) * depth;
-      this.data[o + 3] = end * (.62 + at[2] * .34) * (1 - this.mist * .72) * 1.15 * firm * (1 - this.out) * (1 + this.flash * .8);
+      this.data[o + 2] = (.0088 + beat * .002 + loud * .003 + this.flash * .0045 + lit * .009) * (.45 + .55 * end) * depth;
+      this.data[o + 3] = end * (.62 + at[2] * .34) * (1 - this.mist * .72) * 1.15 * firm * (1 - this.out) * (1 + this.flash * .8) * (shown === 'work' ? .52 + lit * 1.05 : 1);
       [0, .33, .67].forEach((c, j) => (this.data[o + 4 + j] = (mood[j]! + (this.top[j]! - mood[j]!) * .5) * (1 - this.own) + rainbow(c) * this.own));
       // Orange means: I am losing your hand.
       if (this.warn > .01) [1, .62, .25].forEach((v, j) => { this.data[o + 4 + j]! += (v - this.data[o + 4 + j]!) * this.warn; });

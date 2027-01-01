@@ -1,6 +1,6 @@
 /** His thread of light: one line that changes shape to show what he is doing. */
 export const POINTS = 220;
-export type Figure = 'coil' | 'ring' | 'lens' | 'loop' | 'wave' | 'rest' | 'check' | 'ask' | 'heart' | 'star' | 'bang' | 'spiral' | 'note' | 'cup' | 'aim' | 'lock';
+export type Figure = 'work' | 'coil' | 'ring' | 'lens' | 'loop' | 'wave' | 'rest' | 'check' | 'ask' | 'heart' | 'star' | 'bang' | 'spiral' | 'note' | 'cup' | 'aim' | 'lock';
 export type Point = [x: number, y: number, z: number];
 const TAU = Math.PI * 2;
 
@@ -27,9 +27,21 @@ const round = (x: number, y: number, rx: number, ry: number, from: number, to: n
 const NOTE: [number, number][] = [...round(-.075, -.15, .075, .055, 0, TAU), [0, .2], [.05, .15], [.13, .1], [.14, .02]];
 const CUP: [number, number][] = [[-.17, .1], [-.16, -.08], ...round(-.09, -.09, .07, .07, Math.PI, Math.PI * 1.5, 6), ...round(.05, -.09, .07, .07, -Math.PI / 2, 0, 6), [.13, .06], ...round(.13, 0, .085, .06, Math.PI / 2, -Math.PI / 2, 10), [.13, .1], [-.17, .1]];
 
+/** At work his eyes go along line after line, like reading: in small steps to the right, then quickly back. From -1 to 1 */
+export function reading(t: number) {
+  const p = (t / 2.3) % 1, steps = 4, k = p / .86 * steps, n = Math.min(steps - 1, Math.floor(k)), f = Math.min(1, (k - n) / .35);
+  return p < .86 ? -1 + 2 * (n + f * f * (3 - 2 * f)) / steps : Math.cos((p - .86) / .14 * Math.PI);
+}
+/** At work a spark runs along his thread, again and again. How bright it is at the point u, from 0 to 1 */
+export function spark(u: number, t: number) {
+  const head = (t / 1.7) % 1.35, behind = head - u;
+  return behind < 0 ? Math.exp(-((behind / .018) ** 2)) : Math.exp(-behind / .13);
+}
 /** Where the point u (0 to 1) of a figure is at time t, in seconds. z is towards you. */
 export function figure(name: Figure, u: number, t: number, loud: number, voice: number[]): Point {
   switch (name) {
+    // At work he is still himself, only closer together and quicker.
+    case 'work': { const [x, y, z] = figure('coil', u, t * 2.1, 0, []); return [x * .86, y * .86, z]; }
     // At ease he winds around his eyes, never twice the same way
     case 'coil': {
       const a = TAU * 2.35 * u + t * .42, lean = 1.12 * Math.sin(TAU * u * .9 + t * .31), turn = u * 2.4 + t * .13;

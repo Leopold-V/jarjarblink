@@ -565,7 +565,9 @@ $('mute').addEventListener('click', () => {
   if (mouth.muted) mouth.hush();
 });
 setInterval(() => {
-  if (!current && !ears.on && performance.now() - lastActive > 120_000 && face.mood !== 'sleepy') face.set('sleepy');
+  // He does not fall asleep over his work.
+  if (face.busy) { if (face.mood === 'sleepy') face.set('calm'); lastActive = Math.max(lastActive, performance.now() - 60_000); }
+  else if (!current && !ears.on && performance.now() - lastActive > 120_000 && face.mood !== 'sleepy') face.set('sleepy');
   else if (!current && face.mood === 'sleepy' && performance.now() - lastActive < 2000) face.set('calm');
 }, 500);
 
@@ -1383,13 +1385,21 @@ $('form').addEventListener('submit', () => { if (page.contains('simple')) { page
 // A few seconds after his last words, the caption goes too.
 let wroteAt = performance.now();
 new MutationObserver(() => { wroteAt = performance.now(); page.remove('hushed'); }).observe(ui.say, { childList: true, characterData: true, subtree: true });
+/** What he is doing for you, and how long it still shows by itself */
+let step = { text: '', until: 0 };
 // His words and the notes share one place, so they take turns.
 setInterval(() => {
-  const hushed = !current && performance.now() - wroteAt > (noteLeft > 0 ? 2500 : 7000);
+  const hushed = !current && performance.now() - wroteAt > (noteLeft > 0 ? 2500 : step.text ? 3500 : 7000);
   page.toggle('hushed', hushed);
   // Point at him while he works, and he says what he is doing.
-  const busy = page.contains('simple') && !page.contains('quiet') && noteLeft <= 0 && !!desk.job && !news;
-  if (busy) ui.note.textContent = desk.doing ?? 'Getting started';
+  // Each new step shows by itself for a moment.
+  const now = performance.now(), at = queued ? 'Starting his computer' : desk.job ? desk.doing ?? 'Getting started' : '';
+  face.busy = !!at && !desk.waiting && !desk.yours;
+  if (at !== step.text) step = { text: at, until: now + 5000 };
+  // It waits until his own words have gone.
+  else if (!hushed && at) step.until = now + 4000;
+  const busy = page.contains('simple') && noteLeft <= 0 && !!at && !news && (!page.contains('quiet') || now < step.until);
+  if (busy) ui.note.textContent = at;
   page.toggle('noted', hushed && (noteLeft > 0 || busy));
   if (hushed && noteLeft > 0) noteLeft -= 250;
 }, 250);
