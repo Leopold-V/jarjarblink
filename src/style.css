@@ -91,6 +91,7 @@ body.floating #say { font-size: 15px; min-height: 0; padding-bottom: 8px; }
 .yours #monitor { outline-color: var(--light); }
 #reminderItems li { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 #reminderItems button { flex: none; }
+#reminderItems small { display: block; color: var(--soft); font-size: 13px; }
 #reminderItems span { min-width: 0; overflow-wrap: anywhere; }
 .simple.computer #desk { position: fixed; inset: 60px 24px 92px; }
 .simple.computer #desk[hidden] { display: none; }

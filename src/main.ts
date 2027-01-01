@@ -16,7 +16,7 @@ import type { Hint, KeptGuide } from './guide.ts';
 import { KeptGuides } from './guides.ts';
 import { Guide } from './show.ts';
 import { covers, small, StepWatch } from './steps.ts';
-import { Reminders, when, type Reminder } from './reminders.ts';
+import { moment, Reminders, when, type Reminder } from './reminders.ts';
 import { Notes } from './memory.ts';
 import { belongs, Facts, Hands, Lips, Posture, Smile } from './person.ts';
 import { Grab, Manners, Presence, Swing } from './presence.ts';
@@ -333,7 +333,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
       const raw = await think({
         language: lang, tune: tuneOf(settings), turns, senses, ...(notes.on ? { notes: known.map((n) => n.text) } : {}), noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
         computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line } : null,
-        reminders: promised.map((x) => ({ when: when(x.at, 'en'), text: x.text })),
+        reminders: promised.map((x) => ({ when: moment(x, 'en'), text: x.text })),
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
         images: [...pictures, ...extra], canShow, ...(spot && extra.some((x) => x.label === 'pointed') ? { pointing: spot } : {}), couldShow: !!window.buddyApp, ...(step && walk ? { step: true } : {}), ...(walk ? { guide: { goal: walk.goal, steps: walk.steps, ...(walk.kept ? { kept: walk.kept.foreign && !inert ? { ...walk.kept, steps: [] } : walk.kept } : {}) } } : {}),
         ...(mayKeep ? { guides: { keepable: !!(walk || lastWalk), list: ways.map((g) => ({ name: g.name, goal: g.foreign ? '' : g.goal })) } } : {}),
@@ -398,6 +398,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
       if (notes.on) for (const n of p.forget) { const old = known[n - 1]; if (old) void notes.change({ op: 'forget', text: old.text }).then((gone) => { if (gone) log('event', `He forgot: ${old.text}`); }); }
       if (!reply && (p.remember.length || p.forget.length)) hear((reply = LINES[lang].noted), true);
       for (const x of p.remind) {
+        if (x.every) { const r = reminders.repeat(x.every, x.text); log('event', r ? `Reminder, ${moment(r, lang)}: ${r.text}` : 'He could not set that reminder'); continue; }
         const at = x.minutes !== null ? Date.now() + x.minutes * 60_000 : x.at!;
         log('event', reminders.add(at, x.text) ? `Reminder for ${when(at, lang)}: ${x.text}` : 'He could not set that reminder: its time is not possible');
       }
@@ -1651,7 +1652,8 @@ function drawReminders() {
   $('reminders').hidden = !reminders.list.length;
   $('reminderItems').replaceChildren(...reminders.list.map((x) => {
     const li = document.createElement('li'), text = document.createElement('span'), off = document.createElement('button');
-    text.textContent = text.title = `${when(x.at, lang)}: ${x.text}`;
+    text.textContent = x.text;
+    text.append(Object.assign(document.createElement('small'), { textContent: moment(x, lang) }));
     off.textContent = 'Remove';
     off.setAttribute('aria-label', `Remove the reminder: ${x.text}`);
     off.onclick = () => reminders.remove(x);
@@ -1664,8 +1666,10 @@ setInterval(() => {
   const x = reminders.due(), now = performance.now();
   // He waits for a pause, but not for long: a reminder has its time.
   if (!x || current || (Date.now() - x.at < 30_000 && (now - typedAt < 2000 || now - heardAt < 2000))) return;
-  reminders.remove(x);
-  void remind(x);
+  // It keeps its time of now for what he says. In the list it may already wait for the next one.
+  const told = { ...x };
+  reminders.said(x);
+  void remind(told);
 }, 1000);
 async function remind(x: Reminder) {
   const late = Date.now() - x.at > 120_000, text = late ? `${when(x.at, lang)}: ${x.text}` : x.text;
