@@ -29,9 +29,10 @@ export function nebiusBody(p: Prompt, model: string) {
 }
 
 /** Reads the text out of an OpenAI-style event stream. */
-export async function* readEvents(body: AsyncIterable<Uint8Array>): AsyncIterable<string> {
+/** whole: an answer that breaks off is an error. */
+export async function* readEvents(body: AsyncIterable<Uint8Array>, whole = false): AsyncIterable<string> {
   const decoder = new TextDecoder();
-  let buffer = '';
+  let buffer = '', ended = '';
   for await (const chunk of body) {
     buffer += decoder.decode(chunk, { stream: true });
     const lines = buffer.split('\n');
@@ -39,11 +40,14 @@ export async function* readEvents(body: AsyncIterable<Uint8Array>): AsyncIterabl
     for (const line of lines) {
       if (!line.startsWith('data:')) continue;
       const data = line.slice(5).trim();
-      if (data === '[DONE]') return;
-      const piece = JSON.parse(data)?.choices?.[0]?.delta?.content;
-      if (piece) yield piece;
+      if (data === '[DONE]') { ended ||= 'stop'; break; }
+      const choice = JSON.parse(data)?.choices?.[0];
+      if (choice?.finish_reason) ended = String(choice.finish_reason);
+      if (choice?.delta?.content) yield choice.delta.content;
     }
+    if (ended && ended !== 'length') return;
   }
+  if (whole) throw new ProviderError('failed', `The answer broke off (${ended || 'no end'})`);
 }
 
 /** Calls Nebius Token Factory directly. */
@@ -76,6 +80,6 @@ export function nebius(env: Env): Provider {
       const code = res.status === 401 ? 'bad_key' : res.status === 402 ? 'no_credit' : res.status === 429 ? 'busy' : 'failed';
       throw new ProviderError(code, `Nebius answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
     }
-    yield* readEvents(res.body);
+    yield* readEvents(res.body, prompt.whole);
   };
 }
