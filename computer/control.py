@@ -299,6 +299,10 @@ def act(a):
         return {"text": text or None, "x": round(spot["x"] / WIDTH * 1000), "y": round(spot["y"] / HEIGHT * 1000)}
     elif kind in ("down", "up"):
         return browser.scroll(kind)
+    elif kind == "find":
+        return browser.seek(a["text"])
+    elif kind == "tab":
+        return browser.tab(a["on"])
     elif kind == "back":
         return browser.back()
     elif kind == "see":

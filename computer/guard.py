@@ -111,7 +111,7 @@ else {
   if (secret.length) add('password', [secret[0]]);
 }
 window.__sign = keep;
-return out.length ? { fields: out } : { problem: 'there is no sign-in form here: open the sign-in page first, or ask your colleague to take control' };
+return out.length ? { fields: out } : { none: true, problem: 'there is no sign-in form here: open the sign-in page first, or ask your colleague to take control' };
 """
 BOX = "const e = ((window.__sign || [])[arguments[0]] || [])[arguments[1]]; return e && e.isConnected ? e : null;"
 # Whatever was typed must be gone before he looks again: some pages can make a password readable.
@@ -200,6 +200,8 @@ class Screen:
 class Guard:
     def __init__(self, browser):
         self.browser, self.screen, self.last = browser, Screen(), urlparse("")
+        # The frame a sign-in stands in, when another website asks for it
+        self.frame = None
 
     def site(self):
         """From the browser itself, not from the page"""
@@ -217,6 +219,10 @@ class Guard:
         b.connect()
         b.newest()
         seen = "return document.visibilityState === 'visible'"
+        try:
+            b.top()
+        except ValueError:
+            pass
         try:
             if b.run(seen):
                 return
@@ -305,12 +311,12 @@ class Guard:
             if found.get("state") == "outside" and spot[0] > WIDTH - 60 and spot[1] > 56:
                 raise ValueError(OWN)
         elif kind == "tap":
-            self.browser.find(a["on"])
+            spot = self.browser.find(a["on"])
             self.site()
-            found = self.what("number", int(a["on"]))
+            found = self.what("number", spot["local"])
         elif kind == "fill" and a.get("enter") is True:
-            self.browser.find(a["on"])
-            found = self.what("number", int(a["on"]), None, True)
+            spot = self.browser.find(a["on"])
+            found = self.what("number", spot["local"], None, True)
             # What he is about to write belongs to the question.
             if found.get("state") == "ask":
                 found["about"] = [str(a.get("text", ""))[:220], *found["about"]]
@@ -331,16 +337,37 @@ class Guard:
         if where.scheme != "https" and site not in ("localhost", "127.0.0.1"):
             raise ValueError("this page is not secure (no https), so nobody should sign in here")
         self.browser.settle(3)
+        self.frame = None
         found = self.browser.run(SIGN)
         if found.get("problem"):
+            if not found.get("none"):
+                raise ValueError(found["problem"])
+            # Many websites let another one ask for the password, in a frame. Then that is the name you have to see.
+            for e in self.browser.run("return [...document.querySelectorAll('iframe')].filter((f) => { const r = f.getBoundingClientRect(); return r.width >= 120 && r.height >= 60 && (!f.checkVisibility || f.checkVisibility({ opacityProperty: true, visibilityProperty: true })); }).slice(0, 6)"):
+                frame = next(iter(e.values()))
+                try:
+                    self.browser.enter(frame)
+                    inside, its = self.browser.run(SIGN), self.place()
+                except ValueError:
+                    continue
+                if inside.get("fields") and (its.scheme == "https" or its.hostname in ("localhost", "127.0.0.1")):
+                    self.frame = frame
+                    self.browser.top()
+                    return {"site": its.hostname, "fields": inside["fields"]}
+            self.browser.top()
             raise ValueError(found["problem"])
         return {"site": site, "fields": found["fields"]}
+
+    def place(self):
+        """Where the frame he is in comes from. A page cannot fake its own "location"."""
+        return urlparse(self.browser.run("return location.href"))
 
     def sign(self, site, values):
         """Puts what his colleague typed into the page. The words are used here and nowhere else."""
         b = self.browser
         self.front()
-        if self.site()[1] != site:
+        b.enter(self.frame)
+        if (self.place().hostname if self.frame else self.site()[1]) != site:
             raise ValueError("the page changed in the meantime")
         fields, before = [], b.run("return (window.__sign || []).map((g) => g.length)")
         kinds = b.run("return (window.__sign || []).map((g) => (g.secret ? 'secret' : 'name'))")
@@ -368,7 +395,10 @@ class Guard:
                 try:
                     if not b.run(BOX, len(values) - 1, 0) or not b.run("return (window.__sign || []).flat().some((e) => e.isConnected && e.getClientRects().length)"):
                         break
-                except ValueError:
+                except ValueError as e:
+                    # The frame is gone: you are in.
+                    if "discarded" in str(e) or "no such" in str(e):
+                        break
                     continue
         except ValueError as e:
             # Messages of the browser could repeat what was typed.
@@ -380,12 +410,22 @@ class Guard:
                     break
                 except ValueError:
                     time.sleep(.25)
+        try:
+            b.top()
+        except ValueError:
+            pass
         b.settle()
         return [CODES.sub("", str(v))[:300] for v, k in zip(values, kinds) if k != "name"]
 
     def forget(self, secrets, over):
-        for script, value in ((WIPE, over), (SCRUB, [s for s in secrets if len(s) > 3])):
-            try:
-                self.browser.run(script, value)
-            except ValueError:
-                pass
+        for frame in dict.fromkeys((self.frame, None)):
+            for script, value in ((WIPE, over), (SCRUB, [s for s in secrets if len(s) > 3])):
+                try:
+                    self.browser.enter(frame)
+                    self.browser.run(script, value)
+                except ValueError:
+                    pass
+        try:
+            self.browser.top()
+        except ValueError:
+            pass

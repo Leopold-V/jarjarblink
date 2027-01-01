@@ -81,3 +81,16 @@ test('no setting switches off the remote control he drives his browser with', ()
   // Since Firefox 158 this one also disables Marionette.
   expect(policies).not.toHaveProperty('DisableDeveloperTools');
 });
+test('he keeps the facts he wrote down after leaving a page', async () => {
+  const step = parseStep('NOTE: Look at the next one\nFACT: Shop A, 79 euros, a.fr/shoes\nDO: {"action":"go","url":"https://b.fr"}');
+  expect(step).toMatchObject({ note: 'Look at the next one', fact: 'Shop A, 79 euros, a.fr/shoes' });
+  const { prompts } = await play(['NOTE: x\nFACT: Shop A, 79 euros\nDO: {"action":"go","url":"https://b.fr"}', 'NOTE: y\nDO: {"action":"down"}'], () => ({ problem: null, text: `PAGE ${Math.random()}` }), () => {});
+  expect(prompts[2]).toContain('Facts you wrote down:\n- Shop A, 79 euros');
+});
+test('doing the same on the same page again is stopped, and he is told', async () => {
+  const same = 'NOTE: Press it\nDO: {"action":"tap","on":1}';
+  const { did, prompts, job } = await play(Array(12).fill(same), () => ({ problem: null, text: 'PAGE still the same' }), () => {});
+  expect(did.length).toBeLessThanOrEqual(3);
+  expect(prompts.at(-1)).toContain('I need another way');
+  expect(job.events.at(-1)?.kind).toBe('failed');
+});
