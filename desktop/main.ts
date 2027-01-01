@@ -408,6 +408,11 @@ function listen() {
     const path = fromHim(e) && named(name) ? files.prepared(name) : null;
     if (path) e.sender.startDrag({ file: path, icon: nativeImage.createFromPath(ICON).resize({ width: 48, height: 48 }) });
   });
+  ipcMain.handle('lift', async (e) => (fromHim(e) ? files.lift().catch((x) => { console.error('File:', x instanceof Error ? x.message : x); return { files: [], left: 0 }; }) : { files: [], left: 0 }));
+  ipcMain.on('carryOut', (e) => {
+    const all = fromHim(e) ? files.lifted() : [];
+    if (all.length) e.sender.startDrag({ file: all[0]!, files: all, icon: nativeImage.createFromPath(ICON).resize({ width: 48, height: 48 }) });
+  });
   ipcMain.on('news', (e, title: unknown, text: unknown, muted: unknown) => {
     if (!fromHim(e)) return;
     notice?.close();

@@ -177,7 +177,7 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (path === '/api/job/stop' && post) { job?.stop(); return json(res, 200, {}); }
   if (computer.status.state !== 'ready') return json(res, 409, { code: 'computer_off' });
 
-  if (path === '/api/computer/files' || path.startsWith('/api/computer/files/')) {
+  if (path === '/api/computer/files' || path.startsWith('/api/computer/files/') || (req.method === 'GET' && /^\/api\/computer\/held(\/\d)?$/.test(path))) {
     const data = req.method === 'PUT' ? await readRaw(req, 50_000_000) : undefined;
     const send = () => computer.request(req.method ?? 'GET', path.slice('/api/computer'.length), data);
     const r = await send().catch(async () => { await computer.revive(); return send(); });

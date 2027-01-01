@@ -18,8 +18,8 @@ export class Handover {
   private temp = '';
   constructor(home: string) { this.home = home; }
 
-  private async fetch(name: string) {
-    const r = await fetch(`${this.home}/api/computer/files/${encodeURIComponent(name)}`, { headers: { 'X-Buddy': '1' } });
+  private async fetch(name: string, from = `files/${encodeURIComponent(name)}`) {
+    const r = await fetch(`${this.home}/api/computer/${from}`, { headers: { 'X-Buddy': '1' } });
     if (!r.ok) throw new Error('his computer did not give the file');
     const data = Buffer.from(await r.arrayBuffer());
     if (data.length > LIMIT) throw new Error('too large');
@@ -43,12 +43,25 @@ export class Handover {
   }
   /** The latest version, ready to be dragged */
   prepare(name: string) {
-    const path = (async () => {
-      this.temp ||= mkdtempSync(join(app.getPath('temp'), 'buddy-'));
-      return this.save(mkdtempSync(join(this.temp, 'f')), name, await this.fetch(name));
-    })();
+    const path = (async () => this.save(this.room(), name, await this.fetch(name)))();
     path.then((p) => this.done.set(name, p), () => {});
   }
+  private room() {
+    this.temp ||= mkdtempSync(join(app.getPath('temp'), 'buddy-'));
+    return mkdtempSync(join(this.temp, 'f'));
+  }
+  private inHand: string[] = [];
+  /** What you are dragging on his screen, brought over while you hold it. left: folders and files that are too large */
+  async lift(): Promise<{ files: string[]; left: number }> {
+    this.inHand = [];
+    const r = await fetch(`${this.home}/api/computer/held`, { headers: { 'X-Buddy': '1' } });
+    if (!r.ok) return { files: [], left: 0 };
+    const { files, left } = (await r.json()) as { files: string[]; left: number };
+    this.inHand = await Promise.all(files.map(async (name, i) => this.save(this.room(), name, await this.fetch(name, `held/${i}`))));
+    return { files, left };
+  }
+  /** Once only: what you carried is yours now. */
+  lifted() { const all = this.inHand; this.inHand = []; return all; }
   private done = new Map<string, string>();
   prepared(name: string) { return this.done.get(name) ?? null; }
   clear() { if (this.temp) try { rmSync(this.temp, { recursive: true, force: true }); } catch { /* still open in a program */ } }

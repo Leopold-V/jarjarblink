@@ -44,6 +44,9 @@ interface BuddyApp {
   /** Fetches a file so it can be dragged out of the app */
   prepare(name: string): void;
   carry(name: string): void;
+  /** Brings over what you are dragging on his screen. Then `carryOut` puts it in your hand, as a file of your own computer. */
+  lift(): Promise<{ files: string[]; left: number }>;
+  carryOut(): void;
   /** Tells you his news when you can't hear or see him. text: null means no notification, title: null means you have seen it. */
   news(title: string | null, text: string | null, muted: boolean): void;
   onSettings(f: () => void): void;
