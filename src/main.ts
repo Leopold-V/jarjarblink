@@ -26,7 +26,7 @@ import { handsIn, sketch, Watcher } from './watch.ts';
 import { Ears, Mouth, type Lang } from './voice.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
+const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLTextAreaElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
   en: { keep: 'Shall I remember how this goes, so I can show you again another day?', keepTitle: 'Keep this guide?', keepWhat: 'I write down the steps, not what you typed.', kept: "Kept. Ask me to show you again whenever you like.", unkept: "I couldn't write that down, so I haven't kept it.", share: 'Share your whole screen first, then I can show you.', may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', hands: 'For you', copy: 'Copy', copied: 'Copied', ok: 'Got it', later: 'In 10 minutes', answer: 'Answer', look: 'See his screen', yourAnswer: 'Your answer', text: 'Text', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
@@ -527,6 +527,14 @@ $('form').addEventListener('submit', (e) => {
   sounds.play('sent');
   hearYou(t);
 });
+// Enter sends, Shift and Enter begin a new line. While a letter is being composed, Enter belongs to that.
+ui.text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $<HTMLFormElement>('form').requestSubmit(); } });
+// In the full view a taller box takes its room from the conversation above it. He and his buttons stay where they are.
+new ResizeObserver(() => {
+  const talk = $('talk'), atEnd = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 40;
+  document.body.style.setProperty('--grown', `${Math.max(0, $('form').offsetHeight - document.querySelector<HTMLElement>('.senses')!.offsetHeight)}px`);
+  if (atEnd) talk.scrollTop = talk.scrollHeight;
+}).observe($('form'));
 /** Where a pointer is on his glass, from -1 to 1. */
 function onGlass(e: { clientX: number; clientY: number }) {
   const r = ui.face.getBoundingClientRect();
@@ -1420,7 +1428,7 @@ addEventListener('keydown', (e) => {
   if (!page.contains('simple') || desk.yours) return;
   if (e.key === 'Tab') return stir();
   // Just start typing: the line appears, and goes away once the message is sent.
-  if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !(document.activeElement instanceof HTMLInputElement)) {
+  if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(document.activeElement)) {
     if (news?.kind === 'ask') return $('newsAnswer').focus();
     // What you type without looking could be the password: it must not end up in the conversation.
     if (news?.needs?.kind === 'signin') return $('newsSign').querySelector('input')?.focus();
