@@ -46,6 +46,11 @@
       <p class="hint">Kept in a text file on this computer, memory/Memory.md. He sends it to the AI with your messages.</p>
       <div id="notes"></div>
       <form id="noteForm"><input id="noteText" autocomplete="off" maxlength="300" aria-label="Something he should remember" placeholder="Add a note"><button>Add</button></form>
+      <h3>Guides he kept</h3>
+      <p class="hint">The steps of things he has shown you, in text files on this computer, memory/guides. He keeps one only when you say yes, and never what you typed.</p>
+      <div id="guides"></div>
+      <div id="openedGuide"></div>
+      <button id="openGuide">Open a file</button><input id="guideFile" type="file" accept=".md,.txt" hidden>
       <h3>Accounts on his computer</h3>
       <p class="hint">Where you signed in, he stays signed in. This deletes his browser's cookies, history and site data. His files stay. A job he is doing stops.</p>
       <div class="row" id="accounts"><button id="signOut">Sign out everywhere</button><span id="signedOut" class="hint" role="status"></span></div>
