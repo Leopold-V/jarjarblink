@@ -100,10 +100,10 @@ body:not(.simple) #form:has(#text:placeholder-shown) #send { background: var(--c
 
 /* The camera picture and the lists above the conversation */
 body:not(.simple) #view { flex: none; padding: 4px 10px 14px 0; border: 0; grid-template-columns: 112px minmax(0, 1fr); align-items: center; }
-body:not(.simple) #reminders { flex: none; max-height: 168px; margin: 0 10px 10px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow: auto; scrollbar-width: thin; }
+body:not(.simple) #reminders { flex: none; max-height: 232px; margin: 0 10px 10px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow: auto; scrollbar-width: thin; }
 body:not(.simple) #reminders h2 { font-size: 14px; font-weight: 600; color: var(--soft); }
-body:not(.simple) #reminderItems { gap: 2px; margin-top: 2px; }
-body:not(.simple) #reminderItems li { font-size: 14px; }
+body:not(.simple) #reminderItems { gap: 8px; margin-top: 8px; }
+body:not(.simple) #reminderItems li { font-size: 14px; line-height: 1.35; }
 body:not(.simple) #reminders button { min-height: 32px; padding: 0 10px; border-radius: 8px; background: none; color: var(--soft); font-size: 13px; }
 body:not(.simple) #reminders button:hover { background: var(--control); color: var(--ink); }
 

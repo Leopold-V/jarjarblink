@@ -12,8 +12,18 @@ export type Show = { x: number; y: number; what: string; at: number };
 /** He is told to show at most eight places. A few more do no harm. */
 export const MAX_SHOWS = 12;
 
-export type Reply = { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; tell: string | null; remember: { section: 'you' | 'likes' | 'projects'; text: string }[]; forget: number[]; next: string | null; remind: { minutes: number | null; at: number | null; text: string }[]; unremind: number[]; shows: Show[]; stop: boolean; /** He starts to guide you to this goal, step by step */ guide: string | null; guided: boolean; /** It ended because the goal was reached */ reached: boolean; /** You asked him to keep this guide */ keep: boolean; /** You want to see this kept guide again: its number */ again: number | null; wait: boolean; body: string; waiting: boolean };
+export type Reply = { mood: Mood | null; look: Look | null; draw: Drawing | null; job: string | null; tell: string | null; remember: { section: 'you' | 'likes' | 'projects'; text: string }[]; forget: number[]; next: string | null; remind: { minutes: number | null; at: number | null; /** Again and again. 0 is Sunday */ every?: { days: number[]; time: string }; text: string }[]; unremind: number[]; shows: Show[]; stop: boolean; /** He starts to guide you to this goal, step by step */ guide: string | null; guided: boolean; /** It ended because the goal was reached */ reached: boolean; /** You asked him to keep this guide */ keep: boolean; /** You want to see this kept guide again: its number */ again: number | null; wait: boolean; body: string; waiting: boolean };
 const NOTHING: Reply = { mood: null, look: null, draw: null, job: null, tell: null, remember: [], forget: [], next: null, remind: [], unremind: [], shows: [], stop: false, guide: null, guided: false, reached: false, keep: false, again: null, wait: false, body: '', waiting: false };
+
+const WEEK = [['sunday', 'dimanche'], ['monday', 'lundi'], ['tuesday', 'mardi'], ['wednesday', 'mercredi'], ['thursday', 'jeudi'], ['friday', 'vendredi'], ['saturday', 'samedi']];
+/** "daily", "weekdays", "monday" or "monday, thursday". Null when it is anything else: then nothing repeats. */
+function daysOf(text: string): number[] | null {
+  const t = text.toLowerCase().trim();
+  if (/^(daily|every ?day)$/.test(t)) return [0, 1, 2, 3, 4, 5, 6];
+  if (t === 'weekdays') return [1, 2, 3, 4, 5];
+  const days = t.split(/\s*(?:,|and|et|&)\s*|\s+/).filter(Boolean).map((w) => WEEK.findIndex((names) => names.some((n) => w === n || w === `${n}s`)));
+  return days.length && !days.includes(-1) ? days : null;
+}
 
 /** Splits what the model wrote so far into his mood, a request to look, and the words to say. */
 export function parseReply(raw: string): Reply {
@@ -38,6 +48,11 @@ export function parseReply(raw: string): Reply {
     return '';
   }).replace(/\s*\[remind\s+(?:in\s+(\d+)(?:\s*min\w*)?|at\s+(\d{4})-(\d\d)-(\d\d)[ T]+(\d{1,2}):(\d\d))\s*:\s*([^\[\]]*)\]/gi, (_, min: string | undefined, y: string, mo: string, d: string, h: string, m: string, text: string) => {
     remind.push({ minutes: min ? Number(min) : null, at: min ? null : new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(m)).getTime(), text: text.trim() });
+    return '';
+  }).replace(/\s*\[remind\b([^\[\]]*)\]/gi, (_, rest: string) => {
+    const m = rest.match(/^\s+(.+?)\s+(?:at\s+)?(\d{1,2}):(\d\d)\s*:\s*(.+)$/s), days = m && daysOf(m[1]!.replace(/^every\s+(?!day$)/i, ''));
+    // One he wrote wrongly is never read aloud, and the app says that it could not be set.
+    remind.push(m && days && Number(m[2]) < 24 && Number(m[3]) < 60 ? { minutes: null, at: null, every: { days, time: `${m[2]!.padStart(2, '0')}:${m[3]}` }, text: m[4]!.trim() } : { minutes: null, at: NaN, text: '' });
     return '';
   }).replace(/\s*\[guide:\s*([^\[\]]*)\]/gi, (_, goal: string) => { guide = goal.trim() || null; return ''; })
     .replace(/\s*\[unremind:\s*([^\[\]]*)\]/gi, (_, n: string) => { unremind.push(...(n.match(/\d+/g) ?? []).map(Number)); return ''; })
