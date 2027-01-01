@@ -13,7 +13,7 @@ const HIM = { width: 360, height: 272 }, SIDE = 236, SMALL = { width: HIM.width,
 type Box = { x: number; y: number; width: number; height: number };
 type Zone = Box & { round: boolean };
 /** spot: where he is, without the room around him */
-type Memory = { spot: { x: number; y: number } | null; full: Box | null };
+type Memory = { spot: { x: number; y: number } | null; full: Box | null; /** The full view fills its screen */ big?: boolean };
 const file = () => join(app.getPath('userData'), 'window.json');
 let memory: Memory = { spot: null, full: null };
 // He always starts in the small view.
@@ -168,6 +168,13 @@ function endShow(back: boolean) {
   if (h && back && compact) goTo(h.x, h.y, keepPlace);
 }
 
+/** Where the full view goes: where you left it, perhaps on your other screen. */
+function fullBounds(): Box {
+  const kept = memory.full && visible(memory.full) ? memory.full : null, area = screen.getDisplayMatching(kept ?? win!.getBounds()).workArea;
+  if (memory.big) return area;
+  const width = Math.min(1280, area.width - 80), height = Math.min(860, area.height - 60);
+  return kept ?? { width, height, x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 2) };
+}
 function place() {
   if (!win) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
@@ -178,8 +185,9 @@ function place() {
     putHim(spot.x, spot.y);
   } else {
     letThrough(false);
-    const width = Math.min(1280, area.width - 80), height = Math.min(860, area.height - 60);
-    win.setBounds(memory.full && visible(memory.full) ? memory.full : { width, height, x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 2) });
+    win.setBounds(fullBounds());
+    big = !!memory.big;
+    win.webContents.send('big', big);
   }
   win.setAlwaysOnTop(compact, 'floating');
   win.setSkipTaskbar(compact);
@@ -192,8 +200,8 @@ function keepPlace() {
 /** Fills the screen, or goes back. Done by hand, because Windows does not maximize see-through windows properly. */
 function fill(on: boolean) {
   if (!win || compact || on === big) return;
-  if (on) { keepPlace(); big = true; win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea); }
-  else { big = false; place(); }
+  if (on) { keepPlace(); big = memory.big = true; remember(); win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea); }
+  else { big = memory.big = false; place(); remember(); }
   win.webContents.send('big', big);
 }
 /** The empty room around him must not get in the way: clicks there go to whatever is behind. */
@@ -241,7 +249,7 @@ function openWindow() {
   const byHand = () => {
     if (!win) return;
     const b = win.getBounds(), w = screen.getDisplayMatching(b).workArea;
-    if (big && (Math.abs(b.x - w.x) > 8 || Math.abs(b.y - w.y) > 8 || Math.abs(b.width - w.width) > 16 || Math.abs(b.height - w.height) > 16)) { big = false; win.webContents.send('big', false); }
+    if (big && (Math.abs(b.x - w.x) > 8 || Math.abs(b.y - w.y) > 8 || Math.abs(b.width - w.width) > 16 || Math.abs(b.height - w.height) > 16)) { big = memory.big = false; win.webContents.send('big', false); }
     keepPlace();
   };
   win.on('moved', byHand);
@@ -276,18 +284,71 @@ function listen() {
   ipcMain.handle('ready', (e) => {
     if (!fromHim(e)) return null;
     if (!shown) { shown = true; win?.show(); }
+    count();
     return { compact, up };
   });
   ipcMain.on('compact', (e, on: unknown) => {
     if (!fromHim(e) || on === compact) return;
     keepPlace();
-    fill(false);
+    big = false;
     endShow(false);
     still();
     compact = on === true;
     place();
     remember();
   });
+  /* The way into the full view and back, in steps, because the page plays the light in between. */
+  let lives: { x: number; y: number } | null = null;
+  ipcMain.handle('open', (e, computer: unknown) => {
+    if (!fromHim(e) || !win || !compact || !memory.spot) return;
+    endShow(false);
+    lives = { ...memory.spot };
+    const b = fullBounds();
+    return new Promise<void>((there) => {
+      goTo(b.x + (computer === true ? b.width - 180 : b.width * .36), b.y + (computer === true ? 120 : b.height * .4), there);
+      // You may catch him on the way.
+      setTimeout(there, 1100);
+    });
+  });
+  ipcMain.handle('grow', (e) => {
+    if (!fromHim(e) || !win || !compact || !memory.spot) return null;
+    const m = middle(memory.spot);
+    still();
+    arrived = null;
+    memory.spot = lives ?? memory.spot;
+    lives = null;
+    compact = false;
+    place();
+    remember();
+    const b = win.getBounds();
+    return { x: m.x - b.x, y: m.y - b.y };
+  });
+  ipcMain.handle('shrink', (e, x: unknown, y: unknown) => {
+    if (!fromHim(e) || !win || compact || !numbers(x, y)) return;
+    keepPlace();
+    const b = win.getBounds(), from = { x: b.x + (x as number) - HIM.width / 2, y: b.y + (y as number) - HIM.height / 2 };
+    big = false;
+    compact = true;
+    // First where he would live, so that a saved place on a screen that is gone is corrected.
+    place();
+    const home = middle(memory.spot!);
+    remember();
+    putHim(from.x, from.y);
+    const mine = showing;
+    setTimeout(() => { if (compact && motion.mode === 'still' && mine === showing) goTo(home.x, home.y, keepPlace); }, 420);
+  });
+  ipcMain.handle('other', (e) => {
+    const all = screen.getAllDisplays();
+    if (!fromHim(e) || !win || compact || all.length < 2) return;
+    const here = screen.getDisplayMatching(win.getBounds()), next = all[(all.findIndex((d) => d.id === here.id) + 1) % all.length]!.workArea, b = memory.full ?? win.getBounds();
+    const width = Math.min(b.width, next.width - 40), height = Math.min(b.height, next.height - 40);
+    memory.full = { width, height, x: next.x + Math.round((next.width - width) / 2), y: next.y + Math.round((next.height - height) / 2) };
+    place();
+    remember();
+  });
+  const count = () => win?.webContents.send('screens', screen.getAllDisplays().length);
+  screen.on('display-added', count);
+  screen.on('display-removed', count);
   const numbers = (...n: unknown[]) => n.every(Number.isFinite);
   ipcMain.on('move', (e, dx: unknown, dy: unknown) => {
     if (!fromHim(e) || !compact || !memory.spot || !numbers(dx, dy)) return;

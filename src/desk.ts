@@ -90,6 +90,7 @@ export class Desk {
         this.needs = e.kind === 'approve' || e.kind === 'signin' ? e : null;
         this.waiting = e.kind === 'ask' || !!this.needs;
         const over = e.kind === 'done' || e.kind === 'failed' || e.kind === 'stopped';
+        if (e.kind === 'hand' && e.text === undefined) await this.refresh();
         if (over) { this.job = this.doing = null; await this.refresh(); }
         this.onChange();
         this.onEvent(e);
@@ -99,6 +100,8 @@ export class Desk {
   }
   /** Adds something to the job he is doing. False if it was already over. */
   async tell(text: string) { return call('/api/job/tell', { text }).then((r) => r.ok, () => false); }
+  /** Something for the job he is doing. text: null for a file he already has. False if the job was over. */
+  async pass(name: string, text: string | null) { return call('/api/job/give', { name, text: text?.slice(0, 12_000) ?? null }).then((r) => r.ok, () => false); }
   async answer(text: string) { this.waiting = false; this.needs = null; this.onChange(); await call('/api/job/answer', { text }); }
   async decide(id: number, yes: boolean, values?: string[]) {
     if (this.needs?.id !== id) return;

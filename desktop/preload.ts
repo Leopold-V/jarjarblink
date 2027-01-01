@@ -4,6 +4,11 @@ import { contextBridge, ipcRenderer } from 'electron';
 contextBridge.exposeInMainWorld('buddyApp', {
   ready: () => ipcRenderer.invoke('ready'),
   compact: (on: boolean) => ipcRenderer.send('compact', on),
+  open: (computer: boolean) => ipcRenderer.invoke('open', computer),
+  grow: () => ipcRenderer.invoke('grow'),
+  shrink: (x: number, y: number) => ipcRenderer.invoke('shrink', x, y),
+  other: () => ipcRenderer.invoke('other'),
+  onScreens: (f: (count: number) => void) => { ipcRenderer.on('screens', (_e, n: number) => f(n)); },
   move: (dx: number, dy: number) => ipcRenderer.send('move', dx, dy),
   hold: () => ipcRenderer.send('take'),
   pull: (dx: number, dy: number) => ipcRenderer.send('pull', dx, dy),

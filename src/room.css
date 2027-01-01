@@ -36,6 +36,8 @@ body:not(.simple) header :is(#tune, #simple, .window):hover { background: var(--
 body:not(.simple) header #tune[aria-pressed=true] { background: var(--control); color: var(--ink); }
 body:not(.simple) header :is(#tune, #simple)::before, #add::before, #send::before, body:not(.simple) #hide::before, #minimize::before { content: ''; width: 18px; height: 18px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
 body:not(.simple) #simple { margin-right: 10px; }
+#other::before { content: ''; width: 18px; height: 18px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
+#other { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h9v8H3zM12 10h9v8h-9zM15.500 6H19v1.500'/%3E%3C/svg%3E"); }
 #minimize { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E"); }
 body:not(.simple) #fill::before { width: 11px; height: 11px; border-width: 1.6px; }
 .app body.big:not(.simple) #fill::before { width: 9px; height: 9px; box-shadow: 2.5px -2.5px 0 -1px var(--ground), 2.5px -2.5px 0 .4px currentColor; }
@@ -93,26 +95,80 @@ body:not(.simple) #form:has(#text:placeholder-shown) #send { background: var(--c
 
 /* The camera picture and the lists above the conversation */
 body:not(.simple) #view { flex: none; padding: 4px 10px 14px 0; border: 0; grid-template-columns: 112px minmax(0, 1fr); align-items: center; }
-body:not(.simple) :is(#shared, #reminders) { flex: none; max-height: 168px; margin: 0 10px 10px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow: auto; scrollbar-width: thin; }
-body:not(.simple) :is(#shared, #reminders) h2 { font-size: 14px; font-weight: 600; color: var(--soft); }
-body:not(.simple) #shared .row { position: sticky; top: 0; background: var(--ground); }
-body:not(.simple) :is(#sharedItems, #reminderItems) { gap: 2px; margin-top: 2px; }
-body:not(.simple) :is(#sharedItems, #reminderItems) li { font-size: 14px; }
-body:not(.simple) :is(#shared, #reminders) button { min-height: 32px; padding: 0 10px; border-radius: 8px; background: none; color: var(--soft); font-size: 13px; }
-body:not(.simple) :is(#shared, #reminders) button:hover { background: var(--control); color: var(--ink); }
+body:not(.simple) #reminders { flex: none; max-height: 168px; margin: 0 10px 10px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow: auto; scrollbar-width: thin; }
+body:not(.simple) #reminders h2 { font-size: 14px; font-weight: 600; color: var(--soft); }
+body:not(.simple) #reminderItems { gap: 2px; margin-top: 2px; }
+body:not(.simple) #reminderItems li { font-size: 14px; }
+body:not(.simple) #reminders button { min-height: 32px; padding: 0 10px; border-radius: 8px; background: none; color: var(--soft); font-size: 13px; }
+body:not(.simple) #reminders button:hover { background: var(--control); color: var(--ink); }
 
-/* His computer takes the room, and he watches from the corner */
-body.computer:not(.simple) #desk { grid-area: 2 / 1 / 4 / 2; display: grid; grid-template-rows: minmax(0, 1fr) 52px; gap: 0; min-height: 0; padding: 0 12px 0 20px; }
+/* His computer stands beside yours: his screen, what he is doing, and the desk between you */
+body.computer:not(.simple) { grid-template-rows: 52px auto minmax(0, 1fr) auto auto auto; }
+body.computer:not(.simple) #desk { grid-area: 2 / 1 / 7 / 2; display: grid; grid-template-rows: minmax(0, 1fr) 54px auto; gap: 0; min-height: 0; padding: 4px 12px 16px 20px; }
+#stand { min-height: 0; display: grid; place-items: center; container-type: size; }
+body:not(.simple) #monitor { position: relative; width: min(100cqw, 160cqh); aspect-ratio: 16 / 10; border-radius: 14px; background: #0a0c14; outline: 0; box-shadow: 0 0 0 1px var(--line), 0 0 120px -34px color-mix(in oklab, var(--glow) 62%, transparent); transition: box-shadow .4s; }
+body.yours:not(.simple) #monitor { box-shadow: 0 0 0 2px var(--ink), 0 0 120px -34px color-mix(in oklab, var(--glow) 62%, transparent); }
+#monitor > * { animation: lit .9s cubic-bezier(.2, .7, .2, 1); }
+@keyframes lit { from { opacity: 0; filter: brightness(2.2) blur(6px); } }
+/* Until it is ready, his thread runs across the dark screen */
+#monitor:empty::before { content: ''; position: absolute; inset: calc(50% - 1px) 30%; border-radius: 2px; background: linear-gradient(90deg, transparent, #7be7ff, #b39bff, #ffb27a, transparent) 0 0 / 60% 100% no-repeat; filter: drop-shadow(0 0 9px #b39bff); animation: starting 2.4s ease-in-out infinite alternate; }
+@keyframes starting { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 body:not(.simple) #desk .row { order: 2; gap: 8px; }
 body:not(.simple) #desk .row button { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
 body:not(.simple) #deskOff { background: none; color: var(--soft); }
 body:not(.simple) #deskOff:hover { background: var(--control); color: var(--ink); }
 body:not(.simple) #doing { font-size: 15px; }
-body:not(.simple) #monitor { border-radius: 12px; background: #06070c; }
+
+/* What you hand each other lies here: yours on the left, his on the right, close to you */
+#shelf { order: 3; display: flex; align-items: end; gap: 20px; min-height: 66px; }
+.simple #shelf { display: none; }
+#shelf > div { min-width: 0; flex: 0 1 auto; display: grid; gap: 6px; }
+#shelf > div[hidden] { display: none; }
+#shelf > div:last-child { margin-left: auto; }
+#shelf h2 { font-size: 13px; font-weight: 500; color: var(--soft); }
+#shelf > div:last-child h2 { text-align: right; }
+#shelf ul { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; overflow: auto hidden; scrollbar-width: none; border-radius: 11px; }
+#shelf li { flex: none; }
+#shelf li button { display: flex; align-items: center; gap: 10px; max-width: 230px; min-height: 42px; padding: 0 13px; border-radius: 11px; background: var(--control); color: var(--ink); font-size: 14px; font-weight: 500; text-align: left; cursor: grab; }
+#shelf li button:disabled { opacity: 1; cursor: default; }
+#shelf li button:not(:disabled):hover { background: var(--line); }
+#shelf li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#shelf small { order: -1; flex: none; font-size: 12px; font-weight: 600; color: var(--soft); }
+#shelf #fromHim button { background: color-mix(in oklab, var(--glow) 13%, var(--control)); }
+#shelf #fromHim button:hover { background: color-mix(in oklab, var(--glow) 24%, var(--control)); }
+#shelf #fromHim small { color: color-mix(in oklab, var(--glow) 55%, #fff); }
+#shelfHint { align-self: center; max-width: none; font-size: 14px; }
+#newsFiles button.copy { cursor: pointer; }
+#newsFiles button.copy::before { display: none; }
+
+/* His thread, reaching into his screen */
+#reach { position: fixed; inset: 0; z-index: 3; width: 100%; height: 100%; display: none; pointer-events: none; }
+#reach path { fill: none; stroke: url(#reachInk); stroke-linecap: round; }
+#reach .line { stroke-width: 2.2; }
+#reach .halo { stroke-width: 9; opacity: .22; filter: blur(5px); }
+#reach .ring { stroke-width: 2.6; stroke: #ffb27a; filter: drop-shadow(0 0 1px #000a) drop-shadow(0 0 7px #ffb27a); }
+
+/* The way into this view: the room opens out of his light */
+@property --lr { syntax: '<length>'; inherits: false; initial-value: 0px; }
+body.opening { contain: paint; mask: radial-gradient(circle at var(--lx) var(--ly), #000 calc(var(--lr) - 200px), transparent var(--lr)); }
+.app body.opening { border-color: transparent; }
+.app body.dark > *, .app body.dark { visibility: hidden; }
+.app body.dark { background: none !important; border-color: transparent !important; }
+.app .simple #face { transition: scale .13s ease-in, opacity .13s ease-in; }
+.app .simple.spark #face { scale: .1; opacity: 0; }
+.app .simple.gathering :is(.senses, #say, #note, #form, #news) { opacity: 0 !important; pointer-events: none; transition: opacity .15s; }
+.app .simple.gathering #home::before { opacity: 0; transition: opacity .5s; }
+
+/* In his office he sits in the corner and watches what he does. */
 body.computer:not(.simple) #home { grid-area: 2 / 2; display: grid; grid-template: auto auto / minmax(0, 1fr); gap: 10px; padding: 0 20px 12px 8px; }
 body.computer:not(.simple) #stage { grid-template: 132px auto / minmax(0, 1fr); height: auto; padding: 0; }
 body.computer:not(.simple) #say { min-height: 0; max-height: 4.2em; font-size: 16px; font-weight: 450; letter-spacing: 0; }
 body.computer:not(.simple) aside { grid-area: 3 / 2; }
+/* The same things lie on the desk between you. */
+body.computer:not(.simple) #table { display: none; }
+body.computer:not(.simple) .senses { grid-area: 5 / 2; justify-content: space-between; gap: 2px; padding: 8px 20px 0 8px; }
+body.computer:not(.simple) .senses button { flex: 1; min-width: 0; min-height: 44px; padding: 0; gap: 0; font-size: 0; line-height: 0; }
+body.computer:not(.simple) #note { grid-area: 6 / 2; min-height: 16px; padding: 6px 20px 10px 8px; }
 /* What he said last stands in the conversation right below */
 body.computer.hushed:not(.simple) #say { display: none; }
 
@@ -126,6 +182,8 @@ body:not(.simple).news:not(.computer) #home { padding-bottom: 8px; }
 /* Settings take the place of the conversation */
 body.tuning:not(.simple) aside > :not(#tuning) { display: none; }
 body.tuning:not(.simple) aside { grid-area: 2 / 2 / 6 / 3; }
+body.tuning.computer:not(.simple) aside { grid-area: 2 / 2 / 7 / 3; }
+body.tuning.computer:not(.simple) .senses { display: none; }
 body.tuning:not(.simple) :is(#form) { display: none; }
 body.tuning.computer:not(.simple) #home { display: none; }
 body:not(.simple) aside #tuning { padding: 4px 12px 24px 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -141,11 +199,15 @@ body:not(.simple) #tuning button { min-height: 38px; font-size: 14px; }
   body:not(.simple) header { grid-area: 1 / 1; }
   body:not(.simple) #provider { visibility: hidden; }
   body:not(.simple) :is(#home, #desk), body.computer:not(.simple) #desk { grid-area: 2 / 1; }
+  body.computer:not(.simple) { grid-template: 52px minmax(260px, 52%) minmax(0, 1fr) auto auto / minmax(0, 1fr); }
   body.computer:not(.simple) #home { display: none; }
-  body.computer.news:not(.simple) #home { display: grid; z-index: 1; align-self: end; }
+  body.computer:not(.simple) .senses { grid-area: 5 / 1; padding-left: 20px; }
+  #shelf { min-height: 48px; }
+  #shelf h2, #shelfHint { display: none; }
+  body.computer.news:not(.simple) #home { grid-area: 3 / 1; display: grid; z-index: 1; align-self: start; padding: 0 20px; }
   body.computer.news:not(.simple) #stage { display: none; }
   body:not(.simple) aside, body.computer:not(.simple) aside { grid-area: 3 / 1; padding-left: 20px; }
-  body.tuning:not(.simple) aside { grid-area: 2 / 1 / 6 / 2; }
+  body.tuning:not(.simple) aside, body.tuning.computer:not(.simple) aside { grid-area: 2 / 1 / 6 / 2; }
   body:not(.simple) #form { grid-area: 4 / 1; margin-left: 20px; }
   body:not(.simple) .senses { grid-area: 5 / 1; }
   body:not(.simple) .senses button { min-width: 0; flex: 1; white-space: normal; text-align: center; }
@@ -154,3 +216,4 @@ body:not(.simple) #tuning button { min-height: 38px; font-size: 14px; }
 body:not(.simple) #float { min-height: 36px; padding: 0 12px; background: none; color: var(--soft); font-size: 14px; }
 /* The hidden words take no row of their own, so the symbols stand in the middle. */
 body:not(.simple) :is(#form button, header #tune, header #simple, header .window:not([hidden])) { align-content: center; line-height: 0; }
+@media (prefers-reduced-motion: reduce) { #monitor > *, #monitor:empty::before { animation: none; } }

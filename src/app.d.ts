@@ -3,6 +3,15 @@ interface BuddyApp {
   /** Shows the window. up: his words and buttons go above him */
   ready(): Promise<{ compact: boolean; up: boolean } | null>;
   compact(on: boolean): void;
+  /** He flies to where the full view will have him. Ends when he is there. */
+  open(computer: boolean): Promise<void>;
+  /** The window takes the size of the full view. Answers where he was, in pixels of the new window. */
+  grow(): Promise<{ x: number; y: number } | null>;
+  /** The window becomes small around this place, then he flies back to where he lives. */
+  shrink(x: number, y: number): Promise<void>;
+  /** Moves the full view to your next screen */
+  other(): Promise<void>;
+  onScreens(f: (count: number) => void): void;
   move(dx: number, dy: number): void;
   /** Carried by hand: the app moves him smoothly. pull is in pixels, toss in pixels per ms. */
   hold(): void;
