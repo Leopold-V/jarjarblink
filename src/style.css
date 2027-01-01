@@ -256,6 +256,16 @@ legend { float: left; padding: 0; font-weight: 700; font-size: 14px; color: var(
 #notes li { display: flex; gap: 8px; align-items: start; padding: 2px 0; }
 #notes textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; line-height: 1.4; }
 #notes textarea:hover, #notes textarea:focus { border-color: var(--line); }
+#guides ul { list-style: none; margin: 0; padding: 0; }
+#guides li { padding: 6px 0; }
+#guides li > input { width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; }
+#guides li > input:hover, #guides li > input:focus { border-color: var(--line); }
+#guides details, #openedGuide ol { margin: 0 0 6px 8px; font-size: 14px; color: var(--soft); }
+#guides ol, #openedGuide ol { list-style: decimal; padding-left: 22px; line-height: 1.4; overflow-wrap: anywhere; }
+#guides ol li { padding: 2px 0; }
+#guides .row, #openedGuide .row { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+#openedGuide:not(:empty) { margin: 8px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+#openedGuide h4 { margin: 0 0 4px; font-size: 14px; overflow-wrap: anywhere; }
 #noteForm { display: flex; gap: 8px; margin-top: 10px; }
 #noteForm input { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 14px; }
 #accounts { margin-top: 10px; justify-content: flex-start; gap: 12px; flex-wrap: wrap; }

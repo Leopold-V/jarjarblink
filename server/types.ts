@@ -1,3 +1,4 @@
+import type { KeptGuide } from '../src/guide.ts';
 import type { Tune } from './tune.ts';
 
 export type Turn = { role: 'user' | 'assistant'; text: string };
@@ -14,7 +15,9 @@ export type ChatRequest = {
   /** He could, if they shared their whole screen: true in the desktop app */
   couldShow?: boolean;
   /** What he is guiding them to, step by step, and what he said so far */
-  guide?: { goal: string; steps: string[] };
+  guide?: { goal: string; steps: string[]; /** It repeats one he kept. Its steps are left out when he must not rely on them. */ kept?: KeptGuide };
+  /** The guides he kept, when he may keep any. keepable: there is one now that he could keep */
+  guides?: { list: { name: string; goal: string }[]; keepable: boolean };
   /** He looks by himself between two steps of a guide */
   step?: boolean;
   /** How he behaves. Without it, he is his normal self. */

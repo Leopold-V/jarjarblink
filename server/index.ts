@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { dirname, extname, join, normalize } from 'node:path';
 import { buildPrompt, buildStep, isChatRequest, stepSystem } from './prompt.ts';
 import { WebSocketServer, createWebSocketStream } from 'ws';
 import { Computer } from './computer.ts';
@@ -9,6 +9,8 @@ import { buildGlance, isGlanceRequest, parseGlance } from './glance.ts';
 import { buildFind, FIND, isFind, parseFind } from './find.ts';
 import { claude, warmUp } from './claude.ts';
 import { Job } from './job.ts';
+import { buildTidy, Guides, isShown, parseTidy } from './guides.ts';
+import { readGuide } from '../src/guide.ts';
 import { hearingState, Listener } from './listen.ts';
 import { applyLearned, buildLearn, apply, isChange, Memory } from './memory.ts';
 import { nebius } from './nebius.ts';
@@ -30,7 +32,7 @@ const provider = which === 'claude' ? claude(env) : nebius(env);
 
 const computer = new Computer(env);
 let job: Job | null = null;
-const memory = new Memory(env.BUDDY_MEMORY || undefined);
+const memory = new Memory(env.BUDDY_MEMORY || undefined), guides = new Guides(join(dirname(memory.file), 'guides'));
 
 const json = (res: ServerResponse, code: number, body: unknown) => {
   res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -67,6 +69,8 @@ async function chat(req: IncomingMessage, res: ServerResponse) {
     let said = '';
     for await (const text of provider(step ? buildStep({ ...body, guide: body.guide! }, name) : buildPrompt(body, name), abort.signal)) { said += text; send({ text }); }
     if (step) console.log(`Next step: thought about in ${seconds(t0)}`);
+    // The second step follows soon after the first one of a guide that he kept.
+    if (!step && body.guide?.kept) warm(stepSystem(body.guide.goal, body.language, name));
     const goal = said.match(/\[guide:\s*([^\[\]]*)\]/i)?.[1]?.trim();
     if (goal) warm(stepSystem(goal, body.language, name));
     send({ done: true });
@@ -133,6 +137,30 @@ async function remember(req: IncomingMessage, res: ServerResponse) {
   }
   const { notes } = await memory.update((k) => { const r = applyLearned(text, k, seen, today); learned = r.learned; return r.kept; });
   json(res, 200, { notes, learned });
+}
+
+/** The guides he kept: read, change, or write down what he has just shown. */
+async function keep(req: IncomingMessage, res: ServerResponse) {
+  const all = async (more = {}) => json(res, 200, { guides: await guides.list(), ...more });
+  if (req.url === '/api/guides' && req.method === 'GET') return all();
+  const body = req.method === 'POST' ? await readBody(req, 400_000).catch(() => null) : null;
+  if (req.url === '/api/guides' && body?.op === 'remove' && typeof body.id === 'string') { await guides.remove(body.id); return all(); }
+  if (req.url === '/api/guides' && body?.op === 'rename' && typeof body.id === 'string' && typeof body.name === 'string') { await guides.rename(body.id, body.name); return all(); }
+  if (req.url === '/api/guides' && body?.op === 'add' && typeof body.text === 'string') {
+    const g = readGuide(body.text), kept = g && (await guides.add({ ...g, foreign: true }));
+    return kept ? all({ kept }) : json(res, 400, { code: 'bad_request' });
+  }
+  if (req.url !== '/api/guides/keep' || !isShown(body)) return json(res, 400, { code: 'bad_request' });
+  let text = '';
+  try {
+    for await (const piece of provider(buildTidy(body, name), AbortSignal.timeout(60_000))) text += piece;
+  } catch (e) {
+    console.error('Keeping a guide:', e instanceof Error ? e.message : e);
+    return json(res, 502, { code: e instanceof ProviderError ? e.code : 'failed' });
+  }
+  // What he said may hold something personal, so without the tidied version nothing is kept.
+  const g = parseTidy(text, body.language), kept = g && (await guides.add(g));
+  return kept ? all({ kept }) : json(res, 502, { code: 'failed' });
 }
 
 /** Everything about his computer and his side jobs. */
@@ -234,6 +262,7 @@ server.on('request', (req, res) => {
     if (req.url.startsWith('/api/computer') || req.url.startsWith('/api/job'))
       return void desk(req, res, new URL(req.url, 'http://localhost')).catch((e) => { console.error('Computer:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 502, { code: 'failed' }); });
     if (req.url.startsWith('/api/memory')) return void remember(req, res).catch((e) => { console.error('His notes:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 500, { code: 'failed' }); });
+    if (req.url.startsWith('/api/guides')) return void keep(req, res).catch((e) => { console.error('His guides:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 500, { code: 'failed' }); });
     if (req.url === '/api/speak' && req.method === 'POST') return void say(req, res);
     if (req.url === '/api/hearing') return json(res, 200, hearingState());
     if (req.url === '/api/voice/en' || req.url === '/api/voice/fr') return json(res, 200, voiceState(req.url.slice(-2) as 'en' | 'fr'));

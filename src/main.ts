@@ -9,6 +9,8 @@ import { Face } from './face.ts';
 import { readItem, type TableItem } from './files.ts';
 import { isNo, isYes, wording, type Needs } from './cards.ts';
 import { pointsAt, ring } from './point.ts';
+import type { Hint, KeptGuide } from './guide.ts';
+import { KeptGuides } from './guides.ts';
 import { Guide } from './show.ts';
 import { covers, small, StepWatch } from './steps.ts';
 import { Reminders, when, type Reminder } from './reminders.ts';
@@ -23,8 +25,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLInputElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
-  en: { may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', press: "Pour ça, appuie sur le bouton, s'il te plaît. J'ai pu mal entendre.", sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { keep: 'Shall I remember how this goes, so I can show you again another day?', keepTitle: 'Keep this guide?', keepWhat: 'I write down the steps, not what you typed.', kept: "Kept. Ask me to show you again whenever you like.", unkept: "I couldn't write that down, so I haven't kept it.", share: 'Share your whole screen first, then I can show you.', may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { keep: "Je retiens comment on fait, pour te le remontrer un autre jour ?", keepTitle: 'Garder ce guide ?', keepWhat: "Je note les étapes, pas ce que tu as tapé.", kept: "C'est noté. Demande-moi de te le remontrer quand tu veux.", unkept: "Je n'ai pas réussi à le noter, donc je n'ai rien gardé.", share: "Partage d'abord tout ton écran, et je pourrai te montrer.", may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', press: "Pour ça, appuie sur le bouton, s'il te plaît. J'ai pu mal entendre.", sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -48,7 +50,7 @@ function languages(choice: string) {
   languages(kept === 'en' || kept === 'fr' || kept === 'fr-en' ? kept : navigator.language.startsWith('fr') ? 'fr-en' : 'en');
 }
 
-const desk = new Desk($('monitor')), notes = new Notes($('notes'));
+const desk = new Desk($('monitor')), notes = new Notes($('notes')), kept = new KeptGuides($('guides'), $('openedGuide'));
 const face = new Face(ui.face), mouth = new Mouth(), ears = new Ears(), camera = new Camera(), screen = new SharedScreen();
 const turns: Turn[] = [];
 let store: Storage | null = null;
@@ -107,7 +109,11 @@ async function stepAside() {
   await new Promise((r) => setTimeout(r, 700));
 }
 /* Step by step: he shows one thing, waits until you have done it, looks again, and shows the next. */
-let walk: { goal: string; steps: string[]; looks: number; movedAt: number } | null = null;
+/** shown: what could be kept of it. kept: the guide it repeats. keep: you asked him to keep it */
+let walk: { goal: string; steps: string[]; looks: number; movedAt: number; shown: Hint[]; kept: KeptGuide | null; keep: boolean } | null = null;
+/** The last guide that reached its goal, in case you want him to keep it */
+type Way = { goal: string; shown: Hint[] };
+let lastWalk: Way | null = null;
 const steps = new StepWatch();
 /** The picture he answered to */
 let seenAs: HTMLCanvasElement | null = null;
@@ -122,8 +128,8 @@ async function looked() {
   const him = await window.buddyApp!.where().catch(() => null);
   if (seenAs === picture) steps.looked(base, covers(him, place), now);
 }
-function startWalk(goal: string) {
-  walk = { goal, steps: [], looks: 0, movedAt: performance.now() };
+function startWalk(goal: string, from: KeptGuide | null = null) {
+  walk = { goal, steps: [], looks: 0, movedAt: performance.now(), shown: [], kept: from, keep: false };
   guide!.patient = true;
   log('event', `He guides you: ${goal}`);
   note(lang === 'fr' ? 'Il te suit pas à pas : une image part à l\'IA quand ton écran change. Dis « arrête » pour finir.' : 'He follows along: a picture goes to the AI when your screen changes. Say "stop" to end.');
@@ -216,7 +222,7 @@ async function begin(job: string | null, extra: string | null) {
 /** When you began to say what he answers now. Null when you typed it. */
 let saidFrom: number | null = null, talkFrom: number | null = null, talkingNow = false, quietAt = -Infinity;
 
-async function turn(text: string, shown = text, { look = false, light = false, step = false } = {}) {
+async function turn(text: string, shown = text, { look = false, light = false, step = false, again = false } = {}) {
   // Saying yes after he asked to look is enough.
   if (!look && camera.on && performance.now() - offeredAt < 20_000 && /^\W*(oui|ouais|ok|okay|vas-y|d.accord|bien s.r|yes|yeah|yep|sure|go ahead|please)\b/i.test(text)) { text = `${text} ${LINES[lang].show}`; look = true; }
   offeredAt = -Infinity;
@@ -246,10 +252,13 @@ async function turn(text: string, shown = text, { look = false, light = false, s
   if (live && camera.on && !look) { const shot = camera.glimpse(); if (shot) { senses.camera = false; extra.push({ label: 'camera', dataUrl: shot }); } }
   // While he guides you he always answers to what is on your screen now.
   if (walk && screen.on) { const shot = screen.snapshot(); if (shot) { void looked(); senses.screen = false; extra.push({ label: 'screen', dataUrl: shot }); } }
-  let reply = '';
+  let reply = '', offer = false;
+  /** Only what you say yourself may give him work or change his notes: never a picture, and never the text of a kept guide. */
+  let inert = step || again;
   try {
     // You may have changed the file yourself.
     if (notes.on) await notes.refresh();
+    if (guide && !step) await kept.refresh();
     if (mine !== current) return;
     const canShow = screen.on && !!(await window.buddyApp?.canShow().catch(() => false)), spot = (await aimed) ?? null;
     if (mine !== current) return;
@@ -267,7 +276,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
       if (shot) { void looked(); senses.screen = false; extra.push({ label: 'screen', dataUrl: shot }); face.sign('lens', 1600); }
       point();
     }
-    const known = notes.list, promised = [...reminders.list];
+    const mayKeep = !!guide && notes.on, ways = [...kept.list], known = notes.list, promised = [...reminders.list];
     // He may ask to look once at the camera and once at the screen before answering.
     for (let looks = 0; looks < 4; looks++) {
       const places: { show: Show; where: ReturnType<Guide['find']> }[] = [];
@@ -288,7 +297,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
       const hear = (raw: string, final: boolean) => {
         if (mine !== current) return;
         const p = parseReply(raw);
-        if (p.waiting || p.look || p.wait) return;
+        if (p.waiting || p.look || p.wait || (p.again && !p.body.trim())) return;
         // Only now is it certain that he has something to say about the change.
         if (step && !begun) { begun = true; log('event', 'He saw that your screen changed', extra.find((x) => x.label === 'screen')?.dataUrl); guide?.pause(); }
         if (p.draw && !drawn) { drawn = true; face.sign(p.draw, 1900); }
@@ -322,7 +331,8 @@ async function turn(text: string, shown = text, { look = false, light = false, s
         computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line } : null,
         reminders: promised.map((x) => ({ when: when(x.at, 'en'), text: x.text })),
         files: table.filter((i) => i.kind === 'text').map(({ name, text }) => ({ name, text })),
-        images: [...pictures, ...extra], canShow, ...(spot && extra.some((x) => x.label === 'pointed') ? { pointing: spot } : {}), couldShow: !!window.buddyApp, ...(step && walk ? { step: true } : {}), ...(walk ? { guide: { goal: walk.goal, steps: walk.steps } } : {}),
+        images: [...pictures, ...extra], canShow, ...(spot && extra.some((x) => x.label === 'pointed') ? { pointing: spot } : {}), couldShow: !!window.buddyApp, ...(step && walk ? { step: true } : {}), ...(walk ? { guide: { goal: walk.goal, steps: walk.steps, ...(walk.kept ? { kept: walk.kept.foreign && !inert ? { ...walk.kept, steps: [] } : walk.kept } : {}) } } : {}),
+        ...(mayKeep ? { guides: { keepable: !!(walk || lastWalk), list: ways.map((g) => ({ name: g.name, goal: g.foreign ? '' : g.goal })) } } : {}),
       }, mine.signal, (soFar) => hear(soFar, false));
       if (mine !== current) return;
       const p = parseReply(raw);
@@ -347,12 +357,39 @@ async function turn(text: string, shown = text, { look = false, light = false, s
         rest();
         return;
       }
+      const way = p.again && mayKeep && !inert ? ways[p.again - 1] : null;
+      if (way && canShow) {
+        inert = true;
+        await stepAside();
+        if (mine !== current) return;
+        begunAgain(way);
+        const shot = screen.snapshot();
+        void looked();
+        senses.screen = false;
+        for (let i = extra.length - 1; i >= 0; i--) if (extra[i]!.label === 'screen') extra.splice(i, 1);
+        if (shot) { extra.push({ label: 'screen', dataUrl: shot }); log('event', 'He looked at your screen', shot); face.sign('lens', 1600); }
+        continue;
+      }
       hear(raw, true);
       reply = p.body.trim();
+      if (p.again && !reply) hear((reply = LINES[lang].share), true);
       if (p.guide && guide && canShow && !walk) { startWalk(p.guide); if (!extra.some((x) => x.label === 'screen')) void looked(); }
       if (walk && reply) explaining = true;
-      if (walk && reply) { walk.steps.push(reply); steps.result(true); walk.movedAt = performance.now(); }
-      if (p.guided && walk) { endWalk('He has guided you to the end'); face.sign('check', 1800); }
+      if (walk && reply) { walk.shown.push({ say: reply, what: p.shows.map((x) => x.what).join(', ') }); walk.steps.push(reply); steps.result(true); walk.movedAt = performance.now(); }
+      if (p.keep && !inert && mayKeep) { if (walk && !p.guided) { walk.keep = true; log('event', 'He will keep this guide when you are done'); } else if (!walk && lastWalk) void keepGuide(lastWalk); }
+      if (p.guided && walk) {
+        const { goal, shown, kept: from, keep } = walk;
+        endWalk(p.reached ? 'He has guided you to the end' : 'He stopped guiding');
+        if (p.reached) {
+          face.sign('check', 1800);
+          lastWalk = { goal, shown };
+          if ((keep || (p.keep && !inert)) && mayKeep) void keepGuide(lastWalk);
+          // Worth keeping only when there was a way to remember, and not again when he had it already.
+          else offer = mayKeep && !from && shown.filter((s) => s.what).length >= 3;
+        } else if (keep) log('event', 'He did not keep it, because you stopped before the end');
+      }
+      // From here on, only your own words count.
+      if (inert) Object.assign(p, { job: null, tell: null, next: null, stop: false, remember: [], forget: [], remind: [], unremind: [] });
       if (notes.on) for (const { section, text } of p.remember) void notes.change({ op: 'add', section, text, byHimself: true }).then((kept) => { if (kept) { log('event', `He will remember: ${text}`); face.sign('check', 1300); } });
       if (notes.on) for (const n of p.forget) { const old = known[n - 1]; if (old) void notes.change({ op: 'forget', text: old.text }).then((gone) => { if (gone) log('event', `He forgot: ${old.text}`); }); }
       if (!reply && (p.remember.length || p.forget.length)) hear((reply = LINES[lang].noted), true);
@@ -388,6 +425,56 @@ async function turn(text: string, shown = text, { look = false, light = false, s
   lastActive = answeredAt = performance.now();
   ears.resume();
   rest();
+  if (offer && lastWalk) void offerKeep(lastWalk);
+}
+
+/* ---------- guides he keeps ---------- */
+/** The same guide again. He follows what is on your screen now: the steps he kept are only hints. */
+function begunAgain(g: KeptGuide) {
+  if (walk) endWalk('He stopped guiding');
+  // The words of somebody else never become part of his instructions.
+  startWalk(g.foreign ? 'what the guide in the message is for' : g.goal, g);
+}
+kept.onStart = async (g) => {
+  if (current) interrupt();
+  if (!guide || !screen.on || !(await window.buddyApp?.canShow().catch(() => false))) { note(LINES[lang].share); return void quip(LINES[lang].share, 'calm'); }
+  $('tuneClose').click();
+  await stepAside();
+  if (current) return;
+  begunAgain(g);
+  void turn('(I started a guide that you kept. A picture of my screen is attached: show me the first step.)', `You started a guide: ${g.name}`, { again: true });
+};
+kept.onKept = (g) => { sounds.play('done'); log('event', `You gave him a guide: ${g.name}`); };
+$('openGuide').addEventListener('click', () => $('guideFile').click());
+$('guideFile').addEventListener('change', () => { const box = $<HTMLInputElement>('guideFile'), file = box.files?.[0]; if (file) void kept.open(file); box.value = ''; });
+let keepAsked = -Infinity, toKeep: Way | null = null;
+/** Asked once. Without a yes, nothing is written down. */
+async function offerKeep(w: Way) {
+  toKeep = w;
+  tell('keep', LINES[lang].keepWhat, []);
+  // You may say yes before he has finished asking.
+  remember('assistant', LINES[lang].keep);
+  keepAsked = performance.now();
+  await quip(LINES[lang].keep, 'curious');
+}
+function closeKeep() {
+  for (let i = later.length - 1; i >= 0; i--) if (later[i]!.kind === 'keep') later.splice(i, 1);
+  if (news?.kind === 'keep') heardNews();
+}
+function answerKeep(yes: boolean) {
+  const w = toKeep;
+  toKeep = null;
+  closeKeep();
+  if (!w) return;
+  if (yes) void keepGuide(w, true); else { log('event', 'He did not keep the guide'); face.play('nod'); }
+}
+async function keepGuide(w: Way, aloud = false) {
+  toKeep = null;
+  closeKeep();
+  const g = await kept.keep(w.goal, w.shown, lang);
+  log('event', g ? `He kept a guide: ${g.name}. It is in the settings.` : 'He could not write the guide down, so nothing was kept');
+  if (g) face.sign('check', 1300);
+  if (!g || aloud) void quip(g ? LINES[lang].kept : LINES[lang].unkept, g ? 'happy' : 'worried');
 }
 
 const ago = (at: number) => { const s = (performance.now() - at) / 1000; return s < 90 ? `${Math.round(s)} s ago` : `${Math.round(s / 60)} min ago`; };
@@ -407,6 +494,15 @@ async function quip(text: string, mood: Mood) {
 /** What you say goes to his question first, if a job is waiting for your answer. */
 function hearYou(text: string, shown = text) {
   const needs = desk.needs;
+  // A short yes or no right after he asked whether to keep a guide
+  if (toKeep && !desk.waiting && performance.now() - keepAsked < 30_000 && text.trim().split(/\s+/).length <= 5 && (isYes(text) || isNo(text))) {
+    interrupt();
+    log(shown === text ? 'you' : 'event', shown);
+    remember('user', text);
+    return answerKeep(isYes(text));
+  }
+  // You talk about something else now: a later "yes" means something else too. His card stays.
+  keepAsked = -Infinity;
   if (needs && isNo(text)) { interrupt(); log(shown === text ? 'you' : 'event', shown); face.play('nod'); return void desk.decide(needs.id, false); }
   if (needs && isYes(text)) { interrupt(); log(shown === text ? 'you' : 'event', shown); return void quip(LINES[lang].press, 'calm'); }
   // While a sign-in is open, other words are for him, not an answer to the card.
@@ -731,7 +827,7 @@ function onSight(s: Sight) {
   // While he thinks, a raised hand changes nothing: cancelling then would look like he ignored you.
   if (sign === 'Open_Palm' && current && face.phase === 'speaking') { interrupt(); show('curious'); log('event', 'You raised a hand, so he stopped'); }
   if (sign.startsWith('Thumb') && desk.waiting) askedAt = now;
-  if (sign === 'Thumb_Up' && news && !waits(news)) { heardNews(); face.sign('check', 1300); show('happy'); sounds.play('on'); return; }
+  if (sign === 'Thumb_Up' && news && !waits(news) && news.kind !== 'keep') { heardNews(); face.sign('check', 1300); show('happy'); sounds.play('on'); return; }
   if (sign === 'Thumb_Up' && !answer(true, 'thumbs up')) { face.sign('check', 1300); show('happy'); remark('up', 'I gave you a thumbs up, I am pleased', 'Thumbs up'); }
   if (sign === 'Thumb_Down' && !answer(false, 'thumbs down')) { face.play('shake'); show('worried'); remark('down', 'I gave you a thumbs down, something is not right', 'Thumbs down'); }
   if (sign === 'Victory') { face.play('wink'); show('happy'); remark('victory', 'I made a victory sign, something went well', 'Victory sign'); }
@@ -913,7 +1009,7 @@ function carry(el: HTMLElement, name: string) {
 }
 
 /* ---------- news from his work: it stays until you have seen it ---------- */
-type News = { kind: 'ask' | 'done' | 'failed' | 'remind' | 'needs'; text: string; files: string[]; since: number; needs?: Needs };
+type News = { kind: 'ask' | 'done' | 'failed' | 'remind' | 'needs' | 'keep'; text: string; files: string[]; since: number; needs?: Needs };
 /** These wait for you, so he can't go on without an answer. */
 const waits = (n: News | null) => n?.kind === 'ask' || n?.kind === 'needs';
 let news: News | null = null;
@@ -928,14 +1024,15 @@ function tell(kind: News['kind'], text: string, files: string[], needs?: Needs) 
   else showNews(fresh);
   window.buddyApp?.news(newsTitle(fresh), settings.notify ? text : null, mouth.muted);
 }
-const newsTitle = (n: News) => (n.needs ? wording(n.needs, lang).title : ({ needs: '', ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds })[n.kind]);
+const newsTitle = (n: News) => (n.needs ? wording(n.needs, lang).title : ({ needs: '', keep: LINES[lang].keepTitle, ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds })[n.kind]);
 function showNews(n: News) {
   news = n;
   $('newsTitle').textContent = newsTitle(n);
   $('newsText').textContent = n.text;
   $('newsForm').hidden = n.kind !== 'ask';
-  $('newsOk').hidden = waits(n);
+  $('newsOk').hidden = waits(n) || n.kind === 'keep';
   showNeeds(n.needs ?? null);
+  if (n.kind === 'keep') { $('newsNeeds').hidden = false; $('newsYes').textContent = LINES[lang].yes; $('newsNo').textContent = LINES[lang].no; }
   $('newsLater').hidden = n.kind !== 'remind';
   $<HTMLInputElement>('newsAnswer').value = '';
   $('newsFiles').replaceChildren(...n.files.map((name) => {
@@ -979,6 +1076,7 @@ function showNeeds(e: Needs | null) {
   }), Object.assign(document.createElement('button'), { hidden: true }));
 }
 function sayYes() {
+  if (news?.kind === 'keep') return answerKeep(true);
   const e = news?.needs;
   if (!e || $<HTMLButtonElement>('newsYes').disabled) return;
   const boxes = [...$('newsSign').querySelectorAll('input')], values = boxes.map((b) => b.value);
@@ -1013,7 +1111,7 @@ $('signOut').addEventListener('click', async () => {
 });
 $('newsYes').addEventListener('click', sayYes);
 $('newsSign').addEventListener('submit', (e) => { e.preventDefault(); sayYes(); });
-$('newsNo').addEventListener('click', () => { const e = news?.needs; if (e) { log('event', `You said no: ${wording(e, lang).title}`); void desk.decide(e.id, false); } });
+$('newsNo').addEventListener('click', () => { if (news?.kind === 'keep') return answerKeep(false); const e = news?.needs; if (e) { log('event', `You said no: ${wording(e, lang).title}`); void desk.decide(e.id, false); } });
 function heardNews() {
   if (!news) return;
   news = null;
@@ -1039,7 +1137,7 @@ setInterval(() => {
   const now = performance.now();
   if (!news || current || now - shownAt < (now - news.since > 120_000 ? 25_000 : 7000)) return;
   shownAt = now;
-  face.sign(waits(news) ? 'ask' : news.kind === 'done' ? 'check' : 'bang', waits(news) ? 4000 : 1800);
+  face.sign(waits(news) || news.kind === 'keep' ? 'ask' : news.kind === 'done' ? 'check' : 'bang', waits(news) ? 4000 : 1800);
   face.ripple(0, 0);
 }, 500);
 
@@ -1376,6 +1474,8 @@ setInterval(() => {
 /* ---------- start ---------- */
 ui.say.textContent = LINES[lang].hello;
 void notes.refresh();
+kept.draw();
+void kept.refresh();
 // If something was left unfinished, he picks it up himself. It is part of the conversation, so "yes" is an answer.
 if (notes.on) void notes.hello(lang).then((hello) => { if (!hello || turns.length || current) return; ui.say.textContent = hello; log('him', hello); remember('assistant', hello); });
 loadVoice();
