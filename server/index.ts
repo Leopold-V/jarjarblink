@@ -12,10 +12,10 @@ import { Job } from './job.ts';
 import { buildTidy, Guides, isShown, parseTidy } from './guides.ts';
 import { readGuide } from '../src/guide.ts';
 import { hearingState, Listener } from './listen.ts';
-import { applyLearned, buildLearn, apply, isChange, Memory } from './memory.ts';
+import { applyLearned, buildLearn, apply, isChange, Memory, shorten } from './memory.ts';
 import { nebius } from './nebius.ts';
 import { isTune, NORMAL } from './tune.ts';
-import { ProviderError } from './types.ts';
+import { ProviderError, type Prompt } from './types.ts';
 import { speak, voiceState } from './voice.ts';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
@@ -129,8 +129,9 @@ async function remember(req: IncomingMessage, res: ServerResponse) {
   if (req.url !== '/api/memory/learn' || !Array.isArray(body.turns) || body.turns.length > 60 || !Array.isArray(body.gone) || !body.gone.every((g: unknown) => typeof g === 'string') || !body.turns.every((t: any) => (t?.role === 'user' || t?.role === 'assistant') && typeof t.text === 'string')) return json(res, 400, { code: 'bad_request' });
   const seen = (await memory.read()).notes, now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   let text = '', learned: string[] = [];
+  const language = body.language === 'fr' ? 'fr' : 'en', ask = async (p: Prompt) => { let said = ''; for await (const piece of provider(p, AbortSignal.timeout(60_000))) said += piece; return said; };
   try {
-    for await (const piece of provider(buildLearn(body.turns, seen, body.language === 'fr' ? 'fr' : 'en', name, today, body.gone.slice(-40)), AbortSignal.timeout(60_000))) text += piece;
+    text = await shorten(await ask(buildLearn(body.turns, seen, language, name, today, body.gone.slice(-40))), language, ask);
   } catch (e) {
     console.error('His notes:', e instanceof Error ? e.message : e);
     return json(res, 502, { code: e instanceof ProviderError ? e.code : 'failed' });

@@ -19,6 +19,8 @@ export class Notes {
   private gone: string[] = [];
   private upTo = 0;
   private triedAt = -Infinity;
+  /** Shortest time until he tries again, in ms */
+  private pause = 60_000;
   private busy = false;
   private box: HTMLElement;
 
@@ -55,16 +57,22 @@ export class Notes {
   /** Goes through what is new since last time. Only when there is something to go through. */
   async learn(turns: Turn[], language: string): Promise<string[]> {
     if (this.skip) { this.skip = false; this.upTo = turns.length; }
-    const fresh = turns.slice(this.upTo), yours = fresh.filter((t) => t.role === 'user' && !isStage(t));
-    if (!this.on || this.busy || performance.now() - this.triedAt < 60_000 || yours.reduce((n, t) => n + t.text.length, 0) < 60) return [];
+    if (!this.on || this.busy || performance.now() - this.triedAt < this.pause) return [];
+    // A long day goes in parts, from its beginning, so that nothing of it is skipped.
+    let end = this.upTo;
+    for (let size = 0; end < turns.length && end - this.upTo < 40 && size < 15_000; end++) size += Math.min(1200, turns[end]!.text.length) + 8;
+    const fresh = turns.slice(this.upTo, end), more = end < turns.length;
+    if (fresh.reduce((n, t) => n + (t.role === 'user' && !isStage(t) ? t.text.length : 0), 0) < 60) { if (more) this.upTo = end; return []; }
     this.busy = true;
     this.triedAt = performance.now();
-    const end = turns.length;
+    // When it does not work he tries again later, less and less often. Nothing counts as done until then.
+    this.pause = Math.min(3_600_000, this.pause * 2);
     try {
-      const r = await fetch('/api/memory/learn', { method: 'POST', headers: HEADERS, body: JSON.stringify({ language, turns: fresh.slice(-40), gone: this.gone.slice(-40) }) });
+      const r = await fetch('/api/memory/learn', { method: 'POST', headers: HEADERS, body: JSON.stringify({ language, turns: fresh, gone: this.gone.slice(-40) }) });
       if (!r.ok) return [];
       const got = (await r.json()) as { notes: Note[]; learned: string[] };
       this.upTo = end;
+      this.pause = more ? 0 : 60_000;
       this.set(got.notes);
       return got.learned;
     } catch { return []; } finally { this.busy = false; }
@@ -81,7 +89,7 @@ export class Notes {
         const li = document.createElement('li'), text = document.createElement('textarea'), off = document.createElement('button');
         text.value = n.text;
         text.rows = 1;
-        text.maxLength = 300;
+        text.maxLength = section === 'lately' ? 600 : 300;
         text.setAttribute('aria-label', `Note: ${n.text}`);
         text.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); text.blur(); } if (e.key === 'Escape') { e.stopPropagation(); text.value = n.text; text.blur(); } };
         text.onchange = () => { const to = text.value.trim(); void this.change(to ? { op: 'change', from: n.text, to } : { op: 'forget', text: n.text }, true); };

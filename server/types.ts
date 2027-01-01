@@ -41,6 +41,8 @@ export type Prompt = {
   quick?: boolean;
   /** How long the answer may be, in tokens, when it is not spoken */
   length?: number;
+  /** Half an answer is worth nothing here: when it breaks off, that is an error */
+  whole?: boolean;
   /** One of many steps with the same instructions: worth getting ready for the next one */
   series?: boolean;
 };
