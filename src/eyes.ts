@@ -198,7 +198,7 @@ export class SharedScreen {
     return c;
   }
   /** One part of the screen in full detail. x and y (0 to 1) are its middle, `part` how much of the screen it covers. */
-  closeUp(from: HTMLCanvasElement, x: number, y: number, part: number) {
+  closeUp(from: HTMLCanvasElement, x: number, y: number, part: number, mark?: (g: CanvasRenderingContext2D, x: number, y: number) => void) {
     const at = (c: number) => Math.max(0, Math.min(1 - part, c - part / 2)), left = at(x), top = at(y), w = part * from.width, h = part * from.height;
     // Small letters are easier to read when enlarged.
     const scale = Math.min(2, 1120 / Math.max(w, h)), c = document.createElement('canvas');
@@ -206,6 +206,7 @@ export class SharedScreen {
     const g = c.getContext('2d')!;
     g.imageSmoothingQuality = 'high';
     g.drawImage(from, left * from.width, top * from.height, w, h, 0, 0, c.width, c.height);
+    mark?.(g, (x - left) / part * c.width, (y - top) / part * c.height);
     return { picture: c.toDataURL('image/jpeg', .9), x: left, y: top, width: part, height: part };
   }
 }

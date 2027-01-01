@@ -16,6 +16,8 @@ interface BuddyApp {
   approach(x: number, y: number): void;
   /** Takes his thread back. stay: he waits there instead of flying home. */
   unshow(stay: boolean): void;
+  /** Where the mouse rested longest in these last ms, or where it rested last, from 0 to 1 of the shared screen. Null when it was elsewhere, or on him. */
+  pointed(since: number, last: boolean): Promise<{ x: number; y: number } | null>;
   /** Where he is on the shared screen, from 0 to 1. Null when he is not on it. */
   where(): Promise<{ x: number; y: number; width: number; height: number } | null>;
   /** He has arrived. x and y: the direction of what he shows, from -1 to 1 */
