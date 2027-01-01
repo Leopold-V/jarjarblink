@@ -116,7 +116,7 @@ export function parseStep(raw: string): { note: string; fact: string; act: Actio
         if (!acts.length || !acts.every(valid)) return null;
         // Only the app may say that something was agreed to.
         for (const a of acts) { delete a.allowed; delete a.more; }
-        return { fact: (text.slice(0, from).match(/^\W*FACT\W*:\s*(.+)/im)?.[1] ?? '').trim().slice(0, 300), note: (text.match(/NOTE\W*:\s*(.+)/i)?.[1] ?? '').replace(/\*+/g, '').trim().slice(0, 200), act: acts[0]!, acts };
+        return { fact: (text.slice(0, from).match(/^[^\w\n]*FACT[^\w\n]*:[^\S\n]*(.+)/im)?.[1] ?? '').trim().slice(0, 300), note: (text.match(/NOTE[^\w\n]*:[^\S\n]*(.+)/i)?.[1] ?? '').replace(/\*+/g, '').trim().slice(0, 200), act: acts[0]!, acts };
       } catch { return null; }
     }
   }

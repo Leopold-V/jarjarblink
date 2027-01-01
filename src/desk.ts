@@ -86,7 +86,7 @@ export class Desk {
       if (!r) { await new Promise((w) => setTimeout(w, 1500)); if (!this.on) return; continue; }
       from += r.events.length;
       for (const e of r.events) {
-        if (e.kind === 'step') this.doing = e.note;
+        if (e.kind === 'step' && e.note) this.doing = e.note;
         this.needs = e.kind === 'approve' || e.kind === 'signin' ? e : null;
         this.waiting = e.kind === 'ask' || !!this.needs;
         const over = e.kind === 'done' || e.kind === 'failed' || e.kind === 'stopped';
