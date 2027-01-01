@@ -6,14 +6,14 @@
 <title>Jarjarblink</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2325292e'/><g fill='none' stroke='%23dfe6e2' stroke-width='2.5'><circle cx='10' cy='16' r='5'/><circle cx='22' cy='16' r='5'/></g></svg>">
 <link rel="stylesheet" href="/src/style.css">
+<link rel="stylesheet" href="/src/room.css">
 </head>
 <body>
 <header>
   <h1 id="name">Jarjarblink</h1>
   <span id="provider"></span>
-  <select id="lang" aria-label="Languages: yours and his"><option value="en">English</option><option value="fr-en">I speak French, he speaks English</option><option value="fr">Français</option></select>
+  <nav id="places" aria-label="What you see"><button id="withHim" aria-pressed="true">Him</button><button id="computer" aria-pressed="false">His computer</button></nav>
   <button id="tune" aria-pressed="false" title="Settings">Settings</button>
-  <button id="computer" aria-pressed="false">His computer</button>
   <button id="simple" aria-pressed="false">Simple view</button>
   <button id="float">Float on top</button>
   <button id="minimize" class="window" hidden aria-label="Minimize">–</button>
@@ -22,7 +22,7 @@
 </header>
 <main>
   <section id="desk" hidden>
-    <div class="row"><p id="doing" role="status"></p><button id="control" aria-pressed="false">Take control</button><button id="stopJob" hidden>Stop the job</button></div>
+    <div class="row"><p id="doing" role="status"></p><button id="control" aria-pressed="false">Take control</button><button id="stopJob" hidden>Stop the job</button><button id="deskOff" title="Switch his computer off">Switch off</button></div>
     <div id="monitor" aria-label="His screen"></div>
   </section>
   <div id="home">
@@ -41,7 +41,9 @@
     </section>
   </div>
   <aside>
-    <section id="tuning" hidden><div class="row"><h2>Settings</h2><button id="tuneClose">Done</button></div><div id="sliders"></div>
+    <section id="tuning" hidden><div class="row"><h2>Settings</h2><button id="tuneClose">Done</button></div>
+      <label id="languages">Language<select id="lang" aria-label="Languages: yours and his"><option value="en">English</option><option value="fr-en">I speak French, he speaks English</option><option value="fr">Français</option></select></label>
+      <div id="sliders"></div>
       <h3>What he remembers</h3>
       <p class="hint">Kept in a text file on this computer, memory/Memory.md. He sends it to the AI with your messages.</p>
       <div id="notes"></div>
@@ -65,11 +67,6 @@
       <video id="preview" muted autoplay playsinline></video>
       <figcaption><strong id="sees"></strong><span id="live" class="hint"></span></figcaption>
     </figure>
-    <section id="table">
-      <div class="row"><h2>On the table</h2><button id="add">Add file</button><input id="picker" type="file" multiple hidden></div>
-      <p class="hint" id="tableHint">Drop a file anywhere, or right on him. He opens Word, Excel and PowerPoint on his own computer.</p>
-      <ul id="items"></ul>
-    </section>
     <section id="reminders" hidden><h2>Reminders</h2><ul id="reminderItems"></ul></section>
     <section id="shared" hidden>
       <div class="row"><h2>Shared folder</h2><button id="refresh">Refresh</button></div>
@@ -77,12 +74,18 @@
       <ul id="sharedItems"></ul>
     </section>
     <section id="talk"><h2>Conversation</h2><ol id="log"></ol></section>
+    <section id="table">
+      <h2>On the table</h2><input id="picker" type="file" multiple hidden>
+      <p class="hint" id="tableHint">Drop a file anywhere, or right on him. He opens Word, Excel and PowerPoint on his own computer.</p>
+      <ul id="items"></ul>
+    </section>
   </aside>
 </main>
 <footer>
   <form id="form">
+    <button id="add" type="button" title="Give him a file" aria-label="Give him a file"></button>
     <input id="text" autocomplete="off" aria-label="Message" placeholder="Say something">
-    <button class="main">Send</button>
+    <button id="send" class="main" title="Send">Send</button>
   </form>
   <div class="senses">
     <button id="type" title="Type a message">Type</button>
