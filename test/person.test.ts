@@ -137,7 +137,8 @@ test('hands alone never make him look', () => {
     for (let i = 0; i < 4; i++) n += looks(camera(), scene, i * 31 + 5, handsIn, true);
     expect(n / 4, name).toBeLessThanOrEqual(.5);
   }
-});
+  // A lot to work out, for a slow computer
+}, 60_000);
 test('he still looks when something new stays on your desk, once the hand is gone', () => {
   const w = camera(), r = rng(9), at: number[] = [];
   for (let t = 0; t < 30_000; t += 300) {

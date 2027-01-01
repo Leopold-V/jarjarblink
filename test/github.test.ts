@@ -211,8 +211,9 @@ test('ordinary text stays as it is, and long text is no problem', () => {
   for (const t of ['', 'Commit 0123456789abcdef0123456789abcdef01234567 is fine', 'https://github.com/leo/app/pull/3', 'a%20b\nc\\nd é 😀', 'ghp_short', 'The token is missing.', 'mail leo@example.com']) expect(redact(t)).toBe(t);
   const t0 = performance.now();
   for (const t of [' '.repeat(200_000), 'token' + ' '.repeat(200_000), '%25'.repeat(80_000), '://'.repeat(80_000), 'ghp_'.repeat(50_000), '-----BEGIN PRIVATE ' + 'KEY-----'.repeat(20_000), 'eyJ'.repeat(70_000), 'a@'.repeat(100_000), '\n'.repeat(200_000), '\\'.repeat(200_000), '1:'.repeat(100_000), '0 1 '.repeat(50_000), 'a'.repeat(200_000)]) { redact(t); privateIn('x', t); }
-  expect(performance.now() - t0).toBeLessThan(8000);
-});
+  // A pattern that gets out of hand takes many minutes here. A slow computer alone takes up to a quarter of one.
+  expect(performance.now() - t0).toBeLessThan(60_000);
+}, 120_000);
 
 test('the key of his app is found: whole, in pieces, written out, packed', () => {
   const body = 'MIIEowIBAAKCAQEA' + 'q7Zk'.repeat(30), pem = (kind: string, gap: string) => `-----BEGIN ${kind}PRIVATE ` + `KEY-----${gap}${body.match(/.{1,64}/g)!.join(gap)}${gap}-----END ${kind}PRIVATE ` + 'KEY-----';

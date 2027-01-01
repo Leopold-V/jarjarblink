@@ -360,10 +360,15 @@ export function workshopTag(packages: Record<string, Buffer>, build: string[] = 
 }
 
 /** No network, no rights, nothing of your computer in it, and nothing stays: the disk is read-only, and what he works on is in memory. */
-const CLOSED_OFF = ['--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--user=1000:1000', '--read-only', '--init', '--rm', '--pull=never', '--log-driver=none', '--label', LABEL, '--hostname=workshop', '--cpus=2',
+const CLOSED_OFF = ['--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--user=1000:1000', '--read-only', '--init', '--rm', '--pull=never', '--log-driver=none', '--label', LABEL, '--hostname=workshop',
   // Docker may be set up to put the address of a proxy, sometimes with a password, into every container.
   ...['HTTP_PROXY', 'HTTPS_PROXY', 'FTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap((n) => ['-e', `${n}=`, '-e', `${n.toLowerCase()}=`])];
 const TOOLS = ['node', '/opt/workshop/tools.ts'];
+/**
+ * Half of the computer for the checks, so yours stays quick. Given as certain cores and not as a share of all: with a share, programs still see
+ * every core, start a helper for each, and these then wait for each other until tests run out of time.
+ */
+export const coresFor = (all: number) => { const n = Math.min(Number.isInteger(all) && all > 0 ? all : 1, Math.max(2, Math.ceil(all / 2) || 2)); return n > 1 ? `0-${n - 1}` : '0'; };
 
 export class Workshop {
   status: WorkshopState = { state: 'off', detail: '' };
@@ -443,7 +448,7 @@ export class Workshop {
     const { from, start } = await this.copy.begin(branch);
     if (signal.aborted) throw new Problem(CLOSED);
     this.status = { state: 'starting', detail: 'Opening the workshop' };
-    await this.must(['run', '-d', '--name', NAME, ...CLOSED_OFF, '--memory=2g', '--memory-swap=2g', '--pids-limit=200', '--tmpfs=/work:rw,noexec,nosuid,nodev,size=1g,mode=1777', '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m', this.tag]);
+    await this.must(['run', '-d', '--name', NAME, ...CLOSED_OFF, '--cpus=2', '--memory=2g', '--memory-swap=2g', '--pids-limit=200', '--tmpfs=/work:rw,noexec,nosuid,nodev,size=1g,mode=1777', '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m', this.tag]);
     const temp = mkdtempSync(join(tmpdir(), 'jarjarblink-'));
     try {
       const file = join(temp, 'code.bundle');
@@ -519,10 +524,11 @@ export class Workshop {
     const code = (await this.inside(['pack'], { most: LIMITS.files })).out;
     const command = this.set.check ?? ['npm', 'run', 'check'], minutes = this.set.minutes ?? LIMITS.minutes, halt = (this.halt = new AbortController()), began = Date.now();
     this.status = { state: 'testing', detail: 'Running the checks of the project' };
+    const cores = coresFor(Number((await this.must(['info', '--format', '{{.NCPU}}'])).out.toString()));
     let end = '';
     const letters = new TextDecoder();
     try {
-      const r = await this.docker(['run', '-i', '--name', CHECKS, ...CLOSED_OFF, '--memory=4g', '--memory-swap=4g', '--pids-limit=1000', '--tmpfs=/check:rw,exec,nosuid,nodev,size=2g,mode=1777', '--tmpfs=/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777', '-w', '/check', '-e', 'CI=1', '-e', 'NO_COLOR=1', this.tag,
+      const r = await this.docker(['run', '-i', '--name', CHECKS, ...CLOSED_OFF, `--cpuset-cpus=${cores}`, '--memory=4g', '--memory-swap=4g', '--pids-limit=1000', '--tmpfs=/check:rw,exec,nosuid,nodev,size=2g,mode=1777', '--tmpfs=/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777', '-w', '/check', '-e', 'CI=1', '-e', 'NO_COLOR=1', this.tag,
         'timeout', '-s', 'KILL', String(Math.ceil(minutes * 60) + 10), ...TOOLS, 'check', ...command], { input: code, ms: minutes * 60_000, most: LIMITS.output, signal: AbortSignal.any([life, halt.signal]), heard: (d) => { const t = plainText(letters.decode(d, { stream: true })); end = (end + t).slice(-60_000); this.set.heard?.(t); } });
       if (life.aborted) throw new Problem(CLOSED);
       if (r.code === 125) throw new Error(`the checks could not start: ${r.err.trim()}`);

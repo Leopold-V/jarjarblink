@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, expect, test, vi } from 'vitest';
 import { broker, repository, setup, type Remote } from '../server/github.ts';
-import { bundleHead, Copy, countOf, parseCommit, parseRaw, readAction, reason, run, Workshop, workshopTag } from '../server/workshop.ts';
+import { bundleHead, Copy, coresFor, countOf, parseCommit, parseRaw, readAction, reason, run, Workshop, workshopTag } from '../server/workshop.ts';
 import { act, matcher, open, state, type Ask, type Place } from '../workshop/tools.ts';
 
 // Each test starts git many times, which is slow on Windows.
@@ -389,4 +389,7 @@ test('he may write where he works, whichever rights Docker gives the folder', ()
     expect(made).toMatch(new RegExp(`^RUN chmod 1777 .*${folder}\\b`, 'm'));
     expect(code).toMatch(new RegExp(`--tmpfs=${folder}:[^']*mode=1777`));
   }
+});
+test('the checks get half of the computer, and can see how much that is', () => {
+  expect([1, 2, 3, 4, 8, 16, 20, NaN, 0].map(coresFor)).toEqual(['0', '0-1', '0-1', '0-1', '0-3', '0-7', '0-9', '0', '0']);
 });
