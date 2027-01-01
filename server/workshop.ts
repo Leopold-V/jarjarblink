@@ -18,6 +18,15 @@ export const LIMITS = { repository: 1000 * MB, bundle: 50 * MB, file: 5 * MB, fi
 /** Something that may be shown as it is. */
 export class Problem extends Error {}
 const CLOSED = 'The workshop was closed.';
+/**
+ * What went wrong, for him and for you, when it was nothing we have words for. Without keys, and without the name in a folder such as C:\Users\Leo.
+ * Only the end: that is where Docker and git say what it was.
+ */
+export function reason(e: unknown): string {
+  const text = redact(e instanceof Error ? e.message : String(e)).replace(/[a-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\\/"'`:\n]+|(?:\/home\/|\/Users\/)[^/\s"'`:]+/gi, '~').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/[^\P{C}\n]/gu, '');
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean), told = lines.filter((l) => /error|fatal|denied|failed|cannot|not found|no such/i.test(l));
+  return [...new Set([lines[0] ?? '', ...told.slice(-4), ...lines.slice(-2)])].map((l) => l.slice(0, 300)).join(' | ').slice(0, 900);
+}
 
 type Ran = { code: number; out: Buffer; err: string; ended: null | 'time' | 'size' | 'stopped' };
 type How = { cwd?: string; env?: NodeJS.ProcessEnv; input?: string | Buffer | Readable; ms?: number; most?: number; signal?: AbortSignal; heard?: (piece: Buffer) => void; tooMuch?: () => boolean };
@@ -96,6 +105,8 @@ export function bundleHead(bundle: Buffer, branch: string): { head: string; pack
   return { head: m[1]!, pack: bundle.subarray(end + 2) };
 }
 
+/** On Windows a folder can't go while a file in it is still being closed. Something left behind must never count as a failure, or hide the real one. */
+function tidy(folder: string) { try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { console.error('Left behind:', reason(e)); } }
 function sizeOf(folder: string): number {
   let size = 0;
   // Files come and go while git works.
@@ -349,10 +360,15 @@ export function workshopTag(packages: Record<string, Buffer>, build: string[] = 
 }
 
 /** No network, no rights, nothing of your computer in it, and nothing stays: the disk is read-only, and what he works on is in memory. */
-const CLOSED_OFF = ['--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--user=1000:1000', '--read-only', '--init', '--rm', '--pull=never', '--log-driver=none', '--label', LABEL, '--hostname=workshop', '--cpus=2',
+const CLOSED_OFF = ['--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--user=1000:1000', '--read-only', '--init', '--rm', '--pull=never', '--log-driver=none', '--label', LABEL, '--hostname=workshop',
   // Docker may be set up to put the address of a proxy, sometimes with a password, into every container.
   ...['HTTP_PROXY', 'HTTPS_PROXY', 'FTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap((n) => ['-e', `${n}=`, '-e', `${n.toLowerCase()}=`])];
 const TOOLS = ['node', '/opt/workshop/tools.ts'];
+/**
+ * Half of the computer for the checks, so yours stays quick. Given as certain cores and not as a share of all: with a share, programs still see
+ * every core, start a helper for each, and these then wait for each other until tests run out of time.
+ */
+export const coresFor = (all: number) => { const n = Math.min(Number.isInteger(all) && all > 0 ? all : 1, Math.max(2, Math.ceil(all / 2) || 2)); return n > 1 ? `0-${n - 1}` : '0'; };
 
 export class Workshop {
   status: WorkshopState = { state: 'off', detail: '' };
@@ -413,7 +429,7 @@ export class Workshop {
         return this.opened;
       } catch (e) {
         await this.sweep().catch(() => {});
-        const shown = life.signal.aborted ? CLOSED : e instanceof Problem ? e.message : 'The workshop could not open. The terminal shows why.';
+        const shown = life.signal.aborted ? CLOSED : e instanceof Problem ? e.message : `The workshop could not open. ${reason(e)}`;
         if (!(e instanceof Problem) && !life.signal.aborted) console.error('The workshop could not open:', e instanceof Error ? e.message : e);
         // Closed on purpose is not a failure.
         this.status = life.signal.aborted ? { state: 'off', detail: '' } : { state: 'failed', detail: shown };
@@ -432,13 +448,13 @@ export class Workshop {
     const { from, start } = await this.copy.begin(branch);
     if (signal.aborted) throw new Problem(CLOSED);
     this.status = { state: 'starting', detail: 'Opening the workshop' };
-    await this.must(['run', '-d', '--name', NAME, ...CLOSED_OFF, '--memory=2g', '--memory-swap=2g', '--pids-limit=200', '--tmpfs=/work:rw,noexec,nosuid,nodev,size=1g,mode=1777', '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m', this.tag]);
+    await this.must(['run', '-d', '--name', NAME, ...CLOSED_OFF, '--cpus=2', '--memory=2g', '--memory-swap=2g', '--pids-limit=200', '--tmpfs=/work:rw,noexec,nosuid,nodev,size=1g,mode=1777', '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m', this.tag]);
     const temp = mkdtempSync(join(tmpdir(), 'jarjarblink-'));
     try {
       const file = join(temp, 'code.bundle');
       await this.copy.pack(start, file, signal);
       await this.inside(['open', branch], { input: createReadStream(file), ms: LIMITS.git });
-    } finally { rmSync(temp, { recursive: true, force: true }); }
+    } finally { tidy(temp); }
     return { branch, from, head: start };
   }
   /** Installs the workshop when it is new, or when the packages of the main branch have changed. */
@@ -463,7 +479,7 @@ export class Workshop {
       } });
       if (r.ended === 'stopped') throw new Problem(CLOSED);
       if (r.code || r.ended) throw new Error(`docker build stopped:\n${last}`);
-    } finally { rmSync(temp, { recursive: true, force: true }); }
+    } finally { tidy(temp); }
     // Each is large, and only the newest is of any use.
     if (old.length) await this.docker(['image', 'rm', ...old]);
     return tag;
@@ -493,7 +509,7 @@ export class Workshop {
       } catch (e) {
         if (e instanceof Problem) return { ok: false, text: e.message };
         console.error('The workshop:', e instanceof Error ? e.message : e);
-        return { ok: false, text: 'That did not work. The terminal of your colleague shows why.' };
+        return { ok: false, text: `That did not work. ${reason(e)}` };
       }
     });
   }
@@ -508,10 +524,11 @@ export class Workshop {
     const code = (await this.inside(['pack'], { most: LIMITS.files })).out;
     const command = this.set.check ?? ['npm', 'run', 'check'], minutes = this.set.minutes ?? LIMITS.minutes, halt = (this.halt = new AbortController()), began = Date.now();
     this.status = { state: 'testing', detail: 'Running the checks of the project' };
+    const cores = coresFor(Number((await this.must(['info', '--format', '{{.NCPU}}'])).out.toString()));
     let end = '';
     const letters = new TextDecoder();
     try {
-      const r = await this.docker(['run', '-i', '--name', CHECKS, ...CLOSED_OFF, '--memory=4g', '--memory-swap=4g', '--pids-limit=1000', '--tmpfs=/check:rw,exec,nosuid,nodev,size=2g,mode=1777', '--tmpfs=/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777', '-w', '/check', '-e', 'CI=1', '-e', 'NO_COLOR=1', this.tag,
+      const r = await this.docker(['run', '-i', '--name', CHECKS, ...CLOSED_OFF, `--cpuset-cpus=${cores}`, '--memory=4g', '--memory-swap=4g', '--pids-limit=1000', '--tmpfs=/check:rw,exec,nosuid,nodev,size=2g,mode=1777', '--tmpfs=/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777', '-w', '/check', '-e', 'CI=1', '-e', 'NO_COLOR=1', this.tag,
         'timeout', '-s', 'KILL', String(Math.ceil(minutes * 60) + 10), ...TOOLS, 'check', ...command], { input: code, ms: minutes * 60_000, most: LIMITS.output, signal: AbortSignal.any([life, halt.signal]), heard: (d) => { const t = plainText(letters.decode(d, { stream: true })); end = (end + t).slice(-60_000); this.set.heard?.(t); } });
       if (life.aborted) throw new Problem(CLOSED);
       if (r.code === 125) throw new Error(`the checks could not start: ${r.err.trim()}`);

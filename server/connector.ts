@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { broker, isHis, material, redact, type Account as Who, type Card, type Plan, type Pull, type Reply, type Setup, type Sources, type Tokens } from './github.ts';
 import { Account, hub, NotNow } from './identity.ts';
-import { Problem, Workshop, type Checked, type Settings } from './workshop.ts';
+import { Problem, reason, Workshop, type Checked, type Settings } from './workshop.ts';
 
 /** A proposal that waits for your yes, with what his checks said about it. */
 export type Proposal = { card: Card; checked: Omit<Checked, 'output'> | null };
@@ -122,7 +122,7 @@ export class Connector {
   private say(e: unknown) {
     if (e instanceof NotNow || e instanceof Problem) return e.message;
     console.error('GitHub:', redact(e instanceof Error ? e.message : String(e)));
-    return 'That did not work. GitHub gave no clear answer.';
+    return `That did not work: ${reason(e)}.`;
   }
 
   /** His own open pull requests, or all that was written on one of them, with how GitHub's checks went. */

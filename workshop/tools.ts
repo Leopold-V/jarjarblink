@@ -263,10 +263,25 @@ export function act(at: Place, a: Ask): Answer {
   }
 }
 
+/**
+ * All that comes in. Never with readFileSync(0), and never by handing stdin on to another program: depending on how Docker makes the pipe,
+ * reading from it fails with EAGAIN when the next piece is a moment late, instead of waiting.
+ */
+async function given(): Promise<Buffer> {
+  const all: Buffer[] = [];
+  for await (const piece of process.stdin) all.push(piece as Buffer);
+  return Buffer.concat(all);
+}
+/** What another program makes, passed on by this one for the same reason. */
+function pass(r: { status: number | null; stdout: Buffer; stderr: Buffer }) {
+  process.stderr.write(r.stderr);
+  if (r.status !== 0) process.exitCode = r.status ?? 1; else process.stdout.write(r.stdout);
+}
+
 /** In the second container: lays out the code that comes in on stdin, with the packages beside it, and runs the checks. */
-function check(command: string[]) {
+async function check(command: string[]) {
   const to = '/check';
-  if (spawnSync('tar', ['-xf', '-', '-C', to], { stdio: ['inherit', 'inherit', 'inherit'] }).status !== 0) process.exit(125);
+  if (spawnSync('tar', ['-xf', '-', '-C', to], { input: await given(), stdio: ['pipe', 'inherit', 'inherit'] }).status !== 0) process.exit(125);
   const own = join(to, 'node_modules');
   if (!existsSync(own)) {
     // Links, because the packages themselves are read-only and some programs keep notes in this folder.
@@ -280,17 +295,17 @@ function check(command: string[]) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [what, ...rest] = process.argv.slice(2), at = HERE;
-  if (what === 'act') process.stdout.write(JSON.stringify(act(at, JSON.parse(readFileSync(0, 'utf8')) as Ask)));
+  if (what === 'act') process.stdout.write(JSON.stringify(act(at, JSON.parse((await given()).toString('utf8')) as Ask)));
   else if (what === 'state') process.stdout.write(JSON.stringify(state(at)));
   else if (what === 'open') {
-    writeFileSync('/work/in.bundle', readFileSync(0));
+    writeFileSync('/work/in.bundle', await given());
     open(at, '/work/in.bundle', rest[0]!);
     unlinkSync('/work/in.bundle');
   } else if (what === 'bundle') {
     // Only what the server does not have yet
-    process.exit(spawnSync('git', ['-c', 'core.hooksPath=/nowhere', 'bundle', 'create', '-q', '--version=2', '-', `refs/heads/${rest[0]}`, '^refs/given/main', '^refs/given/start'], { stdio: ['ignore', 'inherit', 'inherit'], env: { PATH: process.env.PATH, HOME: '/nowhere', GIT_DIR: at.git } }).status ?? 1);
+    pass(spawnSync('git', ['-c', 'core.hooksPath=/nowhere', 'bundle', 'create', '-q', '--version=2', '-', `refs/heads/${rest[0]}`, '^refs/given/main', '^refs/given/start'], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28, env: { PATH: process.env.PATH, HOME: '/nowhere', GIT_DIR: at.git } }));
   } else if (what === 'pack') {
-    process.exit(spawnSync('tar', ['-C', at.tree, '--null', '--no-recursion', '-T', '-', '-cf', '-'], { input: run(at, ['ls-files', '-z']), stdio: ['pipe', 'inherit', 'inherit'] }).status ?? 1);
-  } else if (what === 'check') check(rest);
+    pass(spawnSync('tar', ['-C', at.tree, '--null', '--no-recursion', '-T', '-', '-cf', '-'], { input: run(at, ['ls-files', '-z']), stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 1 << 29 }));
+  } else if (what === 'check') await check(rest);
   else process.exit(2);
 }
