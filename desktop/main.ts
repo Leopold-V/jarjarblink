@@ -13,7 +13,7 @@ const HIM = { width: 360, height: 272 }, SIDE = 236, SMALL = { width: HIM.width,
 type Box = { x: number; y: number; width: number; height: number };
 type Zone = Box & { round: boolean };
 /** spot: where he is, without the room around him */
-type Memory = { spot: { x: number; y: number } | null; full: Box | null; /** The full view fills its screen */ big?: boolean };
+type Memory = { spot: { x: number; y: number } | null; full: Box | null; /** You made the full view a window with its button. Otherwise it fills the screen. */ framed?: boolean };
 const file = () => join(app.getPath('userData'), 'window.json');
 let memory: Memory = { spot: null, full: null };
 // He always starts in the small view.
@@ -171,7 +171,7 @@ function endShow(back: boolean) {
 /** Where the full view goes: where you left it, perhaps on your other screen. */
 function fullBounds(): Box {
   const kept = memory.full && visible(memory.full) ? memory.full : null, area = screen.getDisplayMatching(kept ?? win!.getBounds()).workArea;
-  if (memory.big) return area;
+  if (!memory.framed) return area;
   const width = Math.min(1280, area.width - 80), height = Math.min(860, area.height - 60);
   return kept ?? { width, height, x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 2) };
 }
@@ -186,7 +186,7 @@ function place() {
   } else {
     letThrough(false);
     win.setBounds(fullBounds());
-    big = !!memory.big;
+    big = !memory.framed;
     win.webContents.send('big', big);
   }
   win.setAlwaysOnTop(compact, 'floating');
@@ -200,8 +200,8 @@ function keepPlace() {
 /** Fills the screen, or goes back. Done by hand, because Windows does not maximize see-through windows properly. */
 function fill(on: boolean) {
   if (!win || compact || on === big) return;
-  if (on) { keepPlace(); big = memory.big = true; remember(); win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea); }
-  else { big = memory.big = false; place(); remember(); }
+  if (on) { keepPlace(); big = true; memory.framed = false; remember(); win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea); }
+  else { big = false; memory.framed = true; place(); remember(); }
   win.webContents.send('big', big);
 }
 /** The empty room around him must not get in the way: clicks there go to whatever is behind. */
@@ -249,7 +249,7 @@ function openWindow() {
   const byHand = () => {
     if (!win) return;
     const b = win.getBounds(), w = screen.getDisplayMatching(b).workArea;
-    if (big && (Math.abs(b.x - w.x) > 8 || Math.abs(b.y - w.y) > 8 || Math.abs(b.width - w.width) > 16 || Math.abs(b.height - w.height) > 16)) { big = memory.big = false; win.webContents.send('big', false); }
+    if (big && (Math.abs(b.x - w.x) > 8 || Math.abs(b.y - w.y) > 8 || Math.abs(b.width - w.width) > 16 || Math.abs(b.height - w.height) > 16)) { big = false; win.webContents.send('big', false); }
     keepPlace();
   };
   win.on('moved', byHand);
@@ -340,7 +340,7 @@ function listen() {
   ipcMain.handle('other', (e) => {
     const all = screen.getAllDisplays();
     if (!fromHim(e) || !win || compact || all.length < 2) return;
-    const here = screen.getDisplayMatching(win.getBounds()), next = all[(all.findIndex((d) => d.id === here.id) + 1) % all.length]!.workArea, b = memory.full ?? win.getBounds();
+    const here = screen.getDisplayMatching(win.getBounds()), next = all[(all.findIndex((d) => d.id === here.id) + 1) % all.length]!.workArea, b = memory.full ?? { width: 1280, height: 860 };
     const width = Math.min(b.width, next.width - 40), height = Math.min(b.height, next.height - 40);
     memory.full = { width, height, x: next.x + Math.round((next.width - width) / 2), y: next.y + Math.round((next.height - height) / 2) };
     place();
