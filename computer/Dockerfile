@@ -14,9 +14,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends weasyprint popp
   && rm -rf /var/lib/apt/lists/*
 # For his wallpaper and his icons
 RUN apt-get update && apt-get install -y --no-install-recommends hsetroot librsvg2-common && rm -rf /var/lib/apt/lists/*
+COPY look.py /opt/buddy/
+RUN python3 /opt/buddy/look.py && mkdir -p /home/buddy/Shared && chown buddy:buddy /home/buddy/Shared
+# The app puts the newest version of these in at each start. Here they are for a computer that runs elsewhere.
 COPY policies.json /etc/firefox/policies/policies.json
-COPY control.py browse.py guard.py start.sh openbox.xml menu.xml browser look.py user.js office.xcu /opt/buddy/
-RUN python3 /opt/buddy/look.py && chmod 755 /opt/buddy/start.sh /opt/buddy/browser && mkdir -p /home/buddy/Shared && chown buddy:buddy /home/buddy/Shared
+COPY control.py browse.py guard.py start.sh openbox.xml menu.xml browser user.js office.xcu /opt/buddy/
+RUN chmod 755 /opt/buddy/start.sh /opt/buddy/browser
 USER buddy
 WORKDIR /home/buddy
 EXPOSE 5900 7000

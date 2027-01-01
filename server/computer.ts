@@ -1,12 +1,33 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const FOLDER = resolve('computer'), NAME = 'buddy-computer';
+/** What is really installed: only a change here builds his computer again. Everything else is put in when it starts. */
+const INSTALLED = ['Dockerfile', 'look.py'];
+const PROGRAMS = ['start.sh', 'browser'];
+/** On Windows a file may have other line ends, which Linux can't run. */
+const words = (folder: string, f: string) => readFileSync(join(folder, f), 'utf8').replaceAll('\r\n', '\n');
+
+/** The name of his computer as it is installed. */
+export function imageTag(folder = FOLDER) {
+  const hash = createHash('sha256');
+  for (const f of INSTALLED) hash.update(f).update(words(folder, f));
+  return `buddy-computer:${hash.digest('hex').slice(0, 12)}`;
+}
+/** His own programs and settings, laid out like on his computer. */
+export function layOut(to: string, folder = FOLDER) {
+  for (const f of readdirSync(folder).filter((f) => !INSTALLED.includes(f) && !f.startsWith('.') && !f.startsWith('__')).sort()) {
+    const into = join(to, ...(f === 'policies.json' ? ['etc', 'firefox', 'policies'] : ['opt', 'buddy']));
+    mkdirSync(into, { recursive: true, mode: 0o755 });
+    writeFileSync(join(into, f), words(folder, f), { mode: PROGRAMS.includes(f) ? 0o755 : 0o644 });
+  }
+}
 
 export type ComputerState = { state: 'off' | 'preparing' | 'starting' | 'ready' | 'failed'; detail: string; screenKey?: string };
 /** Something that only happens after your yes. It is read from the page, never from what the AI says about it. */
@@ -59,10 +80,12 @@ export class Computer {
       await run('docker', ['rm', '-f', NAME]).catch(() => {});
       this.token = randomBytes(24).toString('hex');
       // No special rights, limited resources, and only reachable from this machine.
-      await run('docker', ['run', '-d', '--rm', '--name', NAME, '--hostname', 'buddy', '--cap-drop=ALL', '--security-opt=no-new-privileges',
+      await run('docker', ['create', '--rm', '--name', NAME, '--hostname', 'buddy', '--cap-drop=ALL', '--security-opt=no-new-privileges',
         '--pids-limit=600', '--memory=3g', '--cpus=2', '--shm-size=512m', '--add-host=host.docker.internal:127.0.0.1', '--add-host=gateway.docker.internal:127.0.0.1',
         '-v', 'buddy-home:/home/buddy', '-p', '127.0.0.1::5900', '-p', '127.0.0.1::7000', '-e', 'BUDDY_TOKEN', '-e', `TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone}`, '-e', `BUDDY_OFFSET=${posixZone(-new Date().getTimezoneOffset())}`, image],
         { env: { ...process.env, BUDDY_TOKEN: this.token } });
+      if (!this.env.COMPUTER_IMAGE) await this.fill();
+      await run('docker', ['start', NAME]);
       const port = async (inside: number) => Number((await run('docker', ['port', NAME, String(inside)])).stdout.trim().split('\n')[0]!.split(':').pop());
       this.ports = { screen: await port(5900), control: await port(7000) };
     }
@@ -75,20 +98,30 @@ export class Computer {
     this.status = { state: 'ready', detail: '', screenKey: this.token.slice(0, 8) };
   }
 
-  /** Builds the image once. The name changes with the files, so an update builds a new one. */
+  /** Puts today's programs in before he starts, so a change in them needs no new installation. They belong to root, so he can't change them. */
+  private async fill() {
+    const temp = mkdtempSync(join(tmpdir(), 'buddy-programs-'));
+    try {
+      layOut(temp);
+      await run('docker', ['cp', join(temp, 'opt', 'buddy') + '/.', `${NAME}:/opt/buddy/`]);
+      await run('docker', ['cp', join(temp, 'etc', 'firefox', 'policies', 'policies.json'), `${NAME}:/etc/firefox/policies/policies.json`]);
+    } finally { rmSync(temp, { recursive: true, force: true }); }
+  }
+
+  /** Installs his computer when it is new, or when what is installed on it has changed. */
   private async image() {
-    const hash = createHash('sha256');
-    for (const f of readdirSync(FOLDER).sort()) hash.update(f).update(readFileSync(join(FOLDER, f), 'utf8').replaceAll('\r\n', '\n'));
-    const tag = `buddy-computer:${hash.digest('hex').slice(0, 12)}`;
+    const tag = imageTag();
     if (await run('docker', ['image', 'inspect', tag]).then(() => true, () => false)) return tag;
-    this.status = { state: 'preparing', detail: 'Installing his computer, once only. This takes a few minutes.' };
+    const known = !!(await run('docker', ['image', 'ls', '-q', 'buddy-computer'])).stdout.trim();
+    const what = known ? 'Updating his computer' : 'Installing his computer, only this once';
+    this.status = { state: 'preparing', detail: known ? `${what}. His files and sign-ins stay.` : `${what}. This takes a few minutes.` };
     await new Promise<void>((done, fail) => {
       const p = spawn('docker', ['build', '--progress=plain', '-t', tag, FOLDER], { stdio: ['ignore', 'pipe', 'pipe'] });
       let last = '';
       for (const s of [p.stdout, p.stderr]) s.on('data', (d: Buffer) => {
         last = (last + d.toString()).slice(-1500);
         const step = [...last.matchAll(/\[\s*(\d+)\/(\d+)\]/g)].pop();
-        if (step) this.status = { state: 'preparing', detail: `Installing his computer, once only: step ${step[1]} of ${step[2]}` };
+        if (step) this.status = { state: 'preparing', detail: `${what}: step ${step[1]} of ${step[2]}` };
       });
       p.on('error', fail);
       p.on('exit', (code) => (code === 0 ? done() : fail(new Error(`docker build stopped:\n${last}`))));
