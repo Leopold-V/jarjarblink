@@ -10,14 +10,14 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 20
 const KEY = `ghs_${'a'.repeat(36)}`, HOME = 'http://localhost:5180', REPO = 'Leo/thing';
 /** Plays GitHub, and answers only to who may ask. */
 function github(more: Record<string, unknown> = {}) {
-  const g = { installed: true, wide: false, guarded: false, rules: [] as object[], asleep: false, known: true, rights: { contents: 'write', pull_requests: 'write', metadata: 'read' } as Record<string, string>, calls: [] as string[], conversion: { id: 77, slug: 'jarjarblink', pem: privateKey, owner: { id: 5, login: 'Leo' }, client_secret: 'SECRET1', webhook_secret: 'SECRET2' } as object, ...more };
+  const g = { installed: true, wide: false, guarded: false, rules: [] as object[], asleep: false, known: true, rights: { contents: 'write', pull_requests: 'write', metadata: 'read' } as Record<string, string>, may: { issues: 'write' } as Record<string, string>, calls: [] as string[], conversion: { id: 77, slug: 'jarjarblink', pem: privateKey, owner: { id: 5, login: 'Leo' }, client_secret: 'SECRET1', webhook_secret: 'SECRET2' } as object, ...more };
   const get = (async (url: string, init: RequestInit) => {
     const path = url.replace('https://api.github.com', ''), key = (init.headers as Record<string, string>).Authorization?.slice(7) ?? '', say = (status: number, data: unknown = {}) => new Response(JSON.stringify(data), { status });
     g.calls.push(`${init.method} ${path}`);
     const app = () => { const [h, b, s] = key.split('.'); return g.known && !!s && createVerify('RSA-SHA256').update(`${h}.${b}`).verify(publicKey, s, 'base64url') && JSON.parse(Buffer.from(b!, 'base64url').toString()).iss === '77'; };
     if (/^\/app-manifests\/[\w-]+\/conversions$/.test(path)) return say(201, g.conversion);
-    if (path === `/repos/${REPO}/installation`) return !app() ? say(401) : g.installed ? say(200, { id: 9, repository_selection: g.wide ? 'all' : 'selected', suspended_at: g.asleep ? 'x' : null }) : say(404);
-    if (path === '/app/installations/9/access_tokens') return app() ? say(201, { token: KEY, expires_at: new Date(Date.now() + 3_600_000).toISOString(), permissions: g.rights, repository_selection: 'selected', repositories: [{ full_name: REPO }] }) : say(401);
+    if (path === `/repos/${REPO}/installation`) return !app() ? say(401) : g.installed ? say(200, { id: 9, repository_selection: g.wide ? 'all' : 'selected', suspended_at: g.asleep ? 'x' : null, permissions: { ...g.rights, ...g.may } }) : say(404);
+    if (path === '/app/installations/9/access_tokens') return app() ? say(201, { token: KEY, expires_at: new Date(Date.now() + 3_600_000).toISOString(), permissions: { ...g.rights, ...(JSON.parse(String(init.body)).permissions.issues ? g.may : {}) }, repository_selection: 'selected', repositories: [{ full_name: REPO }] }) : say(401);
     if (path.toLowerCase() === `/repos/${REPO.toLowerCase()}`) return say(200, { full_name: REPO, default_branch: 'main' });
     if (key !== KEY) return say(404);
     if (path === '/users/jarjarblink%5Bbot%5D') return say(200, { id: 99, login: 'jarjarblink[bot]' });
@@ -38,8 +38,8 @@ describe('his own account on GitHub', () => {
   it('goes from a press in the settings to a working account', async () => {
     const { a, b, path, state } = await made();
     const first = await a.visit(at(path)), manifest = JSON.parse(/name="manifest" value="([^"]*)"/.exec(first.body)![1]!.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)));
-    expect(manifest).toMatchObject({ name: 'Jarjarblink for Leo', public: false, default_events: [], default_permissions: { contents: 'write', pull_requests: 'write' }, redirect_url: `${HOME}/github/back` });
-    expect(Object.keys(manifest.default_permissions)).toHaveLength(2);
+    expect(manifest).toMatchObject({ name: 'Jarjarblink for Leo', public: false, default_events: [], default_permissions: { contents: 'write', pull_requests: 'write', issues: 'write' }, redirect_url: `${HOME}/github/back` });
+    expect(Object.keys(manifest.default_permissions)).toHaveLength(3);
     const back = await a.visit(at(`/github/back?code=abcdefghijkl&state=${state}`));
     expect([back.code, back.headers.Location]).toEqual([302, 'https://github.com/apps/jarjarblink/installations/new']);
     expect(await a.look()).toMatchObject({ stage: 'ready', repository: REPO, account: 'jarjarblink', guarded: false, wide: false });
@@ -84,6 +84,10 @@ describe('his own account on GitHub', () => {
     expect((await ready({ rules: [{ type: 'deletion' }] })).guarded).toBe(false);
     expect((await ready({ rules: [{ type: 'pull_request' }] })).guarded).toBe(true);
     expect((await ready({ wide: true })).wide).toBe(true);
+    expect((await ready({})).issues).toBe(true);
+    // An account from before issues goes on working, and says what it lacks.
+    expect(await ready({ may: {} })).toMatchObject({ stage: 'ready', issues: false, rights: 'https://github.com/settings/apps/jarjarblink/permissions', agree: 'https://github.com/settings/installations/9' });
+    expect(await ready({ may: { issues: 'read' } })).toMatchObject({ stage: 'ready', issues: false });
   });
   it('does nothing in a browser, and forgets the key when you disconnect', async () => {
     const none = new Account(null, HOME, 'J', github().get);

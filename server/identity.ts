@@ -1,5 +1,5 @@
 import { createPrivateKey, createSign, randomBytes, timingSafeEqual } from 'node:crypto';
-import { RIGHTS, repository, setup, tokens, type Grant, type Repository, type Setup, type Tokens } from './github.ts';
+import { MORE, RIGHTS, repository, setup, tokens, type Grant, type Repository, type Setup, type Tokens } from './github.ts';
 
 /**
  * His own account on GitHub: an app that belongs to you, made with two presses on GitHub's own pages.
@@ -9,7 +9,7 @@ import { RIGHTS, repository, setup, tokens, type Grant, type Repository, type Se
 export interface Safe { save(text: string): Promise<void>; load(): Promise<string | null>; clear(): Promise<void> }
 type Kept = { repository: string; id: number; slug: string; pem: string; owner: { id: number; login: string } };
 /** off: no account yet. made: he has one, but is not let into the project. wrong: it is there but does not work, and `why` says what to do. */
-export type Identity = { stage: 'nowhere' | 'off' | 'made' | 'ready' | 'wrong'; repository: string; account?: string; why?: string; install?: string; manage?: string; /** the main branch has rules on GitHub. null: could not be seen */ guarded?: boolean | null; /** he was let into all projects, not only this one */ wide?: boolean };
+export type Identity = { stage: 'nowhere' | 'off' | 'made' | 'ready' | 'wrong'; repository: string; account?: string; why?: string; install?: string; manage?: string; /** the main branch has rules on GitHub. null: could not be seen */ guarded?: boolean | null; /** he was let into all projects, not only this one */ wide?: boolean; /** may he open issues? An account from before issues has to be given that right first */ issues?: boolean; /** where you give it, and where you then agree to it */ rights?: string; agree?: string };
 
 const API = 'https://api.github.com', HOUR = 60 * 60_000;
 export class NotNow extends Error {}
@@ -54,7 +54,7 @@ export class Account {
   private now: () => number;
   private going: { state: string; repository: string; until: number } | null = null;
   private kept: Promise<Kept | null> | null = null;
-  private key: { app: number; until: number; token: string } | null = null;
+  private key: { app: number; until: number; issues: boolean; token: string } | null = null;
   private bot: { app: number; id: number; login: string } | null = null;
   /** What could not be kept or made, said once more in the settings */
   private last = '';
@@ -95,7 +95,7 @@ export class Account {
     if (!g) return old();
     if (url.pathname === '/github/new') {
       const nonce = randomBytes(16).toString('base64');
-      const manifest = { name: appName(this.name, g.repository), url: `https://github.com/${g.repository}`, description: 'An AI colleague who suggests changes. He cannot approve anything himself.', redirect_url: `${this.home}/github/back`, setup_url: `${this.home}/github/done`, public: false, default_permissions: { contents: RIGHTS.contents, pull_requests: RIGHTS.pull_requests }, default_events: [] };
+      const manifest = { name: appName(this.name, g.repository), url: `https://github.com/${g.repository}`, description: 'An AI colleague who suggests changes. He cannot approve anything himself.', redirect_url: `${this.home}/github/back`, setup_url: `${this.home}/github/done`, public: false, default_permissions: { contents: MORE.contents, pull_requests: MORE.pull_requests, issues: MORE.issues }, default_events: [] };
       return page(200, 'On to GitHub', 'There you confirm his name.', `<form method="post" action="https://github.com/settings/apps/new?state=${g.state}"><input type="hidden" name="manifest" value="${html(JSON.stringify(manifest))}"><button>Continue</button></form><script nonce="${nonce}">document.forms[0].submit()</script>`, `script-src 'nonce-${nonce}'; form-action https://github.com`);
     }
     if (url.pathname !== '/github/back') return old();
@@ -121,24 +121,24 @@ export class Account {
   }
   private async place(k: Kept) {
     const r = await this.ask(`/repos/${k.repository}/installation`, note(k.id, k.pem, this.now()));
-    return { status: r.status, id: r.data?.id as number, wide: r.data?.repository_selection === 'all', asleep: !!r.data?.suspended_at };
+    return { status: r.status, id: r.data?.id as number, wide: r.data?.repository_selection === 'all', asleep: !!r.data?.suspended_at, issues: r.data?.permissions?.issues === 'write' };
   }
   /** For the connector. Every key is checked again by `tokens`. */
-  async access(known?: Awaited<ReturnType<Account['place']>>): Promise<{ who: Setup; keys: Tokens }> {
+  async access(known?: Awaited<ReturnType<Account['place']>>): Promise<{ who: Setup; keys: Tokens; issues: boolean }> {
     const k = this.safe && (await this.mine());
     if (!k) throw new NotNow('He has no account on GitHub yet.');
     const at = known ?? (await this.place(k));
     if (at.status !== 200 || at.asleep || !Number.isSafeInteger(at.id)) throw new NotNow('He is not let into the project.');
-    const fresh = tokens(repository(k.repository), (ask) => this.mint(k, at.id, ask), this.now);
+    const fresh = tokens(repository(k.repository), (ask) => this.mint(k, at.id, ask), this.now, at.issues ? MORE : RIGHTS);
     // Good for an hour. Making a new one for every question made everything slow.
     const keys: Tokens = Object.freeze({ token: async () => {
-      if (!this.key || this.key.app !== k.id || this.now() > this.key.until) this.key = { app: k.id, until: this.now() + 45 * 60_000, token: await fresh.token() };
+      if (!this.key || this.key.app !== k.id || this.key.issues !== at.issues || this.now() > this.key.until) this.key = { app: k.id, until: this.now() + 45 * 60_000, issues: at.issues, token: await fresh.token() };
       return this.key.token;
     } });
     const key = await keys.token();
     // His number never changes.
     if (this.bot?.app !== k.id) { const { data } = await this.ask(`/users/${encodeURIComponent(`${k.slug}[bot]`)}`, key); this.bot = { app: k.id, id: data?.id, login: data?.login }; }
-    return { who: setup({ repository: k.repository, bot: { id: this.bot.id, login: this.bot.login }, owner: k.owner }), keys };
+    return { who: setup({ repository: k.repository, bot: { id: this.bot.id, login: this.bot.login }, owner: k.owner }), keys, issues: at.issues };
   }
   /** The project he has an account for, without asking GitHub. */
   async project(): Promise<string | null> { return this.safe ? this.mine().then((k) => k?.repository ?? null, () => null) : null; }
@@ -163,7 +163,7 @@ export class Account {
         if (branch.data?.protected === true || (Array.isArray(rules.data) && rules.data.some((r: any) => r?.type === 'pull_request'))) guarded = true;
         else if (branch.data?.protected === false && Array.isArray(rules.data)) guarded = false;
       }
-      return { ...base, stage: 'ready', guarded, wide: at.wide };
+      return { ...base, stage: 'ready', guarded, wide: at.wide, issues: at.issues, rights: `https://github.com/settings/apps/${k.slug}/permissions`, agree: `https://github.com/settings/installations/${at.id}` };
     } catch (e) { return { ...base, stage: 'wrong', why: e instanceof NotNow ? e.message : 'GitHub gave him other rights than he should have. Disconnect him and start again.' }; }
   }
 

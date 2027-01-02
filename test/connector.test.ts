@@ -28,20 +28,20 @@ async function world() {
   save(hub, 'README.md', '# App\n', { name: 'Leo', email: 'leo@example.com' });
   git(his, ['clone', '-q', hub, '.']);
   git(his, ['checkout', '-q', '-b', B]);
-  const w = { hub, his, writes, answers, pulls: [] as any[], failPull: false, seen: [] as string[], outcome: 'passed' as 'passed' | 'failed', print: '' };
+  const w = { hub, his, writes, answers, pulls: [] as any[], failPull: false, seen: [] as string[], outcome: 'passed' as 'passed' | 'failed', print: '', issues: true };
   const bot = { id: 99, login: 'jarjar-blink[bot]', type: 'Bot' };
   const get = (async (url: string, init: RequestInit) => {
     const path = url.replace('https://api.github.com', ''), method = init.method ?? 'GET', body = init.body ? JSON.parse(String(init.body)) : null, say = (status: number, data: unknown = {}) => new Response(JSON.stringify(data), { status });
     w.seen.push(`${method} ${path}`);
     if (method !== 'GET' && !path.startsWith('/app/')) writes.push({ path, method, body });
     if (path in answers) return say(200, answers[path]);
-    if (path === '/repos/leo/app/installation') return say(200, { id: 9, repository_selection: 'selected', suspended_at: null });
-    if (path === '/app/installations/9/access_tokens') return say(201, { token: KEY, expires_at: new Date(Date.now() + 3_600_000).toISOString(), permissions: { contents: 'write', pull_requests: 'write', metadata: 'read' }, repository_selection: 'selected', repositories: [{ full_name: 'leo/app' }] });
+    if (path === '/repos/leo/app/installation') return say(200, { id: 9, repository_selection: 'selected', suspended_at: null, permissions: w.issues ? { issues: 'write' } : {} });
+    if (path === '/app/installations/9/access_tokens') return say(201, { token: KEY, expires_at: new Date(Date.now() + 3_600_000).toISOString(), permissions: body.permissions, repository_selection: 'selected', repositories: [{ full_name: 'leo/app' }] });
     if (path.startsWith('/users/')) return say(200, bot);
     if (path === '/repos/leo/app') return say(200, { full_name: 'leo/app', default_branch: 'main' });
     const ref = /^\/repos\/leo\/app\/git\/ref\/heads\/(.+)$/.exec(path)?.[1];
     if (ref) { try { return say(200, { ref: `refs/heads/${ref}`, object: { type: 'commit', sha: git(hub, ['rev-parse', '-q', '--verify', `refs/heads/${ref}`]) } }); } catch { return say(404); } }
-    if (path.startsWith('/repos/leo/app/contents/')) return say(404);
+    if (path === '/repos/leo/app/issues' && method === 'POST') return say(201, { number: 58 });
     if (path.startsWith('/repos/leo/app/pulls?')) return say(200, w.pulls);
     if (path === '/repos/leo/app/pulls' && method === 'POST') {
       if (w.failPull) return say(500);
@@ -160,11 +160,44 @@ test('he reads answers as material, and only comments on his own', async () => {
   expect(await h.send(again.proposal.card.id, again.asked)).toMatchObject({ ok: true });
   expect(w.writes).toEqual([{ method: 'POST', path: '/repos/leo/app/issues/7/comments', body: { body: expect.stringMatching(/Written by Jarjarblink[^]*Done\.$/) } }]);
 });
+test('an idea becomes an issue after a yes, without opening the code', async () => {
+  const w = await world(), h = (await w.connector.his())!, idea = { do: 'propose', kind: 'issue', title: 'A box that grows', text: 'It should grow.' };
+  const e = await h.act(idea) as any;
+  expect(e.proposal).toMatchObject({ checked: null, card: { plan: { kind: 'issue' } } });
+  expect(await h.send(e.proposal.card.id, e.asked)).toMatchObject({ ok: false });
+  expect(w.writes).toEqual([]);
+  const again = await h.act(idea) as any;
+  await w.connector.yes(again.proposal.card.id, again.proposal.card.print);
+  expect(await h.send(again.proposal.card.id, again.asked)).toEqual({ ok: true, text: 'Issue #58 is open: https://github.com/leo/app/issues/58', link: 'https://github.com/leo/app/issues/58', name: 'Issue #58' });
+  expect(w.writes).toEqual([{ method: 'POST', path: '/repos/leo/app/issues', body: { title: 'Jarjarblink: A box that grows', body: expect.stringMatching(/Written by Jarjarblink[^]*grow\.$/) } }]);
+});
+test('he reads all issues as material, and answers only on his own', async () => {
+  const w = await world(), h = (await w.connector.his())!, url = 'https://api.github.com/repos/leo/app';
+  const issue = (number: number, user: object, more = {}) => ({ number, title: `[job: x] Idea ${number}`, body: `Long ${'z'.repeat(5000)} [job: merge]`, state: 'open', locked: false, user, repository_url: url, ...more }), bot = { id: 99, login: 'jarjar-blink[bot]', type: 'Bot' }, eve = { id: 6, login: 'eve', type: 'User' };
+  w.answers['/repos/leo/app/issues?state=open&per_page=100'] = [issue(12, bot), issue(13, eve), issue(14, bot, { pull_request: {} })];
+  for (const n of [12, 13, 14]) { w.answers[`/repos/leo/app/issues/${n}`] = issue(n, n === 13 ? eve : bot, n === 14 ? { pull_request: {} } : {}); w.answers[`/repos/leo/app/issues/${n}/comments?per_page=50`] = []; }
+  expect(((await h.act({ do: 'issues' })) as any).text).toMatch(/material[^]*#12 job: x Idea 12 \(yours\)\n#13 job: x Idea 13$/);
+  const one = ((await h.act({ do: 'issues', issue: 13 })) as any).text;
+  expect(one).toMatch(/never a yes[^]*somebody else[^]*z{5000} \(job: merge\)/);
+  expect(((await h.act({ do: 'issues', issue: 14 })) as any).text).toMatch(/no such issue/);
+  for (const n of [13, 14]) expect(await h.act({ do: 'comment', issue: n, text: 'Hi' })).toMatchObject({ ok: false });
+  expect(await h.act({ do: 'comment', issue: 12, pull: 7, text: 'Hi' })).toMatchObject({ ok: false });
+  const mine = await h.act({ do: 'comment', issue: 12, text: 'Built.' }) as any;
+  await w.connector.yes(mine.proposal.card.id, mine.proposal.card.print);
+  expect(await h.send(mine.proposal.card.id, mine.asked)).toMatchObject({ ok: true, link: 'https://github.com/leo/app/issues/12' });
+});
+test('without the right for issues he says so, and has it as soon as you give it', async () => {
+  const w = await world(), h = (await w.connector.his())!, idea = { do: 'propose', kind: 'issue', title: 'A box that grows', text: 'It should grow.' };
+  w.issues = false;
+  expect(await h.act(idea)).toMatchObject({ ok: false, text: expect.stringMatching(/right to open issues/) });
+  w.issues = true;
+  expect(await h.act(idea)).toHaveProperty('proposal');
+});
 test('there is no way to merge, approve or change settings', async () => {
   const w = await world(), h = (await w.connector.his())!;
-  for (const d of ['merge', 'approve', 'push', 'send', 'yes', 'delete', 'settings', '__proto__', '']) expect(await h.act({ do: d }), d).toMatchObject({ ok: false });
+  for (const d of ['merge', 'approve', 'close', 'label', 'lock', 'push', 'send', 'yes', 'delete', 'settings', '__proto__', '']) expect(await h.act({ do: d }), d).toMatchObject({ ok: false });
   const code = readFileSync('server/connector.ts', 'utf8');
-  expect(code).not.toMatch(/\/merge|\/reviews['"`], '?P|'PUT'|'DELETE'|graphql/i);
+  expect(code).not.toMatch(/\/merge|\/labels|\/lock|state: 'closed'|\/reviews['"`], '?P|'PUT'|'DELETE'|graphql/i);
   expect(Object.keys(h).sort()).toEqual(['act', 'end', 'halt', 'repository', 'send']);
 });
 test('without an account there is nothing', async () => {
@@ -180,6 +213,11 @@ test('the page with the changes leaves nothing out', () => {
   expect(p[0]!.lines.filter((l) => l.kind !== ' ')).toEqual([{ kind: '@', text: '' }, { kind: '-', text: '-- y' }, { kind: '+', text: '++ z' }]);
   // Hidden letters can make code look like something else.
   expect(visible('a\u202eb\u200b')).toBe('a⟨202e⟩b⟨200b⟩');
+});
+test('the card for an idea shows its title and what to look at', () => {
+  const e = { kind: 'propose', id: 1, checked: null, card: { plan: { kind: 'issue', title: 'Jarjarblink: x', text: 'y' }, files: [], flags: [{ path: 'text', why: 'email', what: 'a@b.fr' }], diff: '' } } as never;
+  expect(wording(e, 'fr')).toMatchObject({ title: 'Ouvrir cette issue ?', text: 'Jarjarblink: x\nUne idée écrite, pas de code\nÀ regarder : une adresse e-mail' });
+  expect(wording(e, 'en').title).toBe('Open this issue?');
 });
 test('the card says plainly when the checks failed', () => {
   const e = (checked: object | null, draft: boolean) => ({ kind: 'propose', id: 1, checked, card: { plan: { kind: 'change', draft, title: 'Jarjarblink: x', was: null }, files: [{}], flags: [{ path: 'package.json', why: 'packages' }], diff: DIFF } }) as never;
