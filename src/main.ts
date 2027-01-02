@@ -19,6 +19,7 @@ import { KeptGuides } from './guides.ts';
 import { Guide } from './show.ts';
 import { covers, small, StepWatch } from './steps.ts';
 import { moment, Reminders, when, type Reminder } from './reminders.ts';
+import { sayPulls, type PullNews } from './pulls.ts';
 import { Notes } from './memory.ts';
 import { belongs, Facts, Hands, Lips, Posture, Smile } from './person.ts';
 import { Grab, Manners, Presence, Swing } from './presence.ts';
@@ -31,8 +32,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLTextAreaElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
 const LINES = {
-  en: { keep: 'Shall I remember how this goes, so I can show you again another day?', keepTitle: 'Keep this guide?', keepWhat: 'I write down the steps, not what you typed.', kept: "Kept. Ask me to show you again whenever you like.", unkept: "I couldn't write that down, so I haven't kept it.", share: 'Share your whole screen first, then I can show you.', may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', hands: 'For you', copy: 'Copy', copied: 'Copied', ok: 'Got it', later: 'In 10 minutes', answer: 'Answer', look: 'See his screen', changes: 'See every change', yourAnswer: 'Your answer', text: 'Text', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
-  fr: { keep: "Je retiens comment on fait, pour te le remontrer un autre jour ?", keepTitle: 'Garder ce guide ?', keepWhat: "Je note les étapes, pas ce que tu as tapé.", kept: "C'est noté. Demande-moi de te le remontrer quand tu veux.", unkept: "Je n'ai pas réussi à le noter, donc je n'ai rien gardé.", share: "Partage d'abord tout ton écran, et je pourrai te montrer.", may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', press: "Pour ça, appuie sur le bouton, s'il te plaît. J'ai pu mal entendre.", sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', hands: 'Pour toi', copy: 'Copier', copied: 'Copié', ok: 'Compris', later: 'Dans 10 minutes', answer: 'Répondre', look: 'Voir son écran', changes: 'Tout voir', yourAnswer: 'Ta réponse', text: 'Texte', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
+  en: { keep: 'Shall I remember how this goes, so I can show you again another day?', keepTitle: 'Keep this guide?', keepWhat: 'I write down the steps, not what you typed.', kept: "Kept. Ask me to show you again whenever you like.", unkept: "I couldn't write that down, so I haven't kept it.", share: 'Share your whole screen first, then I can show you.', may: 'Do you want me to look at that?', hello: 'Good to see you. What are we working on?', there: 'Good to see you.', back: 'Welcome back.', cant: "I can't open that kind of file yet.", big: 'That file is too large for me.', noted: 'Noted.', yes: 'Yes', no: 'No', press: 'For this one, please press the button. I might have misheard.', sample: 'This is how I sound now.', off: "My computer didn't start, so I couldn't do that one.", docker: 'My computer needs Docker, and it is not running. Start Docker Desktop, then ask me again.', reminds: 'Reminder', pulls: 'News from your pull requests', hands: 'For you', copy: 'Copy', copied: 'Copied', ok: 'Got it', later: 'In 10 minutes', answer: 'Answer', look: 'See his screen', changes: 'See every change', yourAnswer: 'Your answer', text: 'Text', asks: 'He has a question', done: 'He is done', trouble: 'It did not work out', show: '(I am holding something up to the camera. Look, then say in one sentence what is useful about it for our work, or ask one short question. If it is nothing in particular, say so briefly.)' },
+  fr: { keep: "Je retiens comment on fait, pour te le remontrer un autre jour ?", keepTitle: 'Garder ce guide ?', keepWhat: "Je note les étapes, pas ce que tu as tapé.", kept: "C'est noté. Demande-moi de te le remontrer quand tu veux.", unkept: "Je n'ai pas réussi à le noter, donc je n'ai rien gardé.", share: "Partage d'abord tout ton écran, et je pourrai te montrer.", may: 'Tu veux que je regarde ?', hello: 'Content de te voir. On travaille sur quoi ?', there: 'Content de te voir.', back: 'Bon retour.', cant: 'Je ne sais pas encore ouvrir ce type de fichier.', big: 'Ce fichier est trop lourd pour moi.', noted: "C'est noté.", yes: 'Oui', no: 'Non', press: "Pour ça, appuie sur le bouton, s'il te plaît. J'ai pu mal entendre.", sample: 'Voilà comment je parle maintenant.', off: "Mon ordinateur n'a pas démarré, alors je n'ai pas pu m'en occuper.", docker: "Mon ordinateur a besoin de Docker, et il n'est pas lancé. Démarre Docker Desktop, puis redemande-moi.", reminds: 'Rappel', pulls: 'Nouvelles de tes pull requests', hands: 'Pour toi', copy: 'Copier', copied: 'Copié', ok: 'Compris', later: 'Dans 10 minutes', answer: 'Répondre', look: 'Voir son écran', changes: 'Tout voir', yourAnswer: 'Ta réponse', text: 'Texte', asks: 'Il a une question', done: 'Il a fini', trouble: 'Ça n’a pas marché', show: '(Je montre quelque chose à la caméra. Regarde, puis dis en une phrase ce qui est utile pour notre travail, ou pose une seule question courte. Si ce n’est rien de particulier, dis-le brièvement.)' },
 };
 const PROBLEMS: Record<string, string> = {
   no_key: 'I have no Nebius key yet. Add NEBIUS_API_KEY to the .env file and restart.',
@@ -1175,7 +1176,7 @@ function carry(el: HTMLElement, name: string) {
 }
 
 /* ---------- news from his work: it stays until you have seen it ---------- */
-type News = { kind: 'hand' | 'ask' | 'done' | 'failed' | 'remind' | 'needs' | 'keep'; text: string; files: string[]; since: number; needs?: Needs; /** To copy */ copy?: string };
+type News = { kind: 'hand' | 'ask' | 'done' | 'failed' | 'remind' | 'needs' | 'keep' | 'pull'; text: string; files: string[]; since: number; needs?: Needs; /** To copy */ copy?: string };
 /** These wait for you, so he can't go on without an answer. */
 const waits = (n: News | null) => n?.kind === 'ask' || n?.kind === 'needs';
 let news: News | null = null;
@@ -1190,7 +1191,7 @@ function tell(kind: News['kind'], text: string, files: string[], needs?: Needs, 
   else showNews(fresh);
   window.buddyApp?.news(newsTitle(fresh), settings.notify ? text : null, mouth.muted);
 }
-const newsTitle = (n: News) => (n.needs ? wording(n.needs, lang).title : ({ needs: '', hand: LINES[lang].hands, keep: LINES[lang].keepTitle, ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds })[n.kind]);
+const newsTitle = (n: News) => (n.needs ? wording(n.needs, lang).title : ({ needs: '', hand: LINES[lang].hands, keep: LINES[lang].keepTitle, ask: LINES[lang].asks, done: LINES[lang].done, failed: LINES[lang].trouble, remind: LINES[lang].reminds, pull: LINES[lang].pulls })[n.kind]);
 function showNews(n: News) {
   news = n;
   $('news').dataset.kind = n.kind;
@@ -1701,6 +1702,31 @@ async function remind(x: Reminder) {
   wroteAt = -Infinity;
   page.add('hushed');
   page.remove('telling');
+}
+
+/* ---------- news from his pull requests: the server looks, this window tells it once ---------- */
+let pullTelling = false;
+setInterval(() => void pullNews(), 30_000);
+void pullNews();
+async function pullNews() {
+  if (pullTelling || current) return;
+  pullTelling = true;
+  try {
+    const r = await fetch('/api/github/news', { headers: { 'X-Buddy': '1' } });
+    const found = r.ok ? ((await r.json()) as { news: PullNews[] }).news : [];
+    if (!found.length || current) return;
+    const text = sayPulls(found, lang);
+    sounds.play('ask', settings.ring);
+    tell('pull', text, []);
+    // Shown on its card, so it counts as told: it is not said again after a restart.
+    await fetch('/api/github/news/heard', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Buddy': '1' }, body: JSON.stringify({ ids: found.map((n) => n.id) }) }).catch(() => {});
+    page.add('telling');
+    log('event', 'News from a pull request');
+    await remarkAloud(text, found.some((n) => n.kind === 'merged') ? 'happy' : 'curious');
+    wroteAt = -Infinity;
+    page.add('hushed');
+    page.remove('telling');
+  } catch { /* no news is not a problem to announce */ } finally { pullTelling = false; }
 }
 
 /* ---------- his memory ---------- */

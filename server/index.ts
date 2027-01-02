@@ -13,6 +13,7 @@ import { Job, keptFailure } from './job.ts';
 import { buildTidy, Guides, isShown, parseTidy } from './guides.ts';
 import { readGuide } from '../src/guide.ts';
 import { Connector } from './connector.ts';
+import { PullWatch } from './pulls.ts';
 import { Account, NotNow, type Safe } from './identity.ts';
 import { hearingState, Listener } from './listen.ts';
 import { applyLearned, buildLearn, apply, isChange, Memory, shorten } from './memory.ts';
@@ -53,6 +54,9 @@ const wish = (what: 'save' | 'load' | 'clear', text?: string) => new Promise<str
 const safe: Safe | null = inApp ? { save: async (t) => { await wish('save', t); }, load: () => wish('load'), clear: async () => { await wish('clear'); } } : null;
 const account = new Account(safe, `http://localhost:${port}`, name);
 const connector = new Connector(account, join(dirname(memory.file), 'repository'));
+/** News from his pull requests, looked for calmly while the app is open, never during a job. It starts nothing by itself. */
+const pullNews = new PullWatch(join(dirname(memory.file), 'pull-requests.json'), (remembered) => connector.look(remembered), () => !!job && !job.over);
+pullNews.start();
 /** The project this folder comes from, as a first guess. */
 const origin = async () => /url = (?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\s*$/im.exec(await readFile('.git/config', 'utf8').catch(() => ''))?.[1] ?? '';
 
@@ -194,8 +198,19 @@ async function identity(req: IncomingMessage, res: ServerResponse) {
   const body = req.method === 'POST' ? await readBody(req, 1000).catch(() => null) : null;
   try {
     if (body && req.url === '/api/github/begin') return json(res, 200, { open: await account.begin(body.project) });
-    if (body && req.url === '/api/github/disconnect') { job?.stop(); await connector.forget(); await account.disconnect(); return json(res, 200, {}); }
+    if (body && req.url === '/api/github/disconnect') { job?.stop(); await connector.forget(); await pullNews.forget(); await account.disconnect(); return json(res, 200, {}); }
   } catch (e) { return json(res, 409, { why: e instanceof NotNow ? e.message : 'That did not work.' }); }
+  json(res, 400, { code: 'bad_request' });
+}
+
+/** News from his pull requests, for the window to show once. Only the window asks, and only it can say it has seen them. */
+async function news(req: IncomingMessage, res: ServerResponse) {
+  if (req.url === '/api/github/news' && req.method === 'GET') return json(res, 200, { news: await pullNews.pending() });
+  const body = req.method === 'POST' ? await readBody(req, 20_000).catch(() => null) : null;
+  if (req.url === '/api/github/news/heard' && Array.isArray(body?.ids) && body.ids.length <= 200 && body.ids.every((id: unknown) => typeof id === 'string' && id.length <= 200)) {
+    await pullNews.heard(body.ids);
+    return json(res, 200, {});
+  }
   json(res, 400, { code: 'bad_request' });
 }
 
@@ -314,6 +329,7 @@ server.on('request', (req, res) => {
     if (req.url.startsWith('/api/computer') || req.url.startsWith('/api/job'))
       return void desk(req, res, new URL(req.url, 'http://localhost')).catch((e) => { console.error('Computer:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 502, { code: 'failed' }); });
     if (req.url.startsWith('/api/memory')) return void remember(req, res).catch((e) => { console.error('His notes:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 500, { code: 'failed' }); });
+    if (req.url.startsWith('/api/github/news')) return void news(req, res).catch(() => { if (!res.headersSent) json(res, 500, { code: 'failed' }); });
     if (req.url.startsWith('/api/github')) return void identity(req, res).catch(() => { if (!res.headersSent) json(res, 500, { code: 'failed' }); });
     if (req.url.startsWith('/api/guides')) return void keep(req, res).catch((e) => { console.error('His guides:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 500, { code: 'failed' }); });
     if (req.url === '/api/speak' && req.method === 'POST') return void say(req, res);
@@ -359,7 +375,7 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, leave);
-function leave() { job?.stop(); void computer.stop().finally(() => process.exit(0)); }
+function leave() { job?.stop(); pullNews.stop(); void computer.stop().finally(() => process.exit(0)); }
 // The desktop app runs this file as a helper: it says when to stop, and is told when he is ready.
 process.parentPort?.on('message', (e) => {
   if (e.data === 'stop') return leave();
