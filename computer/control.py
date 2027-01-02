@@ -23,7 +23,6 @@ APPS = {
     "sheet": ["soffice", "--norestore", "--nologo", "--calc"],
     "document": ["soffice", "--norestore", "--nologo", "--writer"],
     "slides": ["soffice", "--norestore", "--nologo", "--impress"],
-    "terminal": ["xterm", "-fa", "DejaVu Sans Mono", "-fs", "11", "-geometry", "120x36"],
 }
 browser = Browser(APPS["browser"])
 guard = Guard(browser)
@@ -49,7 +48,8 @@ def move(a):
 
 def shared(name):
     clean = Path(name).name
-    if not clean or clean.startswith("."):
+    # A .desktop file is a program: opening it would run whatever it says.
+    if not clean or clean.startswith(".") or clean.lower().endswith(".desktop"):
         raise ValueError("bad name")
     return SHARED / clean
 
@@ -71,6 +71,21 @@ def office(file, kind, folder, *more):
 
 
 MADE = set()
+# A page may use pictures of its own folder and of the web. It may not put other files of this computer in the PDF, such as what his browser keeps.
+PAPER = """
+import sys, pathlib, urllib.request
+page, out, shared = sys.argv[1:]
+own = pathlib.Path(shared).resolve()
+# Here every file passes, whichever part of the page asks for it: pictures, styles and attachments.
+real = urllib.request.FileHandler.file_open
+def file_open(self, asked):
+    if own not in pathlib.Path(urllib.request.url2pathname(asked.selector)).resolve().parents:
+        raise urllib.request.URLError("outside the Shared folder")
+    return real(self, asked)
+urllib.request.FileHandler.file_open = file_open
+import weasyprint
+weasyprint.HTML(filename=page).write_pdf(out)
+"""
 
 
 def make(file, kind):
@@ -81,7 +96,7 @@ def make(file, kind):
     with tempfile.TemporaryDirectory() as folder:
         if kind == "pdf" and source in (".html", ".htm"):
             out = Path(folder) / target.name
-            done = subprocess.run(["weasyprint", "--quiet", str(file), str(out)], capture_output=True, timeout=90)
+            done = subprocess.run(["python3", "-I", "-c", PAPER, str(file), str(out), str(SHARED)], capture_output=True, timeout=90)
             if done.returncode:
                 raise ValueError("the PDF could not be made: " + done.stderr.decode("utf-8", "replace")[-200:])
         elif kind == "pdf" and source in OFFICE:
@@ -265,6 +280,8 @@ def act(a):
     gate = guard.check(a, point({"x": a["to_x"], "y": a["to_y"]} if kind == "drag" else a) if "x" in a and "y" in a else None)
     if gate and a.get("allowed") != gate["id"]:
         return {"gate": gate}
+    if kind in ("go", "tap", "fill", "down", "up", "find", "tab", "back", "see", "signin") or kind == "open":
+        tuck()
     if kind == "signin":
         return {"signin": guard.form()}
     if kind in ("click", "double_click", "right_click"):
@@ -389,6 +406,25 @@ def liftable(address, home=Path.home()):
 lifted = []
 
 
+TALK = Path("/tmp/terminal.txt")
+# Commands run in a container of their own. This window only shows them, so nothing typed in it goes anywhere.
+WINDOW = ["xterm", "-T", "Terminal", "-fa", "DejaVu Sans Mono", "-fs", "11", "-sl", "3000", "-b", "14", "-bg", "#0c0e17", "-fg", "#d9def0", "-cr", "#0c0e17", "-e", "tail", "-n", "300", "-F", str(TALK)]
+
+
+def talk(text):
+    # Only plain letters: other signs could give this window orders.
+    plain = "".join(c if c in "\n\t" or c.isprintable() else "" for c in text.replace("\r\n", "\n").replace("\r", "\n"))[:20_000]
+    with open(TALK, "a", encoding="utf-8") as f:
+        f.write(plain)
+    if subprocess.run(["xdotool", "search", "--class", "XTerm", "windowactivate"], capture_output=True, timeout=10).returncode:
+        subprocess.Popen(WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def tuck():
+    """His browser comes back in front of it."""
+    subprocess.run(["xdotool", "search", "--onlyvisible", "--class", "XTerm", "windowminimize"], capture_output=True, timeout=10)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -439,6 +475,9 @@ class Handler(BaseHTTPRequestHandler):
                 with private:
                     done = act(json.loads(self.rfile.read(size)))
                 return self.reply(200, {"ok": True, **(done if isinstance(done, dict) else {"text": done})})
+            if method == "POST" and path == "/terminal":
+                talk(str(json.loads(self.rfile.read(size))["text"]))
+                return self.reply(200, {"ok": True})
             if method == "POST" and path == "/signout":
                 with private:
                     browser.wipe()

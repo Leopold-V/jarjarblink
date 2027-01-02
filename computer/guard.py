@@ -381,7 +381,8 @@ class Guard:
                     break
                 time.sleep(.25)
             if "xterm" in active:
-                return self.gate({"kind": "terminal", "label": "", "about": []}, "", "terminal")
+                # A terminal on this desktop would reach his sign-ins. His own is elsewhere, and this window only shows what he does there.
+                raise ValueError('nothing can be typed here: use {"action":"run","command":"..."}')
             if "firefox" not in active:
                 return None
             if TOOLS.match(keys):
