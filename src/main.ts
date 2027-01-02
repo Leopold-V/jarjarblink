@@ -204,11 +204,16 @@ async function say(text: string, mood: Mood | null, begins: () => void = () => {
 /** Jobs that wait until he is done with this one */
 const line: string[] = [];
 let queued: string | null = null, whyOff = '';
-/** Starts a job, or adds to the one he is doing. His computer switches on by itself. */
-async function begin(job: string | null, extra: string | null) {
+/**
+ * Starts a job, or adds to the one he is doing. His computer switches on by itself.
+ * waiting: this job was already in line before any failure, so starting it is no refusal of the offer to go on.
+ * A job chosen now, instead of going on with the unfinished one, ends that offer.
+ */
+async function begin(job: string | null, extra: string | null, waiting = false) {
   const more = extra ?? job!;
   if (queued) { queued += `\nAlso: ${more}`; log('event', `He took note: ${more}`); return; }
   if (desk.job && (await desk.tell(more))) { log('event', `He took note: ${more}`); return; }
+  if (job !== null && !waiting) desk.forgetUnfinished();
   // The job ended just before your words arrived: they become the next one.
   const unfinished = job === null ? desk.unfinished : null;
   // After a problem, your words let him go on where he was.
@@ -1389,7 +1394,7 @@ desk.onEvent = (e) => {
     page.add('hushed');
     page.remove('telling');
     // What he promised to do after this
-    if ((e.kind === 'done' || e.kind === 'failed') && line.length && !desk.job && !queued) void begin(line.shift()!, null);
+    if ((e.kind === 'done' || e.kind === 'failed') && line.length && !desk.job && !queued) void begin(line.shift()!, null, true);
   };
   void speakUp();
 };

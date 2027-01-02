@@ -13,8 +13,10 @@ export class Desk {
   /** You have the mouse */
   yours = false;
   job: string | null = null;
-  /** The last job, if a problem ended it: he can go on with it */
+  /** A job a problem ended, kept until he goes on with it, a newer one fails, or you choose another job instead */
   unfinished: string | null = null;
+  /** The job he is doing now is that unfinished one, picked up again */
+  private goingOn = false;
   doing: string | null = null;
   waiting = false;
   /** The card that needs your hand: a yes, or a sign-in */
@@ -109,7 +111,9 @@ export class Desk {
     const r = await call('/api/job', { task, language, tune, ...(more === null ? {} : { resume: true, more }) });
     if (!r.ok) return false;
     this.job = task;
-    this.unfinished = null;
+    // Only going on with it uses the offer up: a job that was waiting its turn must not lose it.
+    this.goingOn = more !== null;
+    if (this.goingOn) this.unfinished = null;
     this.doing = null;
     this.onChange();
     void this.follow();
@@ -126,13 +130,17 @@ export class Desk {
         this.waiting = e.kind === 'ask' || !!this.needs;
         const over = e.kind === 'done' || e.kind === 'failed' || e.kind === 'stopped';
         if (e.kind === 'hand' && e.text === undefined) await this.refresh();
-        if (over) { this.unfinished = e.kind === 'failed' ? this.job : null; this.job = this.doing = null; await this.refresh(); }
+        // A failure is the new offer. Another job ending well, or being stopped, leaves the offer standing;
+        // the unfinished job itself, finished or stopped by you, leaves nothing to offer.
+        if (over) { if (e.kind === 'failed') this.unfinished = this.job; else if (this.goingOn) this.unfinished = null; this.goingOn = false; this.job = this.doing = null; await this.refresh(); }
         this.onChange();
         this.onEvent(e);
         if (over) return;
       }
     }
   }
+  /** You chose a different job instead of going on with the unfinished one: the offer ends there. */
+  forgetUnfinished() { this.unfinished = null; }
   /** Adds something to the job he is doing. False if it was already over. */
   async tell(text: string) { return call('/api/job/tell', { text }).then((r) => r.ok, () => false); }
   /** Something for the job he is doing. text: null for a file he already has. False if the job was over. */

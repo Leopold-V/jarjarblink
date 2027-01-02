@@ -31,7 +31,7 @@ export type ChatRequest = {
   /** What he noticed by himself lately */
   noticed: string[];
   /** His own computer, when it is on */
-  computer: { job: string | null; doing: string | null; files: string[]; /** It is still switching on for this job */ starting?: boolean; /** Jobs that wait their turn */ next?: string[]; /** The last job, if a problem ended it: he can go on with it */ unfinished?: string | null } | null;
+  computer: { job: string | null; doing: string | null; files: string[]; /** It is still switching on for this job */ starting?: boolean; /** Jobs that wait their turn */ next?: string[]; /** A job a problem ended: he can still go on with it, even after another job has run */ unfinished?: string | null } | null;
 };
 /** What every provider receives: the same prompt, whichever model answers. */
 export type Prompt = {

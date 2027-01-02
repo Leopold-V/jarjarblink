@@ -156,6 +156,16 @@ export function handover(all: { name: string; at: number }[], named: unknown, be
   return (chosen.length ? chosen : all.filter((f) => !before.some((b) => b.name === f.name && b.at === f.at))).map((f) => f.name).slice(0, 6);
 }
 
+/**
+ * The failed job he can still go on with, kept apart from the latest job: a job that was waiting
+ * its turn starts right after a failure and must not lose it. The newest failure replaces it,
+ * and going on with it uses it up.
+ */
+export function keptFailure(kept: Job | null, latest: Job | null, resume: boolean): { from: Job | null; kept: Job | null } {
+  if (latest?.failed) kept = latest;
+  return resume ? { from: kept, kept: null } : { from: null, kept };
+}
+
 /** One side job: look at the screen, choose an action, do it, look again. */
 export class Job {
   readonly task: string;

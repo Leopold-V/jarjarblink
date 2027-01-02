@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { buildGlance, isGlanceRequest, parseGlance, type GlanceRequest } from '../server/glance.ts';
 import { claudeContent, claudeOptions } from '../server/claude.ts';
 import type { Computer } from '../server/computer.ts';
-import { Job, jobPrompt, parseStep } from '../server/job.ts';
+import { Job, jobPrompt, keptFailure, parseStep } from '../server/job.ts';
 import { ProviderError, type Provider } from '../server/types.ts';
 import { search } from '../server/search.ts';
 import { nebius, nebiusBody, readEvents } from '../server/nebius.ts';
@@ -87,9 +87,11 @@ test('he can start a job at any time, and add to the one he is doing', () => {
   expect(busy).toContain('[stop]');
   expect(busy).toContain('[tell:');
   expect(buildPrompt(ask({ computer: { job: 'x', doing: null, files: [], starting: true } }), 'B').system).not.toContain('[look:computer]');
-  expect(on).not.toContain('A problem ended your last job');
+  expect(on).not.toContain('A problem ended a job');
   const broken = buildPrompt(ask({ computer: { job: null, doing: null, files: [], unfinished: 'compare three laptops' } }), 'B').system;
-  expect(broken).toContain('A problem ended your last job before it was finished: compare three laptops.');
+  expect(broken).toContain('A problem ended a job before it was finished: compare three laptops.');
+  expect(broken).toContain('even if another job has run since');
+  expect(broken).toContain('when it is not clear which job they mean, ask');
   expect(broken).toContain('[tell:');
 });
 test('reads one action, whatever surrounds it', () => {
@@ -239,4 +241,30 @@ test('Nebius is asked once more when it is busy', async () => {
   let out = '';
   for await (const t of nebius({ NEBIUS_API_KEY: 'k' })(buildPrompt(ask(), 'B'), new AbortController().signal)) out += t;
   expect(out).toBe('Hi');
+});
+
+test('a failed job is kept on the server while a queued job runs, then used up by going on with it', () => {
+  const ended = (task: string, kind: 'done' | 'failed' | 'stopped') => {
+    const job = new Job(task);
+    job.events.push(kind === 'done' ? { kind, text: 'done', files: [] } : kind === 'failed' ? { kind, text: 'broke' } : { kind });
+    job.over = true;
+    return job;
+  };
+  const a = ended('job A', 'failed'), b = ended('job B', 'done');
+  // B was waiting and starts right after A failed: A is kept, B does not replace it.
+  let kept = keptFailure(null, a, false).kept;
+  expect(kept).toBe(a);
+  kept = keptFailure(kept, b, false).kept;
+  expect(kept).toBe(a);
+  // Going on with A resumes A itself, with what it had done, and leaves nothing kept.
+  const goingOn = keptFailure(kept, b, true);
+  expect(goingOn.from).toBe(a);
+  expect(goingOn.kept).toBeNull();
+  expect(new Job('job A', goingOn.from).task).toBe('job A');
+  // Without a queue it works as before, and the newest failure replaces the kept one.
+  expect(keptFailure(null, a, true).from).toBe(a);
+  const c = ended('job C', 'failed');
+  expect(keptFailure(a, c, false).kept).toBe(c);
+  // A stopped job neither replaces nor uses up the kept failure.
+  expect(keptFailure(a, ended('job D', 'stopped'), false).kept).toBe(a);
 });
