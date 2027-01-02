@@ -63,5 +63,6 @@ AI colleague with a face, for the Nebius AI Builder Hackathon (deadline March 11
 - His design is original: don't make him look like a known film robot, and don't imitate an actor's voice.
 - From the camera he reacts only to what can be seen: a smile held towards the screen, looking away, a hand at the chin (`src/person.ts`, worked out in the page from numbers that are forgotten at once). Never infer, name, store, log or send an emotion, mood, stress or tiredness of the user. The AI may get at most a plain fact in words, such as "they smiled just after your last words".
 - Don't commit `.env`.
+- The pictures in `README.md` (`docs/images`) come from the app with invented people, shops and numbers. Never use a picture of a real computer, and remake them when his looks change.
 - `npm run try` measures speed and pointing with a real AI (`scripts/try-ai.ts`). Run it after changing `server/prompt.ts`, `server/find.ts` or the model. `npm run try:web` measures Tavily.
 - Run `npm run check` before committing.
