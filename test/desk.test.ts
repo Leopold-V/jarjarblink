@@ -81,3 +81,22 @@ test('stopping the resumed job ends the offer', async () => {
   await tick();
   expect(desk.unfinished).toBeNull();
 });
+
+test('words for a job that has just ended do not wake up an older one that failed', async () => {
+  const desk = deskWith([[{ kind: 'failed', text: 'broke' }], [{ kind: 'done', text: 'done', files: [] }], [{ kind: 'failed', text: 'broke too' }]]);
+  await desk.start('job A', 'en', tune);
+  await tick();
+  await desk.start('job B', 'en', tune);
+  const working = desk.job;
+  await tick();
+  // You added something to B, and B ended while he was thinking about it.
+  expect(desk.job).toBeNull();
+  expect(desk.goesOn(working)).toBeNull();
+  // Said when nothing was running, the same words are a yes to his offer.
+  expect(desk.goesOn(null)).toBe('job A');
+  // When the job you spoke about failed meanwhile, he goes on with exactly that one.
+  await desk.start('job C', 'en', tune);
+  const now = desk.job;
+  await tick();
+  expect(desk.goesOn(now)).toBe('job C');
+});

@@ -208,14 +208,15 @@ let queued: string | null = null, whyOff = '';
  * Starts a job, or adds to the one he is doing. His computer switches on by itself.
  * waiting: this job was already in line before any failure, so starting it is no refusal of the offer to go on.
  * A job chosen now, instead of going on with the unfinished one, ends that offer.
+ * about: the job he was doing when you spoke. It may have ended while he was thinking.
  */
-async function begin(job: string | null, extra: string | null, waiting = false) {
+async function begin(job: string | null, extra: string | null, waiting = false, about: string | null = null) {
   const more = extra ?? job!;
   if (queued) { queued += `\nAlso: ${more}`; log('event', `He took note: ${more}`); return; }
   if (desk.job && (await desk.tell(more))) { log('event', `He took note: ${more}`); return; }
   if (job !== null && !waiting) desk.forgetUnfinished();
   // The job ended just before your words arrived: they become the next one.
-  const unfinished = job === null ? desk.unfinished : null;
+  const unfinished = job === null ? desk.goesOn(about) : null;
   // After a problem, your words let him go on where he was.
   let task = job ?? (unfinished !== null ? `${unfinished}\nAlso: ${more}` : `${more} (this adds to the job you have just finished: its files are in the Shared folder)`);
   if (!desk.ready) {
@@ -339,6 +340,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
         if (final && shown < places.length) { const rest = places.slice(shown); shown = places.length; talks.push(Promise.all(talks).then(() => visit(rest))); }
       };
       const pictures = table.filter((i) => i.kind === 'image').slice(-3).map((i) => ({ label: i.name, dataUrl: i.dataUrl }));
+      const working = desk.job ?? queued;
       const raw = await think({
         language: lang, tune: tuneOf(settings), turns, senses, ...(notes.on ? { notes: known.map((n) => n.text) } : {}), noticed: noticed.map((n) => `${ago(n.at)}: ${n.text}`),
         computer: queued ? { job: queued, doing: 'switching your computer on', files: [], starting: true } : desk.ready ? { job: desk.job, doing: desk.doing, files: desk.files.map((f) => f.name), next: line, unfinished: desk.unfinished } : null,
@@ -414,7 +416,7 @@ async function turn(text: string, shown = text, { look = false, light = false, s
       for (const n of p.unremind) { const old = promised[n - 1]; if (old && reminders.remove(old)) log('event', `Reminder dropped: ${old.text}`); }
       if (p.next) { if (desk.job || queued) { line.push(p.next); log('event', `After this job: ${p.next}`); } else void begin(p.next, null); }
       if (p.stop) { queued = null; line.length = 0; void desk.stopJob(); }
-      if (p.job || p.tell) void begin(p.job, p.tell);
+      if (p.job || p.tell) void begin(p.job, p.tell, false, working);
       await Promise.all(talks);
       // With several places, he is only done when he has shown the last one.
       if (places.length > 1) await soon(tour, 12_000);
