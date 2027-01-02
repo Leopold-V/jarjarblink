@@ -46,17 +46,18 @@ export class Review {
     no.onclick = () => { this.box.close(); this.onNo(); };
     yes.onclick = () => { this.box.close(); this.onYes(); };
     setTimeout(() => { yes.disabled = false; }, 700);
-    const title = make('h2', { id: 'reviewTitle', textContent: plan.kind === 'comment' ? (fr ? `Commentaire sur la pull request n° ${plan.pull}` : `Comment on pull request #${plan.pull}`) : plan.title });
+    const title = make('h2', { id: 'reviewTitle', textContent: plan.kind === 'comment' ? (fr ? `Commentaire sur ${plan.on === 'pull' ? 'la pull request' : "l'issue"} n° ${plan.number}` : `Comment on ${plan.on === 'pull' ? 'pull request' : 'issue'} #${plan.number}`) : plan.title });
     const body = make('div', { className: 'pages', tabIndex: 0 });
     body.setAttribute('role', 'region');
     body.setAttribute('aria-label', fr ? 'Ce qui serait envoyé' : 'What would be sent');
     body.append(make('p', { className: 'words', textContent: plan.text }));
-    if (plan.kind !== 'comment') {
-      const bad = plan.kind === 'change' && plan.draft;
+    const flags = flagged(e, lang), look = flags.length ? [make('section', { className: 'flags' }, make('h3', { textContent: fr ? 'À regarder avant de dire oui' : 'Look at these before you say yes' }), make('ul', {}, ...flags.map((f) => make('li', {}, make('b', { textContent: f.what }), ` ${fr ? 'dans' : 'in'} ${f.where}${f.found ? `: ${f.found}` : ''}`))))] : [];
+    if (plan.kind !== 'change') body.append(...look);
+    else {
+      const bad = plan.draft;
       const facts = make('ul', { className: 'facts' }, make('li', {}, `${plan.repository}, ${plan.branch} → ${plan.base}`), make('li', { textContent: sizeOf(e, lang) }), make('li', { className: bad ? 'bad' : '', textContent: checksOf(e, lang) }));
       body.append(facts);
-      const flags = flagged(e, lang);
-      if (flags.length) body.append(make('section', { className: 'flags' }, make('h3', { textContent: fr ? 'À regarder avant de dire oui' : 'Look at these before you say yes' }), make('ul', {}, ...flags.map((f) => make('li', {}, make('b', { textContent: f.what }), ` ${fr ? 'dans' : 'in'} ${f.where}${f.found ? `: ${f.found}` : ''}`)))));
+      body.append(...look);
       const all = pieces(diff), many = all.reduce((n, p) => n + p.lines.length, 0) > 1500;
       for (const p of all) {
         const plus = p.lines.filter((l) => l.kind === '+').length, minus = p.lines.filter((l) => l.kind === '-').length;
@@ -67,7 +68,7 @@ export class Review {
       const missing = files.filter((f) => !all.some((p) => p.name === f.path || p.name === `"${f.path}"`));
       if (missing.length) body.append(make('p', { className: 'words', textContent: `${fr ? 'Aussi' : 'Also'}: ${missing.map((f) => f.path).join(', ')}` }));
     }
-    this.box.replaceChildren(make('header', {}, title, later), body, make('footer', {}, make('p', { textContent: plan.kind === 'comment' ? '' : fr ? 'Toi seul peux fusionner, plus tard, sur GitHub.' : 'Only you can merge it, later, on GitHub.' }), no, yes));
+    this.box.replaceChildren(make('header', {}, title, later), body, make('footer', {}, make('p', { textContent: plan.kind !== 'change' ? '' : fr ? 'Toi seul peux fusionner, plus tard, sur GitHub.' : 'Only you can merge it, later, on GitHub.' }), no, yes));
     if (!this.box.open) this.box.showModal();
     body.focus();
   }

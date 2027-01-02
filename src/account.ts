@@ -99,6 +99,13 @@ export class AccountView {
         all.push(hint(i.guarded === false ? 'Your main branch has no protection yet. Protect it before he starts, so that GitHub itself stops anything that skips you.' : 'He could not see whether your main branch is protected.'));
         row.append(fix);
       } else all.push(hint('Your main branch has rules on GitHub, so everything is ready. Ask him for a small change to begin with. He shows you all of it before it goes to GitHub.'));
+      if (i.issues === false) {
+        const give = make('button', { textContent: '1. Give the right' }), agree = make('button', { textContent: '2. Agree to it' });
+        give.onclick = () => go(i.rights!);
+        agree.onclick = () => go(i.agree!);
+        all.push(hint('He cannot open issues yet, which is how he writes down ideas. First, under "Repository permissions", set Issues to "Read and write" and save. Then agree to it on the second page.'));
+        row.append(give, agree);
+      }
       if (i.wide) { const less = make('button', { textContent: 'Limit him to this project' }); less.onclick = () => go(i.install!); all.push(hint('You let him into all your projects. He uses only this one, but his key could open the others.')); row.append(less); }
     }
     row.append(off);

@@ -28,9 +28,9 @@ async function world(files: Record<string, string | Buffer> = {}) {
   git(his, ['clone', '-q', hub, '.']);
   git(his, ['checkout', '-q', '-b', BRANCH]);
   const bundle = (...refs: string[]) => execFileSync('git', ['bundle', 'create', '-q', '--version=2', '-', ...(refs.length ? refs : [`refs/heads/${BRANCH}`, '^refs/remotes/origin/main'])], { cwd: his, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH } });
-  const remote: Remote = { repository: 'leo/app', defaultBranch: 'main', base, branch: null, requests: [] };
+  const remote: Remote = { repository: 'leo/app', defaultBranch: 'main', base, branch: null };
   const who = setup({ repository: 'leo/app', bot: { id: 77, login: 'jarjarblink[bot]' }, owner: { id: 5, login: 'leo' } });
-  const rules = broker(who, { remote: async () => remote, work: copy.work, pull: async () => { throw new Error(); } });
+  const rules = broker(who, { remote: async () => remote, work: copy.work, pull: async () => { throw new Error(); }, issue: async () => { throw new Error(); } });
   const propose = async () => { const r = await rules.his.propose({ kind: 'change', branch: BRANCH, title: 'Explain the checks', text: 'One sentence.' }); return r.ok ? r.card : r.why.join('; '); };
   return { hub, his, folder, base, copy, bundle, remote, propose, work: () => copy.work(app, BRANCH, remote), take: () => copy.take(BRANCH, bundle()) };
 }

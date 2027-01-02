@@ -18,11 +18,16 @@ export function wording(e: Needs, lang: Lang): { title: string; text: string; sa
   }
   if (e.kind === 'propose') {
     const { plan } = e.card, yes = fr ? "Oui, envoie" : 'Yes, send it', no = fr ? 'Non' : 'No';
-    if (plan.kind === 'comment') return { title: fr ? `Commenter la pull request n° ${plan.pull} ?` : `Comment on pull request #${plan.pull}?`, text: withoutMark(plan.text), yes, no, say: fr ? "J'ai écrit une réponse pour GitHub. Je ne l'envoie pas sans ton accord." : "I wrote an answer for GitHub. It stays here until you say yes." };
     const flags = flagged(e, lang);
+    const look = flags.length ? [`${fr ? 'À regarder :' : 'Have a look at:'} ${[...new Set(flags.map((f) => f.what))].join(', ')}`] : [];
+    if (plan.kind === 'comment') return { title: fr ? `Commenter ${plan.on === 'pull' ? 'la pull request' : "l'issue"} n° ${plan.number} ?` : `Comment on ${plan.on === 'pull' ? 'pull request' : 'issue'} #${plan.number}?`, text: [withoutMark(plan.text), ...look].join('\n'), yes, no, say: fr ? "J'ai écrit une réponse pour GitHub. Je ne l'envoie pas sans ton accord." : "I wrote an answer for GitHub. It stays here until you say yes." };
+    if (plan.kind === 'issue') return {
+      title: fr ? 'Ouvrir cette issue ?' : 'Open this issue?', text: [plan.title, checksOf(e, lang), ...look].join('\n'), yes, no,
+      say: fr ? "J'ai écrit une idée pour GitHub. Elle ne part pas sans ton accord." : 'I wrote down an idea for GitHub. It stays here until you say yes.',
+    };
     return {
       title: fr ? (plan.was ? 'Ajouter ceci à sa pull request ?' : 'Ouvrir cette pull request ?') : plan.was ? 'Add this to his pull request?' : 'Open this pull request?',
-      text: [plan.title, sizeOf(e, lang), checksOf(e, lang), ...(flags.length ? [`${fr ? 'À regarder' : 'Have a look at'}${fr ? ' :' : ':'} ${[...new Set(flags.map((f) => f.what))].join(', ')}`] : [])].join('\n'), yes, no,
+      text: [plan.title, sizeOf(e, lang), checksOf(e, lang), ...look].join('\n'), yes, no,
       say: fr ? "C'est prêt pour GitHub. Regarde d'abord, je n'envoie rien sans ton accord." : "It's ready for GitHub. Have a look first, I won't send it without your yes.",
     };
   }
@@ -50,8 +55,8 @@ export function sizeOf(e: Proposed, lang: Lang) {
 }
 /** What his checks said, and what follows from it. They ran on his side, so GitHub's own checks have the last word. */
 export function checksOf(e: Proposed, lang: Lang) {
-  const fr = lang === 'fr', { plan } = e.card, c = e.checked, draft = plan.kind !== 'comment' && plan.draft;
-  if (plan.kind === 'request') return fr ? 'Une idée écrite, pas de code' : 'A written idea, no code';
+  const fr = lang === 'fr', { plan } = e.card, c = e.checked, draft = plan.kind === 'change' && plan.draft;
+  if (plan.kind === 'issue') return fr ? 'Une idée écrite, pas de code' : 'A written idea, no code';
   const count = c?.count ? ` (${c.count.passed}${c.count.failed ? (fr ? ` réussis, ${c.count.failed} ratés` : ` passed, ${c.count.failed} failed`) : ''})` : '';
   const said = !c ? (fr ? 'Ses tests n’ont pas tourné sur cette version' : 'His checks did not run on this version') : c.outcome === 'passed' ? (fr ? `Ses tests passent${count}` : `His checks pass${count}`) : c.outcome === 'failed' ? (fr ? `Ses tests échouent${count}` : `His checks fail${count}`) : fr ? 'Ses tests ont été arrêtés' : 'His checks were stopped';
   return draft ? `${said}${fr ? ', donc en brouillon' : ', so it goes out as a draft'}` : said;

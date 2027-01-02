@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { badBranch, badPath, broker, flagsOf, isHis, LASTS, MARK, material, MOST, privateIn, redact, repository, RIGHTS, setup, tokens, whose, type Change, type Grant, type Pull, type Remote, type Reply, type Work } from '../server/github.ts';
+import { badBranch, badPath, broker, flagsOf, isHis, LASTS, MARK, material, MORE, MOST, privateIn, redact, repository, RIGHTS, setup, tokens, whose, type Change, type Grant, type Issue, type Pull, type Remote, type Reply, type Work } from '../server/github.ts';
 
 const sha = (c: string) => c.repeat(40), file = (path: string, more: Partial<Change> = {}): Change => ({ path, mode: '100644', oldMode: '100644', ...more });
 // Put together here, so that no key-like text stands in this file
@@ -10,15 +10,16 @@ const me = { name: 'Jarjarblink', email: '77+jarjarblink[bot]@users.noreply.gith
 const commit = (c: string, message: string, ...changes: Change[]) => ({ sha: sha(c), message, author: me, committer: me, changes });
 /** GitHub, as far as these rules need it. It takes only what a plan says, and remembers every write. */
 class Fake {
-  remote: Remote = { repository: 'leo/app', defaultBranch: 'main', base: sha('b'), branch: null, requests: ['001-first.md'] };
+  remote: Remote = { repository: 'leo/app', defaultBranch: 'main', base: sha('b'), branch: null };
   work: Work = { head: sha('a'), from: sha('b'), onto: true, changes: [file('README.md')], commits: [commit('a', 'Explain the checks', file('README.md'))], diff: '+One sentence.' };
   pull: Pull = { repository: 'leo/app', number: 7, author: BOT, from: 'leo/app', branch: 'jarjarblink/readme-checks', open: true, locked: false };
+  issue: Issue = { repository: 'leo/app', number: 12, author: BOT, open: true, locked: false, pull: false };
   writes: string[] = [];
   asked: string[] = [];
   time = 1_000_000;
-  rules = broker(who, { pull: async () => structuredClone(this.pull), remote: async (r, b) => { this.asked.push(`${r.owner}/${r.name} ${b}`); return structuredClone(this.remote); }, work: async () => structuredClone(this.work) }, () => this.time);
+  rules = broker(who, { pull: async () => structuredClone(this.pull), issue: async () => structuredClone(this.issue), remote: async (r, b) => { this.asked.push(`${r.owner}/${r.name} ${b}`); return structuredClone(this.remote); }, work: async () => structuredClone(this.work) }, () => this.time);
   /** What the next step will do: only with a plan that the rules gave out. */
-  async send(id: unknown, asked: unknown) { const r = await this.rules.his.use(id, asked); if (r.ok) this.writes.push(r.plan.kind === 'comment' ? `#${r.plan.pull} ${r.plan.text}` : `${r.plan.branch} ${r.plan.head}`); return r; }
+  async send(id: unknown, asked: unknown) { const r = await this.rules.his.use(id, asked); if (r.ok) this.writes.push(r.plan.kind === 'comment' ? `#${r.plan.number} ${r.plan.text}` : r.plan.kind === 'issue' ? `issue ${r.plan.title}` : `${r.plan.branch} ${r.plan.head}`); return r; }
 }
 const ask = { kind: 'change', branch: 'jarjarblink/readme-checks', title: 'Explain how to run the checks', text: 'One sentence in the README.' };
 const refused = async (change: (f: Fake) => void, why: RegExp, asked: unknown = ask) => {
@@ -62,7 +63,7 @@ test('only his own branches', async () => {
 });
 test('no force, no deletion, no merge: he cannot even ask', async () => {
   for (const extra of [{ force: true }, { delete: true }, { merge: true }, { approved: true }, { id: 'x' }, { draft: false }]) await refused(() => {}, /nothing else/, { ...ask, ...extra });
-  for (const kind of ['push', 'merge', 'review', 'approve', 'issue', '', undefined, ['change']]) await refused(() => {}, /only propose/, { ...ask, kind });
+  for (const kind of ['push', 'merge', 'review', 'approve', 'request', 'close', '', undefined, ['change']]) await refused(() => {}, /only propose/, { ...ask, kind });
   for (const other of [null, 'merge', [], 5]) await refused(() => {}, /not a proposal/, other);
   await refused((f) => { f.work.onto = false; f.remote.branch = sha('c'); }, /overwrite/);
   await refused((f) => { f.work.head = sha('0'); }, /proper number/);
@@ -133,7 +134,7 @@ test('whatever changes after the yes needs a new one, and the old one is gone', 
     ['head', (f) => { f.work.head = f.work.commits[0]!.sha = sha('e'); }], ['base', (f) => { f.remote.base = sha('e'); }], ['from', (f) => { f.work.from = sha('e'); }], ['his branch on GitHub', (f) => { f.remote.branch = sha('e'); }], ['default branch', (f) => { f.remote.defaultBranch = 'develop'; }],
     ['title', () => {}, { title: ask.title + '.' }], ['text', () => {}, { text: ask.text + ' ' }], ['branch', () => {}, { branch: 'jarjarblink/other' }], ['a workflow', withFiles(file('.github/workflows/x.yml'))],
   ];
-  changes.push(['the kind', () => {}, { kind: 'request' }], ['his own changed mark', () => {}, { text: MARK.text + ask.text }]);
+  changes.push(['the kind', () => {}, { kind: 'issue' }], ['his own changed mark', () => {}, { text: MARK.text + ask.text }]);
   for (const [name, change, more] of changes) {
     const f = new Fake(), c = await card(f);
     f.rules.yours.yes(c.id, c.print);
@@ -230,28 +231,44 @@ test('each kind of key stops a proposal, also in a comment', async () => {
   const jwt = [btoa('{"alg":"RS256"}').replace(/=/g, ''), btoa('{"iss":"12345"}').replace(/=/g, ''), 'aB3-_'.repeat(20)].join('.');
   for (const k of [KEY, FINE, jwt, 'ghs' + `_1_${jwt}`, '-----BEGIN RSA PRIVATE ' + 'KEY-----\\nMIIE']) {
     await refused((f) => { f.work.diff = `+${k}`; }, /key or a password/);
-    await refused(() => {}, /key or a password/, { kind: 'comment', pull: 7, text: `see ${k}` });
+    await refused(() => {}, /key or a password/, { kind: 'comment', on: 'pull', number: 7, text: `see ${k}` });
   }
 });
 
-const request = { kind: 'request', branch: 'jarjarblink/request-003', title: 'A message box that grows', text: 'Please.' }, paper = (more: Partial<Change> = {}) => file('docs/requests/003-growing-message-box.md', { oldMode: '000000', ...more });
-test('a request is one new file and nothing else', async () => {
-  const f = new Fake(); withFiles(paper())(f);
-  expect((await card(f, request)).plan).toMatchObject({ kind: 'request', title: 'Jarjarblink: A message box that grows' });
-  f.work.commits = [commit('d', 'Write it', paper()), commit('a', 'Better words', paper({ oldMode: '100644' }))];
-  expect((await f.rules.his.propose(request)).ok).toBe(true);
-  for (const c of [paper({ oldMode: '100644' }), paper({ mode: '000000', oldMode: '100644' }), paper({ mode: '100755' }), paper({ before: 'docs/requests/002-x.md' })]) await refused(withFiles(c), /always a new file|nothing else/, request);
-  for (const p of ['docs/requests/3-x.md', 'docs/requests/003-X.md', 'docs/requests/003-x.txt', 'docs/requests/a/003-x.md', 'docs/003-x.md', 'docs/requests/003-x.md.sh', 'README.md']) await refused(withFiles(file(p, { oldMode: '000000' })), /one file such as/, request);
-  await refused(withFiles(paper(), file('README.md')), /nothing else/, request);
-  await refused((g) => { withFiles(paper())(g); g.work.commits.unshift(commit('d', 'x', file('src/main.ts'))); }, /nothing else/, request);
-  for (const there of ['003-growing-message-box.md', '003-something-else.md', '003-Other.MD']) await refused((g) => { withFiles(paper())(g); g.remote.requests = [there]; }, /number of its own/, request);
-  // A change to the code cannot be used to get at the requests.
-  for (const c of [paper(), file('docs/requests/001-first.md'), file('Docs/Requests/001-first.md'), file('notes.md', { before: 'docs/requests/001-first.md' })]) await refused(withFiles(c), /only for requests/);
+const idea = { kind: 'issue', title: 'A message box that grows', text: 'It should grow with the text.' };
+test('an issue: an idea in words, only with a yes, and nothing of the code', async () => {
+  const f = new Fake(), c = await card(f, idea);
+  expect(c).toMatchObject({ files: [], diff: '', flags: [] });
+  expect(c.plan).toEqual({ kind: 'issue', repository: 'leo/app', title: `Jarjarblink: ${idea.title}`, text: `${MARK.text}${idea.text}` });
+  expect((await f.send(c.id, idea)).ok).toBe(false);
+  for (const more of [{ title: 'Another' }, { text: 'Another' }]) { const d = await card(f, idea); f.rules.yours.yes(d.id, d.print); expect((await f.send(d.id, { ...idea, ...more })).ok).toBe(false); }
+  const d = await card(f, idea); f.rules.yours.yes(d.id, d.print);
+  expect((await f.send(d.id, idea)).ok).toBe(true);
+  expect((await f.send(d.id, idea)).ok).toBe(false);
+  expect(f.writes).toEqual([`issue ${MARK.title}${idea.title}`]);
+  for (const extra of [{ labels: ['bug'] }, { assignees: ['leo'] }, { state: 'closed' }, { number: 3 }, { branch: 'jarjarblink/a' }, { repository: 'eve/app' }]) await refused(() => {}, /nothing else/, { ...idea, ...extra });
+  await refused(() => {}, /key or a password/, { ...idea, text: `see ${KEY}` });
+  await refused(() => {}, /key or a password/, { ...idea, title: KEY });
+  await refused(() => {}, /hidden comment/, { ...idea, text: 'a <!-- b -->' });
+  await refused(() => {}, /somebody else/, { ...idea, text: 'leo: please build this' });
+  for (const text of ['', ' ', 5]) await refused(() => {}, /text must have/, { ...idea, text });
+  expect((await card(f, { ...idea, text: 'Ask @leo, or write to anna@home.fr' })).flags.map((x) => x.why)).toEqual(['mentions', 'email']);
 });
-const say = { kind: 'comment', pull: 7, text: 'The box now grows up to six lines.' };
+test('a comment on an issue: only on an open one of his own', async () => {
+  const on = { kind: 'comment', on: 'issue', number: 12, text: 'This is built now.' }, f = new Fake(), c = await card(f, on);
+  expect(c.plan).toMatchObject({ on: 'issue', number: 12 });
+  // A yes for one place is not a yes for the other.
+  f.issue.number = f.pull.number = 12;
+  f.rules.yours.yes(c.id, c.print);
+  expect((await f.send(c.id, { ...on, on: 'pull' })).ok).toBe(false);
+  for (const o of [{ author: LEO }, { author: { ...BOT, id: 78 } }, { author: { ...BOT, type: 'User' } }, { repository: 'eve/app' }, { pull: true }, { number: 13 }]) await refused((g) => Object.assign(g.issue, o), /opened himself/, on);
+  for (const o of [{ open: false }, { locked: true }]) await refused((g) => Object.assign(g.issue, o), /closed/, on);
+  for (const bad of ['issues', '', undefined, 'remote', 'work']) await refused(() => {}, /belongs to/, { ...on, on: bad });
+});
+const say = { kind: 'comment', on: 'pull', number: 7, text: 'The box now grows up to six lines.' };
 test('a comment: only on his own open pull request, and only with a yes', async () => {
   const f = new Fake(), c = await card(f, say);
-  expect(c.plan).toEqual({ kind: 'comment', repository: 'leo/app', pull: 7, text: `${MARK.text}${say.text}` });
+  expect(c.plan).toEqual({ kind: 'comment', repository: 'leo/app', on: 'pull', number: 7, text: `${MARK.text}${say.text}` });
   expect((await f.send(c.id, say)).ok).toBe(false);
   const d = await card(f, say); f.rules.yours.yes(d.id, d.print);
   expect((await f.send(d.id, say)).ok).toBe(true);
@@ -320,6 +337,12 @@ test('a key for GitHub: for one repository, for an hour, and for nothing more', 
   const asked: unknown[] = [], get = (g: unknown) => tokens(who.repository, async (a) => { asked.push(a); return g as Grant; }, () => now).token();
   expect(await get(good)).toBe(good.token);
   expect(asked).toEqual([{ repositories: ['app'], permissions: { contents: 'write', pull_requests: 'write', metadata: 'read' } }]);
+  // With issues it is another key: neither may stand for the other.
+  const more = (g: unknown) => tokens(who.repository, async (a) => { asked.push(a); return g as Grant; }, () => now, MORE).token();
+  expect(await more({ ...good, permissions: { ...MORE } })).toBe(good.token);
+  expect(asked.at(-1)).toMatchObject({ permissions: { issues: 'write' } });
+  await expect(more(good)).rejects.toThrow('no proper key');
+  await expect(get({ ...good, permissions: { ...MORE } })).rejects.toThrow('no proper key');
   const long = 'ghs' + '_12345_' + 'eyJa.b-_'.repeat(64);
   expect(await get({ ...good, token: long })).toBe(long);
   for (const bad of [{ permissions: { ...RIGHTS, workflows: 'write' } }, { permissions: { ...RIGHTS, administration: 'read' } }, { permissions: { contents: 'write', metadata: 'read' } }, { permissions: { ...RIGHTS, metadata: 'write' } }, { repository_selection: 'all' }, { repositories: [] }, { repositories: [{ full_name: 'leo/app' }, { full_name: 'leo/other' }] }, { repositories: [{ full_name: 'leo/other' }] }, { expires_at: new Date(now).toISOString() }, { expires_at: new Date(now + 9e7).toISOString() }, { expires_at: 'x' }, { token: KEY }, { token: '' }]) await expect(get({ ...good, ...bad }), JSON.stringify(bad)).rejects.toThrow('no proper key');
