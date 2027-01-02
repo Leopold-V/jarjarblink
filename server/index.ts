@@ -9,7 +9,7 @@ import { buildGlance, isGlanceRequest, parseGlance } from './glance.ts';
 import { CLOSED, Door } from './door.ts';
 import { buildFind, FIND, isFind, parseFind } from './find.ts';
 import { claude, warmUp } from './claude.ts';
-import { Job } from './job.ts';
+import { Job, keptFailure } from './job.ts';
 import { buildTidy, Guides, isShown, parseTidy } from './guides.ts';
 import { readGuide } from '../src/guide.ts';
 import { Connector } from './connector.ts';
@@ -38,6 +38,8 @@ const provider = which === 'claude' ? claude(env) : nebius(env);
 
 const computer = new Computer(env);
 let job: Job | null = null;
+/** The failed job he can still go on with, even after a job that was waiting has run */
+let failed: Job | null = null;
 const memory = new Memory(env.BUDDY_MEMORY || undefined), guides = new Guides(join(dirname(memory.file), 'guides'));
 
 /** The safe of your system, which only the desktop app can open. */
@@ -256,7 +258,9 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
   }
   if (path === '/api/job' && typeof body.task === 'string' && body.task.trim()) {
     if (job && !job.over) return json(res, 409, { code: 'busy' });
-    job = new Job(body.task.trim().slice(0, 6000), body.resume === true && job?.failed ? job : null);
+    const goingOn = keptFailure(failed, job, body.resume === true);
+    failed = goingOn.kept;
+    job = new Job(body.task.trim().slice(0, 6000), goingOn.from);
     // Beside the task and not at its end, where a long one would be cut off: what you said last counts most.
     if (typeof body.more === 'string' && body.more.trim()) job.tell(body.more.trim().slice(0, 4000));
     const hands = await connector.his();
