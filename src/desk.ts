@@ -139,6 +139,11 @@ export class Desk {
       }
     }
   }
+  /**
+   * The job that an addition lets him go on with, or null. about: the job he was doing when you said it.
+   * If that one ended well meanwhile, your words belong to it and must not wake up an older job that failed.
+   */
+  goesOn(about: string | null) { return about === null || about === this.unfinished ? this.unfinished : null; }
   /** You chose a different job instead of going on with the unfinished one: the offer ends there. */
   forgetUnfinished() { this.unfinished = null; }
   /** Adds something to the job he is doing. False if it was already over. */
