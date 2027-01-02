@@ -28,8 +28,8 @@ export function reason(e: unknown): string {
   return [...new Set([lines[0] ?? '', ...told.slice(-4), ...lines.slice(-2)])].map((l) => l.slice(0, 300)).join(' | ').slice(0, 900);
 }
 
-type Ran = { code: number; out: Buffer; err: string; ended: null | 'time' | 'size' | 'stopped' };
-type How = { cwd?: string; env?: NodeJS.ProcessEnv; input?: string | Buffer | Readable; ms?: number; most?: number; signal?: AbortSignal; heard?: (piece: Buffer) => void; tooMuch?: () => boolean };
+export type Ran = { code: number; out: Buffer; err: string; ended: null | 'time' | 'size' | 'stopped' };
+export type How = { cwd?: string; env?: NodeJS.ProcessEnv; input?: string | Buffer | Readable; ms?: number; most?: number; signal?: AbortSignal; heard?: (piece: Buffer) => void; tooMuch?: () => boolean };
 /** Runs a program with its arguments as they are, never through a shell. It always comes back: what takes too long or says too much is ended, with all it started. */
 export function run(file: string, args: string[], how: How = {}): Promise<Ran> {
   return new Promise((done, fail) => {
@@ -340,7 +340,7 @@ export function readAction(asked: unknown): { action: string; [k: string]: unkno
   return out;
 }
 
-const plainText = (s: string) => s.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\r\n/g, '\n').replace(/[^\P{C}\n\t]/gu, '');
+export const plainText = (s: string) => s.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\r\n/g, '\n').replace(/[^\P{C}\n\t]/gu, '');
 /** How many tests passed, where the program says so in a way we know: Vitest, Jest, Mocha, or Node itself. */
 export function countOf(output: string): Checked['count'] {
   const last = (r: RegExp) => [...output.matchAll(r)].at(-1), n = (r: RegExp, s: string) => Number(r.exec(s)?.[1] ?? 0);

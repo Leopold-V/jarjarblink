@@ -42,11 +42,17 @@ test('when the message changed meanwhile, he asks again, and an old card counts 
   expect(did.map((a) => a.allowed)).toEqual([undefined, 'g1', 'g2']);
   expect(ids).toEqual([1, 2]);
 });
-test('a terminal needs one yes for the whole job', async () => {
-  let asked = 0;
-  const type = 'NOTE: x\nDO: {"action":"type","text":"ls"}';
-  await play([type, type], (a) => (a.allowed === 'terminal' ? { problem: null, text: null } : { problem: null, text: null, gate: gate('terminal', { kind: 'terminal' }) }), (e, job) => { asked++; job.decide(e.id, true); });
-  expect(asked).toBe(1);
+test('commands go to his own terminal without a card, and it is closed after the job', async () => {
+  const ran: unknown[] = [], prompts: string[] = [], job = new Job('x');
+  let closed = 0;
+  const machine = { hasTerminal: true, picture: async () => '', files: async () => [], act: async () => { throw new Error('never on his desktop'); }, command: async (a: Action) => { ran.push(a.command); return { problem: null, text: '42' }; }, quiet: async () => { closed++; } };
+  const thinks = async function* (p: { system: string; message: string }) { prompts.push(p.system + p.message); yield prompts.length === 1 ? 'NOTE: Add up\nDO: {"action":"run","command":"echo 42"}' : 'NOTE: end\nDO: {"action":"done","text":"ok"}'; };
+  await job.run(machine as unknown as Computer, thinks as unknown as Provider, 'en', 'B');
+  expect(ran).toEqual(['echo 42']);
+  expect(prompts[1]).toContain('It says:\n42');
+  expect(job.events.map((e) => e.kind)).toEqual(['step', 'done']);
+  expect(closed).toBe(1);
+  expect(jobPrompt('x', [], '', 'en', 'B').system).not.toContain('"action":"run"');
 });
 test('a sign-in goes on from name to password to code, and nothing you type is kept', async () => {
   const forms = (['name', 'password', 'code'] as const).map((kind) => ({ site: 'a.fr', fields: [{ kind, label: '', value: '' }] })), typed = ['leo@a.fr', 'S3cret-pass', '824913'], got: string[] = [];

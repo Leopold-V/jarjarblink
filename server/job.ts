@@ -31,13 +31,14 @@ const FAILED = {
   en: { lost: 'I lost the thread on that one, so I stopped.', refuses: 'My computer keeps refusing. I had to stop.', long: 'That took too many steps, so I stopped.', busy: 'I reached the usage limit, so I had to stop. Give me a while, then ask again.', key: 'I cannot reach my own thoughts: there is a problem with the AI account.', broke: 'Something broke on my side, and trying again did not help.' },
   fr: { lost: "J'ai perdu le fil sur ce coup-là, alors je me suis arrêté.", refuses: "Mon ordinateur refuse tout ce que je lui demande. J'ai dû m'arrêter.", long: "Ça demandait trop d'étapes, alors je me suis arrêté.", busy: "J'ai atteint la limite d'utilisation, alors j'ai dû m'arrêter. Laisse-moi un moment, puis redemande-moi.", key: "Je n'arrive plus à réfléchir : il y a un problème avec le compte de l'IA.", broke: "Quelque chose a cassé de mon côté, et réessayer n'a rien changé." },
 };
+const SETUP = { en: 'Setting up my terminal, only this once. It takes a few minutes', fr: "J'installe mon terminal, une seule fois. Ça prend quelques minutes" };
 /** These change nothing on the screen, so there is nothing to wait for. */
-const QUIET = new Set(['search', 'page', 'weather', 'read', 'save', 'make', 'look', 'hand', 'project']);
+const QUIET = new Set(['search', 'page', 'weather', 'read', 'save', 'make', 'look', 'hand', 'project', 'run']);
 /** These answer with the page in his browser, so no picture is needed after them. */
 const PAGE = new Set(['go', 'tap', 'fill', 'down', 'up', 'back', 'see', 'find', 'tab']);
 const POINTS = new Set(['click', 'double_click', 'right_click', 'move', 'drag', 'scroll']);
 
-export function jobPrompt(task: string, steps: Step[], picture: string, language: 'en' | 'fr', name: string, freedom = NORMAL.freedom, searches = false, page: string | null = null, added: string[] = [], facts: string[] = [], given: string[] = [], project: string | null = null): Prompt {
+export function jobPrompt(task: string, steps: Step[], picture: string, language: 'en' | 'fr', name: string, freedom = NORMAL.freedom, searches = false, page: string | null = null, added: string[] = [], facts: string[] = [], given: string[] = [], project: string | null = null, terminal = false): Prompt {
   const system = `You are ${name}, working on your own computer on a side job for the colleague next to you. You see your screen, or the page in your browser as text, and choose what to do next.
 
 Answer in these lines:
@@ -64,7 +65,7 @@ You also get the next parts below the window, so most pages need no scrolling. "
 ${searches ? '' : 'To search the web, go to https://duckduckgo.com/?q=your+words. '}Prefer official or well-known sources, and say where a fact comes from.
 
 Actions on your screen, for everything else:
-{"action":"open","app":"document","file":"name in the Shared folder"} ("document" for Word files, "sheet" for Excel, "slides" for PowerPoint, "editor" for text; also "files" and "terminal", without a file)
+{"action":"open","app":"document","file":"name in the Shared folder"} ("document" for Word files, "sheet" for Excel, "slides" for PowerPoint, "editor" for text; also "files", without a file)
 {"action":"click","x":500,"y":300} (also "double_click", "right_click")
 {"action":"drag","x":100,"y":100,"to_x":300,"to_y":300}
 {"action":"type","text":"..."}
@@ -79,7 +80,12 @@ To change a Word or Excel file, open it, make the change and save it under a new
 {"action":"ask","text":"one short question"} when you need a decision or something only they can do
 {"action":"done","text":"the result in one to three short spoken sentences","files":["report.pdf"]} files: the finished files to hand to your colleague, without drafts or sources
 
-${project ? `The code of ${project}, your colleague's project on GitHub, where you have an account of your own. You work on it in a separate workshop without internet, never through github.com in your browser:
+${terminal ? `Your terminal, for everything a command does better: working through data, changing many files, converting, calculating, writing and running programs. Use it freely, you never have to ask for it:
+{"action":"run","command":"python3 sums.py sales.csv"} runs a command in bash and shows you what it says. For a long one add "seconds":300
+It is a separate Linux computer with internet, Python, Node, git and the usual tools, and you can install more with pip or npm. It has no screen, no browser and none of your accounts, and nothing in it can use them. Commands get no keyboard: use options such as -y
+Each command starts in its Shared folder. Files of the real Shared folder that the command names are brought there, others with "files":["data.csv"]. What a command makes or changes there goes back to the real one, except in subfolders. Write a longer program with "save" first, then run it. The folder above (~) is for everything else, and stays
+
+` : ''}${project ? `The code of ${project}, your colleague's project on GitHub, where you have an account of your own. You work on it in a separate workshop without internet, never through github.com in your browser:
 {"action":"project","do":"open","branch":"jarjarblink/short-name"} opens the newest code on a branch of yours. First of all, and with the same name again to go on with earlier work
 {"action":"project","do":"files","path":"src"}, {"action":"project","do":"search","text":"words","path":"src"} and {"action":"project","do":"read","path":"src/a.ts","from":1,"to":200} to look around
 {"action":"project","do":"replace","path":"src/a.ts","find":"exact text that occurs once","with":"new text"}, also "create" (path, text), "remove" (path), "move" (path, to), and "undo" (path) to get a file back
@@ -158,6 +164,7 @@ export class Job {
   private facts: string[] = [];
   private before = '';
   private coding = false;
+  private ran = false;
   private again = 0;
   over = false;
   events: JobEvent[] = [];
@@ -233,19 +240,14 @@ export class Job {
   }
   /** Your yes came too late to count. */
   tooOld(id: number) { if (this.asking?.id === id) this.asking.done({ yes: false, words: OLD }); }
-  /** For one job only: in a terminal, single commands can't be checked. */
-  private terminal = false;
   private async act(computer: Computer, act: Action): Promise<Done & { refused?: string }> {
     let done = await computer.act(act);
     // What it is about may have changed while you were reading: then you are asked again.
     for (let i = 0; done.gate && i < 4; i++) {
       const { gate } = done;
-      if (!(gate.kind === 'terminal' && this.terminal)) {
-        const d = await this.need({ kind: 'approve', gate });
-        if (this.over) return { problem: null, text: null };
-        if (!d.yes) return { problem: null, text: null, refused: d.words ? `not done: instead of yes, your colleague said "${d.words.slice(0, 500)}"` : 'not done: your colleague said no. Do not try it another way' };
-        if (gate.kind === 'terminal') this.terminal = true;
-      }
+      const d = await this.need({ kind: 'approve', gate });
+      if (this.over) return { problem: null, text: null };
+      if (!d.yes) return { problem: null, text: null, refused: d.words ? `not done: instead of yes, your colleague said "${d.words.slice(0, 500)}"` : 'not done: your colleague said no. Do not try it another way' };
       done = await computer.act({ ...act, allowed: gate.id });
     }
     return done.gate ? { problem: 'the page keeps changing', text: null } : done;
@@ -349,7 +351,7 @@ export class Job {
       for (let i = 0; i < (this.coding ? MAX_CODE : MAX_STEPS) && !this.over; i++) {
         while (this.paused && !this.over) await this.change(signal);
         if (this.over) return;
-        const prompt = jobPrompt(this.task, this.steps, page === null ? await this.look(computer) : '', language, name, freedom, !!searchKey, page, this.added, this.facts, this.given, hands?.repository ?? null);
+        const prompt = jobPrompt(this.task, this.steps, page === null ? await this.look(computer) : '', language, name, freedom, !!searchKey, page, this.added, this.facts, this.given, hands?.repository ?? null, computer.hasTerminal);
         const known = this.added.length, had = this.given.at(-1), raw = await this.think(provider, prompt, signal);
         if (this.over) return;
         // The user took over while he was thinking: his plan is for an old screen.
@@ -397,9 +399,10 @@ export class Job {
           if (this.over) return;
           if (this.paused) { page = null; break; }
           this.emit({ kind: 'step', note, ...(Number.isFinite(act.x) && Number.isFinite(act.y) ? { point: { x: Number(act.x), y: Number(act.y) } } : {}) });
+          if (act.action === 'run') this.ran = true;
           const next = step.acts[n + 1], more = (act.action === 'tap' || act.action === 'fill') && !!next && PAGE.has(next.action);
           const { problem, text, point, signin, refused }: Done & { refused?: string } = act.action === 'wait' || act.action === 'look' ? { problem: null, text: null }
-            : act.action === 'project' ? await this.project(act) : act.action === 'search' ? await this.search(String(act.query ?? ''), searchKey, signal, act.quick === true) : act.action === 'page' ? await this.pages(computer, act, searchKey, signal) : await this.act(computer, more ? { ...act, more } : act);
+            : act.action === 'run' ? await computer.command(act, signal, () => this.emit({ kind: 'step', note: SETUP[language] })) : act.action === 'project' ? await this.project(act) : act.action === 'search' ? await this.search(String(act.query ?? ''), searchKey, signal, act.quick === true) : act.action === 'page' ? await this.pages(computer, act, searchKey, signal) : await this.act(computer, more ? { ...act, more } : act);
           if (this.over) return;
           if (refused) { this.steps.push({ note, action: `${JSON.stringify(act).slice(0, 300)} (${refused})` }); wrong = 0; break; }
           if (signin) {
@@ -429,6 +432,9 @@ export class Job {
       if (this.over) return;
       console.error('Job:', e instanceof Error ? e.message : e);
       this.emit({ kind: 'failed', text: e instanceof ProviderError && e.code === 'busy' ? why.busy : e instanceof ProviderError && e.code !== 'failed' ? why.key : why.broke });
-    } finally { await hands?.end(); }
+    } finally {
+      if (this.ran) await computer.quiet().catch(() => {});
+      await hands?.end();
+    }
   }
 }

@@ -5,6 +5,7 @@ import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { Terminal, type Told } from './terminal.ts';
 
 const run = promisify(execFile);
 const FOLDER = resolve('computer'), NAME = 'buddy-computer';
@@ -31,7 +32,7 @@ export function layOut(to: string, folder = FOLDER) {
 
 export type ComputerState = { state: 'off' | 'preparing' | 'starting' | 'ready' | 'failed'; detail: string; screenKey?: string };
 /** Something that only happens after your yes. It is read from the page, never from what the AI says about it. */
-export type Gate = { id: string; kind: 'press' | 'enter' | 'dialog' | 'terminal'; label: string; site: string; about: string[] };
+export type Gate = { id: string; kind: 'press' | 'enter' | 'dialog'; label: string; site: string; about: string[] };
 /** A sign-in that is open in his browser. What you type for it goes straight there. */
 export type SignIn = { site: string; fields: { kind: 'name' | 'password' | 'code'; label: string; value: string }[] };
 export type Done = { problem: string | null; text: string | null; point?: { x: number; y: number }; gate?: Gate; signin?: SignIn | null };
@@ -55,7 +56,16 @@ export class Computer {
   private ports = { screen: 0, control: 0 };
   private starting: Promise<void> | null = null;
 
+  private terminal = new Terminal({
+    files: () => this.files(),
+    take: async (name) => { const r = await this.request('GET', `/files/${encodeURIComponent(name)}`); return r.ok ? Buffer.from(await r.arrayBuffer()) : null; },
+    put: async (name, data) => (await this.request('PUT', `/files/${encodeURIComponent(name)}`, data)).ok,
+    show: (text) => this.request('POST', '/terminal', JSON.stringify({ text })),
+  });
+
   constructor(env: Record<string, string | undefined>) { this.env = env; }
+  /** His terminal runs on this machine. When his computer is somewhere else, he has none. */
+  get hasTerminal() { return !this.remote; }
   private get remote() { return !!this.env.COMPUTER_HOST; }
 
   start(): Promise<void> {
@@ -139,8 +149,17 @@ export class Computer {
 
   async stop() {
     this.status = { state: 'off', detail: '' };
-    if (!this.remote) await run('docker', ['rm', '-f', NAME]).catch(() => {});
+    if (!this.remote) await Promise.all([run('docker', ['rm', '-f', NAME]).catch(() => {}), this.terminal.close()]);
   }
+  /** A command in his terminal, which is a container of its own. news: it is installed first */
+  async command(a: Action, signal: AbortSignal, news: () => void): Promise<Told> {
+    if (!this.hasTerminal) return { problem: 'there is no terminal here', text: null };
+    const stop = () => void this.terminal.close();
+    signal.addEventListener('abort', stop);
+    try { return await this.terminal.run({ command: a.command, seconds: a.seconds, files: a.files }, news); } finally { signal.removeEventListener('abort', stop); }
+  }
+  /** Ends what still runs in his terminal. */
+  async quiet() { if (this.hasTerminal) await this.terminal.close(); }
 
   /** Signs him out of every website. His computer has to run for this, so it is started if needed and switched off again. */
   async signOut() {
