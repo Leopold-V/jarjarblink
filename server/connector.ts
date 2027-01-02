@@ -1,6 +1,8 @@
 import { join } from 'node:path';
-import { broker, isHis, isHisIssue, material, redact, type Account as Who, type Card, type Issue, type Plan, type Pull, type Reply, type Setup, type Sources, type Tokens } from './github.ts';
+import { broker, isHis, isHisIssue, material, redact, whose, type Account as Who, type Card, type Issue, type Plan, type Pull, type Reply, type Setup, type Sources, type Tokens } from './github.ts';
 import { Account, hub, NotNow } from './identity.ts';
+import type { FreshPulls } from './pulls.ts';
+import { outcomeOf, type Said, type SeenPull } from '../src/pulls.ts';
 import { Problem, reason, Workshop, type Checked, type Settings } from './workshop.ts';
 
 /** A proposal that waits for your yes, with what his checks said about it. */
@@ -98,6 +100,56 @@ export class Connector {
   /** You disconnected him. */
   async forget() { const s = await this.session?.catch(() => null); this.session = null; await s?.workshop.close().catch(() => {}); }
 
+  /**
+   * His pull requests as plain data, for the news (server/pulls.ts): the open ones, and the ones
+   * remembered from last time, which may have been merged or closed since and so no longer show
+   * in the open list. Null when no project is connected, and then nothing is asked of GitHub.
+   * Anything unclear is an error, so what was remembered stays as it was.
+   */
+  async look(remembered: { repository: string; numbers: number[] } | null): Promise<FreshPulls | null> {
+    if (!(await this.account.project())) return null;
+    const s = await this.start();
+    const { status, data } = await this.ask(s, `/repos/${s.repository}/pulls?state=open&per_page=50`);
+    if (status !== 200 || !Array.isArray(data)) throw new Error(`GitHub answered ${status} about the pull requests`);
+    const open = data.filter((d) => isHis(shape(d), s.who));
+    const gone = remembered?.repository === s.repository ? remembered.numbers.filter((n) => !open.some((d) => d.number === n)) : [];
+    const closed = await Promise.all(gone.map(async (n) => {
+      const r = await this.ask(s, `/repos/${s.repository}/pulls/${n}`);
+      if (r.status !== 200 || !isHis(shape(r.data), s.who)) throw new Error(`GitHub answered ${r.status} about pull request #${n}`);
+      return r.data;
+    }));
+    return { repository: s.repository, pulls: await Promise.all([...open, ...closed].map((d) => this.plain(s, d))) };
+  }
+  /** One pull request without its words: who wrote, never what. */
+  private async plain(s: Session, d: any): Promise<SeenPull> {
+    const { talk, lines, reviews, runs } = await this.rest(s, d, true);
+    const said = (prefix: string) => (x: any): Said => {
+      const reply: Reply = { author: who(x.user), via: x.performed_via_github_app?.slug ?? null, text: '' };
+      return { id: `${prefix}${x.id}`, by: clip(reply.author.login, 60), mine: whose(reply, s.who) === 'himself', ...(prefix === 'r' ? { how: String(x.state ?? '') } : {}) };
+    };
+    return {
+      number: d.number, title: clip(d.title, 200), open: d.state === 'open', merged: d.merged === true, head: String(d.head?.sha ?? ''),
+      checks: outcomeOf(runs),
+      comments: [...talk.map(said('c')), ...lines.map(said('l'))],
+      // A review that only holds line comments is those comments, not news twice.
+      reviews: reviews.filter((x) => x.body || x.state !== 'COMMENTED').map(said('r')),
+    };
+  }
+  /** All that was written on a pull request, and how the checks went. Strict: an unclear answer is an error, for the news. */
+  private async rest(s: Session, d: any, strict = false) {
+    const at = `/repos/${s.repository}`, number = d.number;
+    const [talk, lines, reviews, checks] = await Promise.all([
+      this.ask(s, `${at}/issues/${number}/comments?per_page=100`),
+      this.ask(s, `${at}/pulls/${number}/comments?per_page=100`),
+      this.ask(s, `${at}/pulls/${number}/reviews?per_page=100`),
+      // His key has no right to the checks, and the project is public: asked without it, as before.
+      hub(this.get, `${at}/commits/${d.head.sha}/check-runs?per_page=100`, null).catch((e: unknown) => { if (strict) throw e; return { status: 0, data: null }; }),
+    ]);
+    if (strict && ([talk, lines, reviews].some((r) => r.status !== 200 || !Array.isArray(r.data)) || checks.status !== 200 || !Array.isArray(checks.data?.check_runs)))
+      throw new Error(`GitHub did not answer clearly about pull request #${number}`);
+    return { talk: list(talk), lines: list(lines), reviews: list(reviews), runs: (checks?.data?.check_runs ?? []) as any[] };
+  }
+
   private async act(all: Record<string, unknown>) {
     const { do: what, action: _, ...rest } = all;
     try {
@@ -168,10 +220,9 @@ export class Connector {
     if (!Number.isSafeInteger(number) || (number as number) < 1) return '"pull" must be a number.';
     const at = `/repos/${s.repository}`, { status, data: d } = await this.ask(s, `${at}/pulls/${number}`);
     if (status !== 200 || !isHis(shape(d), s.who)) return 'That is not a pull request of yours.';
-    const [talk, lines, reviews, checks] = await Promise.all([`${at}/issues/${number}/comments?per_page=50`, `${at}/pulls/${number}/comments?per_page=50`, `${at}/pulls/${number}/reviews?per_page=50`].map((p) => this.ask(s, p)).concat(hub(this.get, `${at}/commits/${d.head.sha}/check-runs`, null).catch(() => ({ status: 0, data: null }))));
+    const { talk, lines, reviews, runs } = await this.rest(s, d);
     const reply = (x: any, text: string): Reply & { at: string } => ({ author: who(x.user), via: x.performed_via_github_app?.slug ?? null, text, at: String(x.created_at ?? x.submitted_at ?? '') });
-    const all = [...list(talk).map((x) => reply(x, String(x.body ?? ''))), ...list(lines).map((x) => reply(x, `(on ${x.path}${x.line ? `, line ${x.line}` : ''}) ${x.body ?? ''}`)), ...list(reviews).filter((x) => x.body || x.state !== 'COMMENTED').map((x) => reply(x, `(review: ${String(x.state).toLowerCase().replace('_', ' ')}) ${x.body ?? ''}`))].sort((a, b) => a.at.localeCompare(b.at));
-    const runs = (checks?.data?.check_runs ?? []) as any[];
+    const all = [...talk.map((x) => reply(x, String(x.body ?? ''))), ...lines.map((x) => reply(x, `(on ${x.path}${x.line ? `, line ${x.line}` : ''}) ${x.body ?? ''}`)), ...reviews.filter((x) => x.body || x.state !== 'COMMENTED').map((x) => reply(x, `(review: ${String(x.state).toLowerCase().replace('_', ' ')}) ${x.body ?? ''}`))].sort((a, b) => a.at.localeCompare(b.at));
     return [
       `Pull request #${number} is ${d.merged ? 'merged' : d.state === 'open' ? (d.draft ? 'open, as a draft' : 'open') : 'closed without merging'}, on your branch ${d.head.ref}.`,
       runs.length ? `GitHub's checks: ${runs.slice(0, 10).map((r) => `${clip(r.name, 40)} ${r.status === 'completed' ? r.conclusion : 'still running'}`).join(', ')}.` : "GitHub's checks: nothing to see yet.",
