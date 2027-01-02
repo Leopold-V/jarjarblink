@@ -1,8 +1,40 @@
-# jarjarblink
+# Jarjarblink
 
 An AI colleague with a face, who works beside you and not instead of you. You see him, talk to him, hand him files, and he answers with an expression and a voice.
 
+![Jarjarblink, two eyes of light and one glowing thread. He listens to a question, thinks, answers with his voice, and smiles.](docs/images/hello.webp)
+
 Built for the Nebius AI Builder Hackathon. Work in progress.
+
+[Meet him](#meet-him) · [Run it](#run-it) · [Everything he can do](#everything-he-can-do) · [How Nebius is used](#how-nebius-is-used) · [Privacy](#privacy)
+
+## Meet him
+
+**He has no body, only two eyes and one thread of light.** He floats in the corner of your screen, above your other windows. His eyes show his mood.
+
+![His eight moods: calm, happy, curious, thinking, surprised, worried, focused and sleepy. Each has its own eyes and colour.](docs/images/moods.webp)
+
+**The thread shows what he is doing**, so you know without reading anything.
+
+![Six shapes of his thread: a ring when he listens, an endless loop when he thinks, a voice wave when he speaks, a lens when he looks, a question mark and a check.](docs/images/thread.webp)
+
+**You just talk to him.** By voice or in writing, in English or French. He remembers your projects and where you stopped.
+
+![The full view: he says that he will compare three shops, and the conversation is next to him.](docs/images/room.webp)
+
+**He shows you things on your own screen.** Ask "why is this total wrong?" and his thread runs to the exact place. You make the change: he never clicks or types on your computer.
+
+![A budget in a spreadsheet. His thread circles the total for March, and he says that it leaves out the insurance.](docs/images/shows.webp)
+
+**He has his own computer, like a colleague at the desk next to you.** Give him a job and watch him work, or go on with yours. His thread reaches to what he is using, and what he finishes lands on the shelf between you.
+
+![The view of his computer: he compares shoes in an online shop, and has already handed over a price and a file.](docs/images/his-computer.webp)
+
+**What matters stays yours.** Before he sends, buys or deletes something in his browser, he asks. When a website needs a password, you type it on a card that neither he nor the AI can see.
+
+![Two cards: one asks whether he may send an email, with its text, the other is for signing in to a website.](docs/images/asks.webp)
+
+<sub>The pictures come from the app itself, with invented people, shops and numbers. His words in them are written by hand, and the spreadsheet is a drawing.</sub>
 
 ## Run it
 
@@ -24,7 +56,10 @@ He wakes up in the corner of your screen, above your other windows, with nothing
 
 To use him as a web page instead, run `npm run dev` and open the link from the terminal in Chrome or Edge. The link is new each time he starts.
 
-## What works today
+## Everything he can do
+
+<details>
+<summary>Open the full list</summary>
 
 - **Two eyes and one thread of light**, with no body or frame. The eyes are drops of glass that flow into eight moods. The thread shows what he is doing: it winds around him at ease, becomes a ring when he listens, a voice wave when he speaks, an endless loop when he thinks, a lens when he looks, a check or a question mark. It reaches for your hand, ripples when you click or drop a file, and rests when he sleeps.
 - **His own voice**, calm and unhurried, with a light robotic shimmer. He speaks English, also when you talk to him in French, and French if you choose it. It is made on your computer. The first use of each language downloads about 65 MB.
@@ -46,8 +81,12 @@ To use him as a web page instead, run `npm run dev` and open the link from the t
 - **"Show me"** (desktop app): share your whole screen and ask "why is this total wrong?" or "where do I click?". He shows by himself whenever your question is about your screen, and with live vision also when he notices a mistake. He flies next to the exact place, puts his thread around it and explains. You make the change: he never clicks or types on your computer. The model first finds the place in the whole picture, then checks it in a close-up, so he can point at a single cell. Your computer then fits the line to what is really drawn there, such as the uneven right side of a paragraph.
 - **Step by step** (desktop app): "help me fill in this form". He shows one step, waits until you have done it, looks again and shows the next. If you end up somewhere else, he shows the way back. You never have to tell him you are done. Your computer notices the change; only then does a picture go to the AI. Say "stop" or press Escape to end.
 - **His own computer**: a separate Linux desktop with a browser, an office suite (LibreOffice), a text editor and a shared folder. He can make PDF, Word and Excel files there. In his browser he works from the text and buttons of the page instead of pictures, so he moves quickly, and you still see everything he does. For facts he reads web pages directly, which is much quicker than looking at a browser, and with a [Tavily](https://tavily.com) key in `.env` he also searches the web directly. Ask him for something: it switches on by itself and he works there while you watch live. Add to the job while he is doing it, just by telling him. Ask for something else meanwhile, and he does it next. He asks when a decision is yours, you can take the mouse and give it back, and his results land in the shared folder. He can look at his own screen when you ask about it.
+- **A terminal of his own**: for anything a command does better, such as working through data or changing many files. It runs apart from his desktop, without your accounts and without a way to your computer or your home network, so he uses it freely.
+- **Your project on GitHub** (desktop app): give him an account of his own there, and he can read the code, change it in a closed workshop, run the tests and propose a pull request, or open an issue for an idea. You see all of it first, nothing is sent without your yes, and only you can merge.
 - **Simple view**: only him on the screen. Move the mouse for the controls, or just start typing.
 - **Desktop app**: he floats above your other apps without a window around him. In a browser, a small window does the same.
+
+</details>
 
 ## How Nebius is used
 
