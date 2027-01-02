@@ -27,7 +27,9 @@ test('everything that asks the server is behind the door', () => {
   expect(code).toMatch(/on\('upgrade'.*\n.*\n.*!door\.knows\(req\)\) return void socket\.destroy/);
   // No job, container or page knows the key.
   for (const f of readdirSync('server').filter((f) => !['index.ts', 'door.ts'].includes(f))) expect(readFileSync(join('server', f), 'utf8'), f).not.toMatch(/BUDDY_KEY|door\.ts/);
-  for (const f of readdirSync('src').filter((f) => f.endsWith('.ts'))) expect(readFileSync(join('src', f), 'utf8'), f).not.toMatch(/BUDDY_KEY|jarjarblink_\d|document\.cookie/);
+  for (const f of readdirSync('src').filter((f) => f.endsWith('.ts'))) expect(readFileSync(join('src', f), 'utf8'), f).not.toMatch(/BUDDY_KEY|jarjarblink_\d/);
+  // The demo page reads only its visit's name, which opens nothing; the key and the visit token stay in cookies it cannot read.
+  for (const f of readdirSync('src').filter((f) => f.endsWith('.ts') && f !== 'demo.ts')) expect(readFileSync(join('src', f), 'utf8'), f).not.toContain('document.cookie');
 });
 
 /** The real server, as the app starts it */

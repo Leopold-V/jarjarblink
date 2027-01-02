@@ -199,7 +199,7 @@ export class Ears {
     this.connect();
   }
   private connect() {
-    const ws = (this.socket = new WebSocket(`ws://${location.host}/api/listen`));
+    const ws = (this.socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/listen`));
     ws.onmessage = (e) => {
       if (this.socket !== ws) return;
       const m = JSON.parse(String(e.data)) as { ready?: boolean; talking?: boolean; text?: string };

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import type { Prompt, Turn } from './types.ts';
 
@@ -87,6 +87,12 @@ export class Memory {
       }
       return next;
     });
+    this.queue = mine.catch(() => {});
+    return mine;
+  }
+  /** Every note gone, for the hosted demo's reset between two visitors. Never called in normal use. */
+  clear(): Promise<void> {
+    const mine = this.queue.then(async () => { await rm(this.file, { force: true }); await rm(`${this.file}.new`, { force: true }); });
     this.queue = mine.catch(() => {});
     return mine;
   }

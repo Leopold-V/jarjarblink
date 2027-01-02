@@ -1,12 +1,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { dirname, extname, join, normalize } from 'node:path';
 import { buildPrompt, buildStep, isChatRequest, stepSystem } from './prompt.ts';
-import { WebSocketServer, createWebSocketStream } from 'ws';
+import { WebSocketServer, createWebSocketStream, type WebSocket } from 'ws';
 import { Computer } from './computer.ts';
 import { buildGlance, isGlanceRequest, parseGlance } from './glance.ts';
 import { CLOSED, Door } from './door.ts';
+import { Demo, demoConfig, demoOrigins, demoPage, isActivity, removeContainers, removeVolumes, type Docker } from './demo.ts';
 import { buildFind, FIND, isFind, parseFind } from './find.ts';
 import { claude, warmUp } from './claude.ts';
 import { Job, keptFailure } from './job.ts';
@@ -28,11 +30,17 @@ const dev = process.argv.includes('--dev'), inApp = !!process.parentPort;
 const testing = dev || (inApp && process.env.BUDDY_TESTING === '1');
 const port = Number(env.PORT || 5173);
 const name = env.HIS_NAME || 'Jarjarblink';
-const door = new Door(port, env.BUDDY_KEY);
+/** The hosted demo, only when DEMO_MODE=1 (server/demo.ts). Off, nothing below changes. */
+const demoCfg = demoConfig(env);
+if (demoCfg && inApp) throw new Error('Demo mode is for a hosted server, not for the desktop app. Unset DEMO_MODE.');
+if (demoCfg && env.COMPUTER_HOST) throw new Error('Demo mode needs his computer on this same machine, so that it can be erased between visitors. Unset COMPUTER_HOST.');
+let demo: Demo | null = null;
+const door = new Door(port, env.BUDDY_KEY, demoCfg ? (req) => !!demo?.knows(req) : null);
 // Docker, git and other programs that are started from here have no business with it.
 delete env.BUDDY_KEY;
 const which = env.AI_PROVIDER || 'nebius';
 if (which !== 'nebius' && which !== 'claude') throw new Error(`AI_PROVIDER must be "nebius" or "claude", not "${which}"`);
+if (demoCfg && which !== 'nebius') throw new Error('Demo mode refuses to start with a provider other than Nebius. Set AI_PROVIDER=nebius: hosted inference calls Nebius Token Factory directly.');
 if (which === 'claude' && !testing) throw new Error('The Claude provider is for local testing only. Use "npm run app" or "npm run dev", or set AI_PROVIDER=nebius.');
 const provider = which === 'claude' ? claude(env) : nebius(env);
 
@@ -55,6 +63,45 @@ const account = new Account(safe, `http://localhost:${port}`, name);
 const connector = new Connector(account, join(dirname(memory.file), 'repository'));
 /** The project this folder comes from, as a first guess. */
 const origin = async () => /url = (?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\s*$/im.exec(await readFile('.git/config', 'utf8').catch(() => ''))?.[1] ?? '';
+
+/** Live sockets of the page (his screen, the microphone, the demo presence), so a reset can close them all. */
+const sockets = new Set<WebSocket>();
+/** Answers being thought about, so a reset can stop them instead of letting them land in the next visit. */
+const thinking = new Set<AbortController>();
+const track = (abort: AbortController, res: ServerResponse) => { thinking.add(abort); res.on('close', () => thinking.delete(abort)); return abort; };
+
+/** Docker, as the demo reset needs it. The key is never given to it: containers only ever get what their start lists. */
+const docker: Docker = (args) => new Promise((done, fail) => {
+  execFile('docker', args, { timeout: 120_000 }, (e, out, err) => {
+    if (e && (e as NodeJS.ErrnoException).code === 'ENOENT') return fail(new Error('Docker is not installed on this machine'));
+    done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: String(out), err: String(err) });
+  });
+});
+if (demoCfg) {
+  demo = new Demo(demoCfg, port, {
+    stopJobs: async () => { job?.stop(); job = null; failed = null; await connector.forget().catch(() => {}); },
+    closeConnections: () => {
+      for (const a of thinking) a.abort();
+      thinking.clear();
+      // Closed, not cut: the page is told its visit ended first. Anything still open a second later is cut.
+      const open = [...sockets];
+      for (const ws of open) ws.close();
+      setTimeout(() => { for (const ws of open) ws.terminate(); }, 1000).unref();
+    },
+    removeContainers: async () => { await computer.stop(); computer.forget(); await removeContainers(docker); },
+    removeVolumes: () => removeVolumes(docker),
+    clearNotes: () => memory.clear(),
+    clearGuides: () => guides.clear(),
+    clearRest: async () => { await rm(join(dirname(memory.file), 'repository'), { recursive: true, force: true }); },
+    verify: async () => {
+      if ((await memory.read()).notes.length) throw new Error('his notes are still there');
+      if ((await guides.list()).length) throw new Error('his guides are still there');
+      if (job || failed) throw new Error('a job is still there');
+    },
+  }, { working: () => !!job && !job.over && !job.waiting });
+  // The server decides when time is up, not the page.
+  setInterval(() => demo?.check(), 1000).unref();
+}
 
 const json = (res: ServerResponse, code: number, body: unknown) => {
   res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -81,8 +128,8 @@ async function chat(req: IncomingMessage, res: ServerResponse) {
   const body: unknown = await readBody(req).catch(() => null);
   if (!isChatRequest(body)) return json(res, 400, { code: 'bad_request' });
   // Said by this program, never by the page
-  const project = await account.project();
-  const abort = new AbortController();
+  const project = demo ? null : await account.project();
+  const abort = track(new AbortController(), res);
   res.on('close', () => abort.abort());
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
   const send = (x: object) => !res.destroyed && res.write(JSON.stringify(x) + '\n');
@@ -111,7 +158,7 @@ async function chat(req: IncomingMessage, res: ServerResponse) {
 async function glance(req: IncomingMessage, res: ServerResponse) {
   const body: unknown = await readBody(req, 6_000_000).catch(() => null);
   if (!isGlanceRequest(body)) return json(res, 400, { code: 'bad_request' });
-  const abort = new AbortController();
+  const abort = track(new AbortController(), res);
   res.on('close', () => abort.abort());
   try {
     let text = '';
@@ -128,7 +175,7 @@ async function glance(req: IncomingMessage, res: ServerResponse) {
 async function find(req: IncomingMessage, res: ServerResponse) {
   const body: unknown = await readBody(req, 6_000_000).catch(() => null);
   if (!isFind(body)) return json(res, 400, { code: 'bad_request' });
-  const abort = new AbortController();
+  const abort = track(new AbortController(), res);
   res.on('close', () => abort.abort());
   const t0 = performance.now();
   try {
@@ -263,7 +310,7 @@ async function desk(req: IncomingMessage, res: ServerResponse, url: URL) {
     job = new Job(body.task.trim().slice(0, 6000), goingOn.from);
     // Beside the task and not at its end, where a long one would be cut off: what you said last counts most.
     if (typeof body.more === 'string' && body.more.trim()) job.tell(body.more.trim().slice(0, 4000));
-    const hands = await connector.his();
+    const hands = demo ? null : await connector.his();
     void job.run(computer, provider, body.language === 'fr' ? 'fr' : 'en', name, isTune(body.tune) ? body.tune.freedom : NORMAL.freedom, env.TAVILY_API_KEY, hands);
     return json(res, 200, {});
   }
@@ -301,19 +348,26 @@ async function serveBuilt(req: IncomingMessage, res: ServerResponse) {
 const server = createServer();
 const vite = dev ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server }, watch: { ignored: ['**/voices/**', '**/memory/**'] }, fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/memory/**/*.md*'] } } }) : null;
 
+/** This computer only, unless the demo deliberately opens its one public host. */
+const hostOk = (req: IncomingMessage) => {
+  const host = (req.headers.host ?? '').split(':')[0]!.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || (!!demoCfg && host === demoCfg.host);
+};
 server.on('request', (req, res) => {
-  const host = (req.headers.host ?? '').split(':')[0];
-  if (host !== 'localhost' && host !== '127.0.0.1') return json(res, 403, { code: 'local_only' });
+  if (!hostOk(req)) return json(res, 403, { code: 'local_only' });
   if (req.url?.startsWith('/api/')) {
     // A custom header can't be sent by another website without our permission.
     if (req.headers['x-buddy'] !== '1' || !door.knows(req)) return json(res, 403, { code: 'forbidden' });
-    if (req.url === '/api/info') return json(res, 200, { name, provider: which, ready: which === 'claude' || !!env.NEBIUS_API_KEY });
+    if (demo && isActivity(req.method ?? 'GET', (req.url ?? '').split('?')[0]!)) demo.touch();
+    if (req.url === '/api/info') return json(res, 200, { name, provider: which, ready: which === 'claude' || !!env.NEBIUS_API_KEY, demo: !!demo, ...(demo ? { demoIdleMinutes: demo.idleMinutes, demoMaxMinutes: demo.maxMinutes } : {}) });
+    if (demo && req.url === '/api/demo/stay' && req.method === 'POST') return json(res, 200, {});
     if (req.url === '/api/chat' && req.method === 'POST') return void chat(req, res);
     if (req.url === '/api/find' && req.method === 'POST') return void find(req, res);
     if (req.url === '/api/glance' && req.method === 'POST') return void glance(req, res);
     if (req.url.startsWith('/api/computer') || req.url.startsWith('/api/job'))
       return void desk(req, res, new URL(req.url, 'http://localhost')).catch((e) => { console.error('Computer:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 502, { code: 'failed' }); });
     if (req.url.startsWith('/api/memory')) return void remember(req, res).catch((e) => { console.error('His notes:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 500, { code: 'failed' }); });
+    if (demo && req.url.startsWith('/api/github')) return json(res, 403, { code: 'demo_no_github' });
     if (req.url.startsWith('/api/github')) return void identity(req, res).catch(() => { if (!res.headersSent) json(res, 500, { code: 'failed' }); });
     if (req.url.startsWith('/api/guides')) return void keep(req, res).catch((e) => { console.error('His guides:', e instanceof Error ? e.message : e); if (!res.headersSent) json(res, 500, { code: 'failed' }); });
     if (req.url === '/api/speak' && req.method === 'POST') return void say(req, res);
@@ -321,20 +375,44 @@ server.on('request', (req, res) => {
     if (req.url === '/api/voice/en' || req.url === '/api/voice/fr') return json(res, 200, voiceState(req.url.slice(-2) as 'en' | 'fr'));
     return json(res, 404, { code: 'not_found' });
   }
-  // Your own browser comes back here from GitHub. What counts is the secret in the address, used once.
-  if (req.url?.startsWith('/github/') && req.method === 'GET')
+  // Your own browser comes back here from GitHub. What counts is the secret in the address, used once. Never in the demo.
+  if (!demo && req.url?.startsWith('/github/') && req.method === 'GET')
     return void account.visit(new URL(req.url, 'http://localhost')).then((p) => { res.writeHead(p.code, p.headers); res.end(p.body); }, () => json(res, 500, { code: 'failed' }));
-  const url = new URL(req.url ?? '/', 'http://localhost'), enter = req.method === 'GET' ? door.enter(url) : null;
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  // The demo's way in: one visitor at a time, and only onto a machine that was erased first.
+  let admitted = false;
+  if (demo && req.method === 'GET' && /^\/(index\.html)?$/.test(url.pathname)) {
+    const visit = demo.admit(req);
+    if (visit.kind !== 'in') { res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '15' }); return void res.end(demoPage(visit.kind, req.headers['accept-language'], demo.idleMinutes)); }
+    admitted = true;
+    res.setHeader('Set-Cookie', visit.cookies);
+  }
+  const enter = req.method === 'GET' ? door.enter(url) : null;
   if (enter) { res.writeHead(302, enter); return void res.end(); }
-  if (/^\/(index\.html)?$/.test(url.pathname) && !door.knows(req)) { res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return void res.end(CLOSED); }
+  if (/^\/(index\.html)?$/.test(url.pathname) && !admitted && !door.knows(req)) { res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return void res.end(CLOSED); }
   if (vite) return vite.middlewares(req, res);
   void serveBuilt(req, res);
 });
 // The live screen and the microphone. Only this page may open them: other websites have another origin.
 const screens = new WebSocketServer({ noServer: true, handleProtocols: (p) => (p.has('binary') ? 'binary' : false) });
 const microphones = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
+const presences = new WebSocketServer({ noServer: true, maxPayload: 1000 });
+/** A socket that stops answering is gone, even if the network never said so: the demo's grace starts then. */
+const alive = new Map<WebSocket, boolean>();
+const hold = (ws: WebSocket) => { sockets.add(ws); alive.set(ws, true); ws.on('pong', () => alive.set(ws, true)); ws.on('close', () => { sockets.delete(ws); alive.delete(ws); }); };
+setInterval(() => { for (const ws of sockets) { if (!alive.get(ws)) ws.terminate(); else { alive.set(ws, false); ws.ping(); } } }, 20_000).unref();
+presences.on('connection', (ws) => {
+  hold(ws);
+  const presence = { send: (text: string) => { if (ws.readyState === ws.OPEN) ws.send(text); }, close: () => ws.close() };
+  if (!demo?.connect(presence)) return void ws.close();
+  ws.on('message', (data) => demo?.message(presence, String(data)));
+  ws.on('close', () => demo?.disconnect(presence));
+});
 microphones.on('connection', (ws) => {
-  const listener = new Listener((e) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(e)); });
+  hold(ws);
+  const visit = demo?.visitId() ?? null;
+  // Talking is activity; an open microphone by itself is not.
+  const listener = new Listener((e) => { if ('text' in e || e.talking) demo?.touchIf(visit); if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(e)); });
   ws.on('message', (data, binary) => {
     if (!binary) return listener.reset();
     const bytes = data as Buffer;
@@ -344,13 +422,20 @@ microphones.on('connection', (ws) => {
   ws.on('error', () => ws.close());
   listener.open().then(() => ws.send(JSON.stringify({ ready: true })), () => ws.close());
 });
+const origins = demoCfg ? demoOrigins(demoCfg, port) : [`http://localhost:${port}`, `http://127.0.0.1:${port}`];
 server.on('upgrade', (req, socket, head) => {
   if (!req.url?.startsWith('/api/')) return;
-  if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(req.headers.origin ?? '') || !door.knows(req)) return void socket.destroy();
+  if (!hostOk(req) || !origins.includes(req.headers.origin ?? '') || !door.knows(req)) return void socket.destroy();
+  if (demo && req.url === '/api/demo/presence') return presences.handleUpgrade(req, socket, head, (ws) => presences.emit('connection', ws, req));
   if (req.url === '/api/listen') return microphones.handleUpgrade(req, socket, head, (ws) => microphones.emit('connection', ws, req));
   if (req.url !== '/api/computer/screen' || computer.status.state !== 'ready') return void socket.destroy();
   screens.handleUpgrade(req, socket, head, (ws) => {
+    hold(ws);
     const page = createWebSocketStream(ws), screen = computer.screen();
+    // Using his screen is activity; only watching it is not.
+    let touched = 0;
+    const visit = demo?.visitId() ?? null;
+    page.on('data', () => { const at = Date.now(); if (at - touched > 20_000) { touched = at; demo?.touchIf(visit); } });
     page.on('error', () => screen.destroy());
     screen.on('error', () => page.destroy());
     page.on('close', () => screen.destroy());
@@ -367,7 +452,13 @@ process.parentPort?.on('message', (e) => {
   if (a?.safe === 'answer') asked.get(a.id)?.(a);
 });
 
-server.listen(port, '127.0.0.1', () => {
+if (demo) {
+  // Erased before anybody comes in, in case the server stopped during a visit.
+  // If that fails the demo stays closed and tries again; the page says so.
+  void demo.reset('start');
+}
+server.listen(port, demoCfg ? demoCfg.bind : '127.0.0.1', () => {
   process.parentPort?.postMessage('ready');
-  console.log(`\n${name} is at his desk${inApp ? '' : `: http://localhost:${port}${door.way}\nOpen him with exactly this link. It is new each time and lets in whoever has it`}\nThinking with: ${which}${which === 'nebius' && !env.NEBIUS_API_KEY ? ' (add NEBIUS_API_KEY to .env)' : ''}\n`);
+  if (demoCfg) console.log(`\n${name} is at his desk, in demo mode for ${demoCfg.host}. One visitor at a time; everything is erased between visitors.\nThinking with: ${which}${!env.NEBIUS_API_KEY ? ' (add NEBIUS_API_KEY to .env)' : ''}\n`);
+  else console.log(`\n${name} is at his desk${inApp ? '' : `: http://localhost:${port}${door.way}\nOpen him with exactly this link. It is new each time and lets in whoever has it`}\nThinking with: ${which}${which === 'nebius' && !env.NEBIUS_API_KEY ? ' (add NEBIUS_API_KEY to .env)' : ''}\n`);
 });

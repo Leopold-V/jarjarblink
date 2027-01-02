@@ -62,6 +62,8 @@ export class Guides {
     });
   }
   remove(id: string) { return this.change(() => rm(this.path(id), { force: true })); }
+  /** Every guide gone, for the hosted demo's reset between two visitors. Never called in normal use. */
+  clear() { return this.change(() => rm(this.folder, { recursive: true, force: true })); }
 }
 
 export type Shown = { goal: string; steps: Hint[]; language: 'en' | 'fr' };

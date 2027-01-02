@@ -26,7 +26,10 @@ import { MAX_SHOWS, parseReply, takeSentences, type Drawing, type Show, type Moo
 import { FEEL, settingsPanel, tuneOf, type Settings } from './settings.ts';
 import { handsIn, sketch, Watcher } from './watch.ts';
 import { Ears, Mouth, type Lang } from './voice.ts';
+import { clearDemoStorage, startDemo } from './demo.ts';
 
+// In the hosted demo, a new visit clears what a previous visitor left in this browser, before anything reads it.
+clearDemoStorage();
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const ui = { face: $('face'), say: $('say'), stage: $('stage'), home: $('home'), log: $('log'), items: $('items'), note: $('note'), text: $<HTMLTextAreaElement>('text'), mic: $('mic'), cam: $('cam'), screen: $('screen'), drop: $('drop'), lang: $<HTMLSelectElement>('lang'), view: $('view'), preview: $<HTMLVideoElement>('preview'), sees: $('sees'), watch: $('watch'), live: $('live') };
 
@@ -1735,8 +1738,10 @@ $('githubPart').addEventListener('toggle', () => { if ($<HTMLDetailsElement>('gi
 // If something was left unfinished, he picks it up himself. It is part of the conversation, so "yes" is an answer.
 if (notes.on) void notes.hello(lang).then((hello) => { if (!hello || turns.length || current) return; ui.say.textContent = hello; log('him', hello); remember('assistant', hello); });
 loadVoice();
-void fetch('/api/info', { headers: { 'X-Buddy': '1' } }).then((r) => r.json()).then((i: { name: string; provider: string; ready: boolean }) => {
+void fetch('/api/info', { headers: { 'X-Buddy': '1' } }).then((r) => r.json()).then((i: { name: string; provider: string; ready: boolean; demo?: boolean; demoIdleMinutes?: number }) => {
   document.title = $('name').textContent = i.name;
+  // The hosted demo: say so before the first use, and no GitHub account there.
+  if (i.demo) { $('githubPart').hidden = true; startDemo(() => lang, i.demoIdleMinutes ?? 10); }
   $('provider').textContent = i.provider === 'claude' ? 'Testing with Claude' : 'Running on Nebius';
   if (!i.ready) { face.set('worried'); ui.say.textContent = PROBLEMS.no_key!; }
 }).catch(() => {});

@@ -52,7 +52,7 @@ export class Desk {
   private async connect(password: string) {
     const { default: Screen } = await import('@novnc/novnc');
     this.rfb?.disconnect();
-    const rfb = (this.rfb = new Screen(this.target, `ws://${location.host}/api/computer/screen`, { credentials: { password } }));
+    const rfb = (this.rfb = new Screen(this.target, `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/computer/screen`, { credentials: { password } }));
     rfb.scaleViewport = true;
     rfb.background = 'transparent';
     rfb.viewOnly = !this.yours;

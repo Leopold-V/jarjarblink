@@ -151,6 +151,14 @@ export class Computer {
     this.status = { state: 'off', detail: '' };
     if (!this.remote) await Promise.all([run('docker', ['rm', '-f', NAME]).catch(() => {}), this.terminal.close()]);
   }
+  /** Forgets the way into his computer, for the hosted demo's reset: its volume goes too, so the old token and ports must open nothing. */
+  forget() {
+    this.status = { state: 'off', detail: '' };
+    this.token = '';
+    this.ports = { screen: 0, control: 0 };
+    this.starting = null;
+    this.terminal.forget();
+  }
   /** A command in his terminal, which is a container of its own. news: it is installed first */
   async command(a: Action, signal: AbortSignal, news: () => void): Promise<Told> {
     if (!this.hasTerminal) return { problem: 'there is no terminal here', text: null };

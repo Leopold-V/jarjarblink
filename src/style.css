@@ -269,3 +269,10 @@ body:not(.simple) #newsLook:not(.always), html:not(.app) #newsLook:not(.always) 
 
 #fill::before { content: ''; display: block; width: 13px; height: 13px; margin: auto; border: 2px solid currentColor; border-radius: 3px; }
 .big #fill::before { width: 10px; height: 10px; box-shadow: 3px -3px 0 -1px var(--control), 3px -3px 0 1px currentColor; }
+
+/* The hosted demo: what testers must see before they start, and again in the warning. Only there. */
+#demo { position: fixed; z-index: 40; top: 64px; left: 50%; translate: -50% 0; width: min(620px, calc(100vw - 32px)); display: flex; gap: 12px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--soft); font-size: 14px; }
+#demo.warn { border-color: var(--light); color: var(--ink); }
+#demo p { flex: 1; }
+#demo button { min-height: 40px; white-space: nowrap; }
+#demoOver { position: fixed; z-index: 50; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; background: var(--ground); text-align: center; font-size: 18px; }

@@ -167,6 +167,8 @@ export class Terminal {
     this.ready = false;
     await run('docker', ['rm', '-f', NAME]).catch(() => {});
   }
+  /** Forgets what he made there, for the hosted demo's reset: its volume goes too, so nothing may be remembered as his. */
+  forget() { this.made.clear(); this.ready = false; }
   /** Ends what runs in it, at once. What he installed and made there stays for the next time. */
   close(): Promise<void> {
     this.life.abort();
